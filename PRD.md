@@ -30,7 +30,7 @@ Checking several apps is the cost of not having one view, and it is exactly the 
 ## The bet
 
 - **Hypothesis:** If we ship this release, a person who uses these services will open one dashboard to review their performance instead of each app, because it is always current and shows all their sources together. The release is judged on the owner's own copy, the first user (a sample of one).
-- **Signal:** The number of days the dashboard was opened in the last 28 days, and the hours since the last successful sync for each source.
+- **Signal:** The number of days the dashboard was used (opened in a browser, or queried over MCP, for example by asking an AI agent a question about the data) in the last 28 days, and the hours since the last successful sync for each source.
 - **Command:** `bun run stats` prints one line `days_opened_28d: <n>`, then one line per source (withings, oura, tonal, peloton) reading `<source>: <h>h since last successful sync`, `<source>: never synced` (connected, not yet synced) or `<source>: not connected`. Phase 1 builds this command; it prints `days_opened_28d: 0` and four `not connected` lines when nothing is set up.
 - **Threshold:** `days_opened_28d` is at least 20 and every connected source shows 24h or less since its last successful sync at the end of the window.
 - **Window:** 4 weeks, starting the day all of the owner's sources are connected (all four on the owner's copy).
@@ -211,6 +211,7 @@ Phases go to the factory one at a time, each sliced into a few work items. Each 
   - [ ] An **Assistant** section in settings turns the MCP endpoint on and off (off by default), generates an access token shown once, lets the person revoke it and make another, and shows the one command that adds the server to Claude Code. A request with no token, a wrong token or a revoked token is refused, and with MCP off the endpoint does not answer.
   - [ ] The agent can read, and only read: the connected sources and how fresh each is; the Overview figures for a chosen range; workouts, each counted once as merged in Phase 6, with their sources; Strength scores and movement history; the Weekly view; and body measures, each only when its source is connected. A source that is not connected offers no tool and returns no data.
   - [ ] Every figure an agent receives equals the same figure on screen, in the person's units and merge choices; tests ask each tool through a real MCP client against fixture data and compare it with the screens' numbers, for every combination of sources.
+  - [ ] A request to the MCP endpoint with a valid token counts as a day of use: after one, `bun run stats` shows that day in `days_opened_28d`, once per day however many requests, and a refused request does not count.
   - [ ] No tool changes anything in the app or in a vendor account; a test lists the tools and fails if one can write.
   - [ ] The README explains how to add the server, that the token gives read access to all the person's data, and that the data goes to whichever agent they connect; the token is never logged.
 - **Before Phase 11 is filed:** the owner's own Claude Code, connected with that command, answers a question about their real data correctly.
