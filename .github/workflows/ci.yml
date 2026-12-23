@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image (not published)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          platforms: linux/amd64
+          tags: baseline:ci
+      - name: Start it with nothing configured
+        run: docker run -d --name baseline -p 3000:3000 -v baseline-ci:/app/data baseline:ci
+      - name: Smoke test (ready, then the open survives a stop and start)
+        run: |
+          wait_ready() {
+            for i in $(seq 1 30); do
+              if [ "$(curl -fsS localhost:3000/health 2>/dev/null)" = ok ]; then return 0; fi
+              sleep 1
+            done
+            echo "the app did not report ready within 30s"
+            docker logs baseline
+            exit 1
+          }
+          wait_ready
+          curl -fsS -X POST localhost:3000/api/opened
+          docker stop baseline
+          docker start baseline
+          wait_ready
+          docker exec baseline bun run stats | tee stats.txt
+          grep -x 'days_opened_28d: 1' stats.txt
