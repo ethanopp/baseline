@@ -4,6 +4,6 @@
 worktree:
   # Base every worktree on main without asking GitHub first (a failed lookup kills the run).
   baseBranch: main
-  # Each new worktree gets its dependencies, so `bun run check` works in it at once.
+  # Each new worktree gets its dependencies (skipped until the repo has a package.json), so `bun run check` works in it at once.
   postCreate:
-    - bun install
+    - "[ ! -f package.json ] || bun install"
