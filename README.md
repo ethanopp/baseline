@@ -1,2 +1,2 @@
 # baseline
-Training analytics rebuild (private)
+Self-hosted training analytics

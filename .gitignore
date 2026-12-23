@@ -1,0 +1,13 @@
+# Local-only reference screenshots (third-party work, never commit)
+design/
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# App data (health data and vendor tokens) and secrets
+data/
+.env
+*.log
+
+.DS_Store

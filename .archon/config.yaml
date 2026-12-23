@@ -1,0 +1,9 @@
+# Archon project settings. Commit this file: every factory run reads it from its own checkout.
+# Models are not set here; they come from the factory's own models file on the server.
+
+worktree:
+  # Base every worktree on main without asking GitHub first (a failed lookup kills the run).
+  baseBranch: main
+  # Each new worktree gets its dependencies, so `bun run check` works in it at once.
+  postCreate:
+    - bun install

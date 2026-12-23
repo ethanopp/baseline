@@ -1,0 +1,57 @@
+# Design
+
+The look and feel is inspired by retone.fit (a Tonal analytics dashboard), from four screenshots of its Overview, Movements, Strength and Insights pages, and the cardio effort chart takes its idea from a screenshot of the Oura app. Take the layout and style ideas only. Never copy retone's or Oura's names, logos, wording, fun facts, status words or imagery, and draw every figure and chart ourselves. The screenshots live in `design/` on the owner's machine and are not committed.
+
+## Feel
+- Dark, calm and data-first: a near-black page, slightly lighter charcoal cards, lots of room around numbers.
+- Dark theme only in this release.
+
+## Colour and type
+- One muted steel-blue accent for primary data (chart lines, bars, active tab underline, primary button, selected list row).
+- Text is off-white; secondary text and axis labels are mid-grey.
+- Change indicators: green for an increase, orange for a decrease, both with an arrow. Body weight changes are neutral (no good or bad).
+- Effort zones: grey for easy, blue for optimal, amber for max. Amber is used nowhere else.
+- Clean sans-serif. Section and tile labels are small, uppercase and widely letter-spaced in grey. Headline numbers are large and bold, with the unit small and grey after the number (for example `1.1M lbs`).
+
+## Shell
+- Top bar: app name with a small uppercase subtitle on the left, a user or settings menu on the right.
+- Below it, a horizontal tab bar with an icon and a label per tab (Overview, Movements, Strength, and so on), the current tab in white with a blue underline. A tab exists only if its page exists for the connected sources.
+- Content is a vertical stack of cards.
+
+## Cards
+- Rounded corners (about 16 px), a 1 px low-contrast border, no shadows.
+- A card has its uppercase label at top left and, where it applies, a range dropdown at top right (30 days, 90 days, 1 year, all time).
+- Stat tile: label, large number, and the change versus the previous period underneath (for example `-6% VS PRIOR 30D`). Tiles sit in one row on desktop.
+
+## Charts
+- Trend charts: a smooth line with a soft fading fill below it, faint gridlines, grey axis labels, and a short summary line under the chart (for example sessions, range, change).
+- Series toggles are pills with a coloured dot; the active pill is highlighted.
+- Activity heatmap: the trailing 52 weeks, one column per week with the newest at the right and 7 rows for the weekdays (M, W and F labelled), month labels above, empty days dark grey and busier days brighter blue; counts for this week, this month and this year at the top right.
+- Muscle soreness map: a front and a back body figure side by side, drawn from scratch as a dark grey silhouette on the card, with muscles tinted in a muted green in two or three strengths (light, strong) and untinted when fresh; choosing a muscle shows a small list of the workouts that loaded it; a one-line note says it is an estimate.
+- Cardio effort chart: a smooth white line over a soft grey band for the person's usual range, y-axis ticks at the right, a dashed marker and a dot on the selected week, a segmented control above (1 month, 3 months, 6 months), the latest week's value large at top left with its dates under it, the usual range at top right, and under the chart a list of that week's cardio workouts, each with a small icon, name, date, duration, average heart rate and an effort chip. The status word is plain (above, within or below your usual range).
+- Ranked bars: horizontal bars with the value at the bar's end and a small round rank badge on the right.
+- Effort by movement: one segmented bar per movement (easy, optimal, max) with the percentages below it, and session and set counts on the right.
+
+## Insight cards
+- Opportunities: a ranked list of rows, each with a small icon (warning for an imbalance, a downward arrow for easy sets, a calendar for a pattern), a title, a grey scope tag, a plain sentence, and a text button on the right to the related page.
+- Next best action: a wide card with an icon, a small uppercase label, the movement name, a short sentence, two small stat boxes and a primary button on the right, plus a small "View all insights" link to the Insights page.
+
+## Workout list and detail
+- Workout list: shared by every training source, each row carrying a small source label; rows separated by thin lines; each has the workout name (a small grey tag if custom), a grey program line, then small icons with duration, exercise count and volume; the date and "n days ago" sit on the right with a chevron.
+- Workout detail: a modal sheet (full screen on a phone) with a title, a small "#n of N" pill, the date and a tag; a comparison strip against the last time (red down-arrow or green up-arrow, change and percent, last date, a history link); six small stat tiles; then collapsible exercise cards. An expanded exercise shows a per-set table with thin row dividers, small tag chips for the mode, effort percent in a tinted chip (amber for high effort), and a totals row. A compact-view toggle collapses all exercises, and a Close button sits at the bottom.
+
+## Merged workouts and workout sources
+- A merged workout shows small stacked source labels in the list and, in the detail sheet, a line such as "Recorded by Peloton and Oura". Each figure the sheet shows has a small grey "from Oura" tag, and the other source's own figure is available beside it.
+- Settings has a Measure sources card: one row per measure that two or more connected sources report (heart rate, calories, duration, distance, output, effort, sleep and so on) with the connected sources as a ranked list, starting from the shipped default order, that can be reordered by dragging or with up and down buttons. Split and merge controls are plain text buttons in the workout sheet.
+
+## Assistant and chat
+- Settings has an Assistant card: a switch for the MCP endpoint, the access token shown once in a copyable monospace box with a Revoke button, the one-line command to add it to Claude Code, and a model section with the key field (masked after saving) and a Test button. Plain grey notices say what is sent where.
+- The Chat page is a single column of the same charcoal cards: the person's questions as right-aligned bubbles in the accent colour, answers as left-aligned cards, a small grey "used: Weekly view, last 12 weeks" line under each answer, and a fixed input bar at the bottom (above the tab bar on a phone). Errors appear as an orange card in the thread; no avatars, no sparkle icons.
+
+## Pages worth copying in structure
+- Overview: the shared home, built from measures. An optional full-width Next best action card as the first row (added in Phase 8, absent until then), a full-width KPI bar (wrapping to more rows), a full-width activity heatmap, then a row of two half-width cards: the muscle soreness map on the left and the cardio effort chart on the right (stacked on a phone, and a lone card takes the full row). No per-source widgets.
+- Movements: left, a searchable list (muscle filter, sort by recently trained) with each movement's best value; right, the chosen movement's progression chart.
+- Strength: four score tiles (overall, upper body, lower body, core) with change, a progress chart with toggles, three small region charts, then a muscle ranking (strongest and needs-work lists, then bars grouped by region).
+
+## Responsive
+- At 390 px wide, tile rows become two columns then one, side-by-side cards stack, the movement list sits above its chart, and the tab bar scrolls sideways inside its own row. The page itself never scrolls sideways.
