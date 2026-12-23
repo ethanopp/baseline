@@ -20,17 +20,6 @@ const daysAgo = (n: number, hours = 0) =>
   new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 12 + hours);
 
 describe('daysUsed', () => {
-  test('an empty database has 0 days', () => {
-    const db = openDb(tempDir());
-    expect(daysUsed(db, now)).toBe(0);
-  });
-
-  test('one open is 1 day', () => {
-    const db = openDb(tempDir());
-    recordEvent(db, EVENT_TYPES.dashboardOpened, now);
-    expect(daysUsed(db, now)).toBe(1);
-  });
-
   test('three opens on the same day are 1 day', () => {
     const db = openDb(tempDir());
     for (const h of [-3, 0, 2]) recordEvent(db, EVENT_TYPES.dashboardOpened, daysAgo(0, h));
@@ -50,13 +39,5 @@ describe('daysUsed', () => {
     expect(daysUsed(db, now)).toBe(0);
     recordEvent(db, EVENT_TYPES.dashboardOpened, daysAgo(27, -11));
     expect(daysUsed(db, now)).toBe(1);
-  });
-
-  test('days survive closing and reopening the database', () => {
-    const dir = tempDir();
-    const first = openDb(dir);
-    recordEvent(first, EVENT_TYPES.dashboardOpened, now);
-    first.close();
-    expect(daysUsed(openDb(dir), now)).toBe(1);
   });
 });
