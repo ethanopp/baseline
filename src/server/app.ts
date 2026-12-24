@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { serveStatic } from 'hono/serve-static';
 import { EVENT_TYPES, recordEvent } from './db';
 import { latestWeights } from './measures';
+import { parseSettingsPatch, readSettings, writeSettings } from './settings';
 import { ADAPTERS, SOURCES, type SourceContext, type SourceId, sourceStatuses } from './sources';
 import { syncSource } from './sync';
 
@@ -81,6 +82,15 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
       console.error('failed to record dashboard_opened event', err);
       return c.text('failed to record event', 500);
     }
+  });
+
+  app.get('/api/settings', (c) => c.json(readSettings(db)));
+
+  // Change one or more settings and answer with all of them as stored, which the screen shows.
+  app.put('/api/settings', async (c) => {
+    const parsed = parseSettingsPatch(await c.req.json().catch(() => undefined));
+    if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+    return c.json(writeSettings(db, parsed.patch));
   });
 
   app.all('/api/*', (c) => c.notFound());

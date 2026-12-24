@@ -74,6 +74,7 @@ describe('schema', () => {
       'daily_scores',
       'events',
       'raw_records',
+      'settings',
       'sync_cursors',
       'sync_runs',
       'workout_summaries',

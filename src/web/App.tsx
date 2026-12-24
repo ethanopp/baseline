@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WeightReading } from '../server/measures';
+import type { Settings, Units } from '../server/settings';
 import type { SourceId, SourceStatus } from '../server/sources';
 import { Dashboard } from './Dashboard';
+import { type PageId, tabsFor, viewFor } from './pages';
+import { SettingsScreen } from './Settings';
+import { Shell } from './Shell';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
 const REFRESH_MS = 60_000;
@@ -13,10 +17,21 @@ export function refreshMs(sources: SourceStatus[] | null): number {
   return sources?.some((s) => s.syncing) ? SYNCING_REFRESH_MS : REFRESH_MS;
 }
 
-async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+/** A JSON answer, or an error naming the status and the server's own `error` text when it sent one. */
+async function getJson<T>(path: string, init?: RequestInit, fetchImpl: typeof fetch = fetch): Promise<T> {
+  const res = await fetchImpl(path, init);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+    const detail = typeof body?.error === 'string' ? `: ${body.error}` : '';
+    throw new Error(`${res.status} ${res.statusText}${detail}`);
+  }
   return (await res.json()) as T;
+}
+
+/** Save a change to the settings; resolves to every setting as the server now has them. */
+export function saveSettings(patch: Partial<Settings>, fetchImpl: typeof fetch = fetch): Promise<Settings> {
+  const init = { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) };
+  return getJson<Settings>('/api/settings', init, fetchImpl);
 }
 
 /** A connect failure the server sent back in the address (`?connect_error=`). */
@@ -25,18 +40,33 @@ const CONNECT_ERROR = 'connect_error';
 export function App() {
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [weights, setWeights] = useState<WeightReading[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
+  // Counts saves started, so a read that began before a save never overwrites what it returned.
+  const saveCount = useRef(0);
   // Shown once: read from the address, then removed from it so a reload does not repeat it.
   const [connectError] = useState(() => new URL(window.location.href).searchParams.get(CONNECT_ERROR));
+  // The current view lives in the address hash, so it survives a reload.
+  const [hash, setHash] = useState(() => window.location.hash);
+
+  useEffect(() => {
+    const onHash = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   // Failures keep what is on screen and say what went wrong. Statuses are read before weights,
   // so the weights shown are never older than a status saying a sync has ended.
   const load = useCallback(async () => {
+    const savesBefore = saveCount.current;
     try {
       const s = await getJson<SourceStatus[]>('/api/sources');
       const w = await getJson<WeightReading[]>('/api/weights');
+      const st = await getJson<Settings>('/api/settings');
       setSources(s);
       setWeights(w);
+      if (saveCount.current === savesBefore) setSettings(st);
       setError(null);
     } catch (err) {
       setError({ title: 'Could not load', message: `The data could not be loaded: ${String(err)}` });
@@ -83,25 +113,69 @@ export function App() {
     }
   };
 
+  // The screen shows only what the server returned; a failed save keeps the previous choice.
+  const chooseUnits = async (units: Units) => {
+    saveCount.current++;
+    setSaving(true);
+    try {
+      setSettings(await saveSettings({ units }));
+      setError(null);
+    } catch (err) {
+      setError({ title: 'Could not save', message: `Your choice was not saved: ${String(err)}` });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const tabs = tabsFor(sources?.filter((s) => s.connected).map((s) => s.id) ?? []);
+  const view = viewFor(hash, tabs);
+
   return (
     <main className="page">
-      <header className="top">
-        <h1>Baseline</h1>
-        <p className="label">Your training, in one place</p>
-      </header>
-      {connectError !== null && (
-        <section className="card error" role="alert">
-          <h2 className="label">Could not connect</h2>
-          <p>{connectError}</p>
-        </section>
-      )}
-      {error && (
-        <section className="card error" role="alert">
-          <h2 className="label">{error.title}</h2>
-          <p>{error.message}</p>
-        </section>
-      )}
-      {sources && <Dashboard sources={sources} weights={weights} onSync={sync} />}
+      <Shell tabs={tabs} view={view}>
+        {connectError !== null && (
+          <section className="card error" role="alert">
+            <h2 className="label">Could not connect</h2>
+            <p>{connectError}</p>
+          </section>
+        )}
+        {error && (
+          <section className="card error" role="alert">
+            <h2 className="label">{error.title}</h2>
+            <p>{error.message}</p>
+          </section>
+        )}
+        {settings &&
+          (view === 'settings' ? (
+            <SettingsScreen units={settings.units} saving={saving} onChoose={chooseUnits} />
+          ) : (
+            sources && <PageView id={view} sources={sources} weights={weights} units={settings.units} onSync={sync} />
+          ))}
+      </Shell>
     </main>
   );
+}
+
+/** The view for each page. A page added to PAGES fails the type check here until it has one. */
+function PageView({
+  id,
+  sources,
+  weights,
+  units,
+  onSync,
+}: {
+  id: PageId;
+  sources: SourceStatus[];
+  weights: WeightReading[];
+  units: Units;
+  onSync: (id: SourceId) => void;
+}) {
+  switch (id) {
+    case 'overview':
+      return <Dashboard sources={sources} weights={weights} units={units} onSync={onSync} />;
+    default: {
+      const unhandled: never = id;
+      return unhandled;
+    }
+  }
 }

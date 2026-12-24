@@ -100,6 +100,11 @@ export function openDb(dir: string): Database {
     PRIMARY KEY (source, vendor_id)
   )`);
   db.run('CREATE INDEX IF NOT EXISTS workout_summaries_started ON workout_summaries (started_at)');
+  // The person's choices, one row per key; the value is JSON that settings.ts owns.
+  db.run(`CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`);
   return db;
 }
 
