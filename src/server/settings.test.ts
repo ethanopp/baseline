@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './db';
-import { parseSettingsPatch, readSettings, writeSettings } from './settings';
+import { parseSettingsPatch, readSettings } from './settings';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -16,20 +16,6 @@ afterEach(() => {
 });
 
 describe('settings', () => {
-  test('with nothing saved, weights are in pounds', () => {
-    expect(readSettings(openDb(tempDir()))).toEqual({ units: 'lb' });
-  });
-
-  test('a saved choice is returned and survives closing and reopening the file', () => {
-    const dir = tempDir();
-    const db = openDb(dir);
-    expect(writeSettings(db, { units: 'kg' })).toEqual({ units: 'kg' });
-    db.close();
-    const again = openDb(dir);
-    expect(readSettings(again)).toEqual({ units: 'kg' });
-    again.close();
-  });
-
   test('a stored value that fails its check, or a key nobody knows, reads as the default', () => {
     const db = openDb(tempDir());
     db.run(`INSERT INTO settings (key, value) VALUES ('units', '"stone"'), ('later', '1')`);

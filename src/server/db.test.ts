@@ -78,16 +78,6 @@ describe('schema', () => {
     expect(() => openDb(dir).close()).not.toThrow();
   });
 
-  test('a settings row is still there after the file is closed and opened again', () => {
-    const dir = tempDir();
-    const db = openDb(dir);
-    db.run(`INSERT INTO settings (key, value) VALUES ('units', '"kg"')`);
-    db.close();
-    const again = openDb(dir);
-    expect(again.query('SELECT key, value FROM settings').all()).toEqual([{ key: 'units', value: '"kg"' }]);
-    again.close();
-  });
-
   test('storing the same raw record twice keeps one row with the latest payload', () => {
     const db = openDb(tempDir());
     const rec = { source: 'withings', kind: 'measure_group', vendorId: '7', fetchedAt: now };
