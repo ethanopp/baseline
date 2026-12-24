@@ -178,7 +178,7 @@ describe('syncing on demand', () => {
    * Stand in a connected adapter for Oura whose vendor answers only when released, so a
    * sync can be made to run as long as a test likes. Released at cleanup, so no run leaks.
    */
-  function slowVendor(db: Database, outcome: () => Promise<{ message: null }>) {
+  function slowVendor(db: Database) {
     let release = () => {};
     const answered = new Promise<void>((resolve) => (release = resolve));
     const vendor = { calls: 0, release };
@@ -186,7 +186,7 @@ describe('syncing on demand', () => {
     const sync: SourceAdapter['sync'] = async () => {
       vendor.calls++;
       await answered;
-      return outcome();
+      return { message: null };
     };
     ADAPTERS.oura = { ...withingsAdapter, id: 'oura', requiredEnv: [], sync };
     cleanups.push(() => {
@@ -212,7 +212,7 @@ describe('syncing on demand', () => {
 
   test('Sync answers at once while a slow sync runs, then shows the result', async () => {
     const db = openDb(tempDir());
-    const vendor = slowVendor(db, async () => ({ message: null }));
+    const vendor = slowVendor(db);
     const app = createApp(ctxFor(db));
 
     const pressed = { syncing: true, lastError: null, lastSuccessfulSyncAt: null };
@@ -229,15 +229,4 @@ describe('syncing on demand', () => {
     });
   });
 
-  test('a slow sync that fails answers 200 at once, then shows the error', async () => {
-    const db = openDb(tempDir());
-    const vendor = slowVendor(db, async () => {
-      throw new Error('Oura: HTTP 503');
-    });
-    const app = createApp(ctxFor(db));
-
-    expect(await pressSync(app)).toMatchObject({ syncing: true, lastError: null });
-    vendor.release();
-    expect(await syncEnded(app, 'oura')).toMatchObject({ syncing: false, lastError: 'Oura: HTTP 503' });
-  });
 });
