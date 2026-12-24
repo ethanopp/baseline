@@ -1,24 +1,130 @@
+import type { WeightReading } from '../server/measures';
 import type { SourceStatus } from '../server/sources';
+import { hoursSince } from '../server/sources/hours';
+import { formatWeight } from './units';
 
-/** The first screen. With nothing connected it offers to connect a source. */
-export function Dashboard({ sources }: { sources: SourceStatus[] }) {
-  if (sources.some((s) => s.connected)) return null;
+type Props = {
+  sources: SourceStatus[];
+  weights?: WeightReading[];
+  onSync?: (id: SourceStatus['id']) => void;
+  /** Sources with a sync under way. */
+  syncing?: ReadonlySet<string>;
+  now?: Date;
+};
+
+/** The first screen: every source's state, then the latest weights once there are any. */
+export function Dashboard({ sources, weights = [], onSync, syncing = new Set(), now = new Date() }: Props) {
+  const anyConnected = sources.some((s) => s.connected);
   return (
-    <section className="card">
-      <h2 className="label">Connect a source</h2>
-      <ul className="sources">
-        {sources.map((s) => (
-          <li key={s.id}>
-            <span>{s.label}</span>
-            <span className="later">
-              <span className="note">Available in a later version</span>
-              <button type="button" disabled>
-                Connect
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <>
+      <section className="card">
+        <h2 className="label">{anyConnected ? 'Sources' : 'Connect a source'}</h2>
+        <ul className="sources">
+          {sources.map((s) => (
+            <li key={s.id}>
+              <span>{s.label}</span>
+              <SourceControls source={s} now={now} busy={syncing.has(s.id)} onSync={onSync} />
+            </li>
+          ))}
+        </ul>
+      </section>
+      {weights.length > 0 && (
+        <section className="card">
+          <h2 className="label">Weight</h2>
+          <ol className="readings">
+            {weights.map((w) => {
+              const { value, unit } = formatWeight(w.kg);
+              return (
+                <li key={`${w.source}:${w.measuredAt}`}>
+                  <time dateTime={w.measuredAt}>{formatDate(w.measuredAt)}</time>
+                  <span className="reading">
+                    {value} <span className="unit">{unit}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+    </>
   );
+}
+
+function SourceControls({
+  source: s,
+  now,
+  busy,
+  onSync,
+}: {
+  source: SourceStatus;
+  now: Date;
+  busy: boolean;
+  onSync?: Props['onSync'];
+}) {
+  if (!s.available) {
+    return (
+      <span className="controls">
+        <span className="note">Available in a later version</span>
+        <button type="button" disabled>
+          Connect
+        </button>
+      </span>
+    );
+  }
+  if (s.missingEnv.length > 0) {
+    return (
+      <span className="controls">
+        <span className="note">
+          Add {listNames(s.missingEnv)} to turn on {s.label}
+        </span>
+        <button type="button" disabled>
+          Connect
+        </button>
+      </span>
+    );
+  }
+  const connectHref = `/api/sources/${s.id}/connect`;
+  if (!s.connected) {
+    return (
+      <span className="controls">
+        <a className="button" href={connectHref}>
+          Connect
+        </a>
+      </span>
+    );
+  }
+  return (
+    <span className="controls">
+      {s.lastError ? (
+        <span className="note failed" role="alert">
+          {s.lastError}
+        </span>
+      ) : (
+        <span className="note">{freshness(s.lastSuccessfulSyncAt, now)}</span>
+      )}
+      {/* Approving again replaces the saved tokens, e.g. after Withings rejects them. */}
+      <a className="link" href={connectHref}>
+        Reconnect
+      </a>
+      <button type="button" disabled={busy} onClick={() => onSync?.(s.id)}>
+        {busy ? 'Syncing…' : 'Sync'}
+      </button>
+    </span>
+  );
+}
+
+function freshness(lastSuccessfulSyncAt: string | null, now: Date): string {
+  if (lastSuccessfulSyncAt === null) return 'never synced';
+  const hours = hoursSince(lastSuccessfulSyncAt, now);
+  if (hours < 1) return 'synced less than an hour ago';
+  return `synced ${hours} ${hours === 1 ? 'hour' : 'hours'} ago`;
+}
+
+/** "A", "A and B", "A, B and C". */
+function listNames(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }

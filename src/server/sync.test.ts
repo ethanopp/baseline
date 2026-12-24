@@ -1,0 +1,125 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDb } from './db';
+import { latestWeights } from './measures';
+import { ADAPTERS, type SourceAdapter, type SourceContext, type SourceId } from './sources';
+import { withingsAdapter } from './sources/withings';
+import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
+import { startScheduler, syncAll, syncIntervalMs, syncSource } from './sync';
+
+const dirs: string[] = [];
+const cleanups: (() => unknown)[] = [];
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'baseline-sync-'));
+  dirs.push(dir);
+  return dir;
+}
+afterEach(async () => {
+  for (const undo of cleanups.splice(0).reverse()) await undo();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function context(): SourceContext {
+  return { db: openDb(tempDir()), env: FAKE_WITHINGS_ENV, fetch: fakeWithings().fetch, now: () => new Date() };
+}
+
+/** Stand in a test adapter for a source that has none yet, connected. */
+function useAdapter(ctx: SourceContext, id: SourceId, sync: SourceAdapter['sync']): void {
+  const before = ADAPTERS[id];
+  ADAPTERS[id] = { ...withingsAdapter, id, requiredEnv: [], sync };
+  cleanups.push(() => {
+    ADAPTERS[id] = before;
+  });
+  ctx.db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(id, new Date().toISOString());
+}
+
+const runs = (ctx: SourceContext) =>
+  ctx.db.query('SELECT source, ok, message FROM sync_runs ORDER BY id').all() as {
+    source: string;
+    ok: number;
+    message: string | null;
+  }[];
+
+async function waitFor(check: () => boolean, ms = 5_000): Promise<void> {
+  const until = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > until) throw new Error('timed out waiting');
+    await Bun.sleep(10);
+  }
+}
+
+describe('syncSource and syncAll', () => {
+  test('a throwing adapter is recorded as failed and the next source still syncs', async () => {
+    const ctx = context();
+    useAdapter(ctx, 'oura', async () => {
+      throw new Error('Oura: HTTP 503');
+    });
+    useAdapter(ctx, 'tonal', async () => ({ message: null }));
+    await syncAll(ctx);
+    expect(runs(ctx)).toEqual([
+      { source: 'oura', ok: 0, message: 'Oura: HTTP 503' },
+      { source: 'tonal', ok: 1, message: null },
+    ]);
+  });
+
+  test('a source that is not connected or lacks its variables is not synced', async () => {
+    const ctx = context();
+    await syncSource(ctx, 'withings');
+    await syncSource({ ...ctx, env: {} }, 'withings');
+    expect(runs(ctx)).toEqual([]);
+  });
+
+  test('a second request during a run joins it instead of starting another', async () => {
+    const ctx = context();
+    let release = () => {};
+    let calls = 0;
+    useAdapter(ctx, 'oura', () => {
+      calls++;
+      return new Promise((resolve) => {
+        release = () => resolve({ message: null });
+      });
+    });
+    const first = syncSource(ctx, 'oura');
+    const second = syncSource(ctx, 'oura');
+    expect(second).toBe(first);
+    await Bun.sleep(0);
+    release();
+    await Promise.all([first, second]);
+    expect(calls).toBe(1);
+    expect(runs(ctx)).toHaveLength(1);
+  });
+});
+
+describe('schedule', () => {
+  test('SYNC_INTERVAL_MINUTES defaults to 6 hours; a bad value falls back with a warning', () => {
+    const warn = console.warn;
+    const warnings: unknown[] = [];
+    console.warn = (...args: unknown[]) => warnings.push(args);
+    try {
+      expect(syncIntervalMs({})).toBe(6 * 3_600_000);
+      expect(syncIntervalMs({ SYNC_INTERVAL_MINUTES: '1' })).toBe(60_000);
+      expect(syncIntervalMs({ SYNC_INTERVAL_MINUTES: '0.5' })).toBe(30_000);
+      expect(warnings).toHaveLength(0);
+      expect(syncIntervalMs({ SYNC_INTERVAL_MINUTES: 'hourly' })).toBe(6 * 3_600_000);
+      expect(syncIntervalMs({ SYNC_INTERVAL_MINUTES: '-5' })).toBe(6 * 3_600_000);
+      expect(warnings).toHaveLength(2);
+    } finally {
+      console.warn = warn;
+    }
+  });
+
+  test('a new Withings reading is stored on schedule, with no manual sync', async () => {
+    const fake = fakeWithings();
+    const ctx: SourceContext = { ...context(), fetch: fake.fetch };
+    await withingsAdapter.completeConnect(ctx, new URLSearchParams({ code: 'good-code' }));
+    const stop = startScheduler(ctx, 50);
+    cleanups.push(stop);
+
+    await waitFor(() => runs(ctx).length >= 1);
+    expect(runs(ctx)[0]).toMatchObject({ source: 'withings', ok: 1 });
+    fake.addMeasure(91_000);
+    await waitFor(() => latestWeights(ctx.db, 1)[0]?.kg === 91);
+  });
+});

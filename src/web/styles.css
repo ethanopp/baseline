@@ -70,19 +70,57 @@ body {
   border-top: 1px solid var(--border);
 }
 
-.later {
+.controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
 }
 
 .note {
   font-size: 0.8rem;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
-button {
+.note.failed {
+  color: var(--decrease);
+}
+
+.readings {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.readings li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.readings time {
+  color: var(--muted);
+}
+
+.reading {
+  font-weight: 600;
+}
+
+.unit {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+button,
+.button {
+  display: inline-block;
   font: inherit;
+  text-decoration: none;
   color: #fff;
   background: var(--accent);
   border: 0;
@@ -92,4 +130,9 @@ button {
 
 button:disabled {
   opacity: 0.45;
+}
+
+.link {
+  font-size: 0.8rem;
+  color: var(--accent);
 }

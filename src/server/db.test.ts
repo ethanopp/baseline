@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EVENT_TYPES, daysUsed, openDb, recordEvent } from './db';
+import { Database } from 'bun:sqlite';
+import { EVENT_TYPES, daysUsed, openDb, recordEvent, upsertRaw } from './db';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -39,5 +40,49 @@ describe('daysUsed', () => {
     expect(daysUsed(db, now)).toBe(0);
     recordEvent(db, EVENT_TYPES.dashboardOpened, daysAgo(27, -11));
     expect(daysUsed(db, now)).toBe(1);
+  });
+});
+
+describe('schema', () => {
+  test('a Phase 1 app.db gains the new columns and tables and keeps its rows', () => {
+    const dir = tempDir();
+    const old = new Database(join(dir, 'app.db'), { create: true });
+    old.run('CREATE TABLE events (id INTEGER PRIMARY KEY, type TEXT NOT NULL, at TEXT NOT NULL)');
+    old.run('CREATE TABLE connections (source TEXT PRIMARY KEY, connected_at TEXT NOT NULL)');
+    old.run("INSERT INTO events (type, at) VALUES ('dashboard_opened', '2026-06-15T12:00:00.000Z')");
+    old.run("INSERT INTO connections (source, connected_at) VALUES ('withings', '2026-06-01T00:00:00Z')");
+    old.close();
+
+    const db = openDb(dir);
+    const columns = db.query<{ name: string }, []>('PRAGMA table_info(connections)').all().map((c) => c.name);
+    expect(columns).toEqual([
+      'source',
+      'connected_at',
+      'access_token',
+      'refresh_token',
+      'expires_at',
+      'vendor_user_id',
+      'scope',
+    ]);
+    const tables = db
+      .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all()
+      .map((t) => t.name);
+    expect(tables).toEqual(['body_measures', 'connections', 'events', 'raw_records', 'sync_cursors', 'sync_runs']);
+    expect(db.query('SELECT source, connected_at FROM connections').all()).toEqual([
+      { source: 'withings', connected_at: '2026-06-01T00:00:00Z' },
+    ]);
+    expect(daysUsed(db, now)).toBe(1);
+    db.close();
+    // Opening again changes nothing.
+    expect(() => openDb(dir).close()).not.toThrow();
+  });
+
+  test('storing the same raw record twice keeps one row with the latest payload', () => {
+    const db = openDb(tempDir());
+    const rec = { source: 'withings', kind: 'measure_group', vendorId: '7', fetchedAt: now };
+    upsertRaw(db, { ...rec, payload: { v: 1 } });
+    upsertRaw(db, { ...rec, payload: { v: 2 } });
+    expect(db.query('SELECT payload FROM raw_records').all()).toEqual([{ payload: '{"v":2}' }]);
   });
 });
