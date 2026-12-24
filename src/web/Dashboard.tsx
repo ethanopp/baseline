@@ -1,4 +1,5 @@
 import type { WeightReading } from '../server/measures';
+import type { Units } from '../server/settings';
 import type { SourceStatus } from '../server/sources';
 import { hoursSince } from '../server/sources/hours';
 import { formatWeight } from './units';
@@ -6,12 +7,14 @@ import { formatWeight } from './units';
 type Props = {
   sources: SourceStatus[];
   weights?: WeightReading[];
+  /** Required, so the default unit lives only on the server. */
+  units: Units;
   onSync?: (id: SourceStatus['id']) => void;
   now?: Date;
 };
 
 /** The first screen: every source's state, then the latest weights once there are any. */
-export function Dashboard({ sources, weights = [], onSync, now = new Date() }: Props) {
+export function Dashboard({ sources, weights = [], units, onSync, now = new Date() }: Props) {
   const anyConnected = sources.some((s) => s.connected);
   return (
     <>
@@ -31,7 +34,7 @@ export function Dashboard({ sources, weights = [], onSync, now = new Date() }: P
           <h2 className="label">Weight</h2>
           <ol className="readings">
             {weights.map((w) => {
-              const { value, unit } = formatWeight(w.kg);
+              const { value, unit } = formatWeight(w.kg, units);
               return (
                 <li key={`${w.source}:${w.measuredAt}`}>
                   <time dateTime={w.measuredAt}>{formatDate(w.measuredAt)}</time>

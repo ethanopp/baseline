@@ -230,3 +230,35 @@ describe('syncing on demand', () => {
   });
 
 });
+
+describe('settings', () => {
+  const put = (app: ReturnType<typeof createApp>, body: string) =>
+    app.request('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body });
+  const get = async (app: ReturnType<typeof createApp>) => (await app.request('/api/settings')).json();
+
+  test('pounds with nothing saved; kilograms once chosen, and still after a restart', async () => {
+    const dir = tempDir();
+    const db = openDb(dir);
+    const app = createApp(ctxFor(db));
+    expect(await get(app)).toEqual({ units: 'lb' });
+    const res = await put(app, JSON.stringify({ units: 'kg' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ units: 'kg' });
+    expect(await get(app)).toEqual({ units: 'kg' });
+    db.close();
+
+    const again = openDb(dir);
+    cleanups.push(() => again.close());
+    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg' });
+  });
+
+  test('an invalid change is refused with a reason and changes nothing', async () => {
+    const app = createApp(ctxFor(openDb(tempDir())));
+    for (const body of [JSON.stringify({ units: 'stone' }), 'not json']) {
+      const res = await put(app, body);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBeTruthy();
+    }
+    expect(await get(app)).toEqual({ units: 'lb' });
+  });
+});

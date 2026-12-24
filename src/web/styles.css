@@ -32,6 +32,7 @@ body {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -88,10 +89,15 @@ body {
   border-bottom-color: var(--accent);
 }
 
-.tab:focus-visible,
-.settings-link:focus-visible {
+/* Inset on the tabs, so the scrolling row does not clip it. */
+.tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+.settings-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .label {
@@ -195,4 +201,29 @@ button:disabled {
 .link {
   font-size: 0.8rem;
   color: var(--accent);
+}
+
+.choices {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.choices legend {
+  padding: 0;
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
 }

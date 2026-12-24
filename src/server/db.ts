@@ -71,6 +71,11 @@ export function openDb(dir: string): Database {
     PRIMARY KEY (source, group_id, type)
   )`);
   db.run('CREATE INDEX IF NOT EXISTS body_measures_type_measured ON body_measures (type, measured_at)');
+  // The person's choices, one row per key; the value is JSON that settings.ts owns.
+  db.run(`CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`);
   return db;
 }
 
