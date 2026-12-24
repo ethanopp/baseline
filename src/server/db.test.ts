@@ -68,7 +68,7 @@ describe('schema', () => {
       .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
       .all()
       .map((t) => t.name);
-    expect(tables).toEqual(['body_measures', 'connections', 'events', 'raw_records', 'sync_cursors', 'sync_runs']);
+    expect(tables).toEqual(['body_measures', 'connections', 'events', 'raw_records', 'settings', 'sync_cursors', 'sync_runs']);
     expect(db.query('SELECT source, connected_at FROM connections').all()).toEqual([
       { source: 'withings', connected_at: '2026-06-01T00:00:00Z' },
     ]);
@@ -76,6 +76,16 @@ describe('schema', () => {
     db.close();
     // Opening again changes nothing.
     expect(() => openDb(dir).close()).not.toThrow();
+  });
+
+  test('a settings row is still there after the file is closed and opened again', () => {
+    const dir = tempDir();
+    const db = openDb(dir);
+    db.run(`INSERT INTO settings (key, value) VALUES ('units', '"kg"')`);
+    db.close();
+    const again = openDb(dir);
+    expect(again.query('SELECT key, value FROM settings').all()).toEqual([{ key: 'units', value: '"kg"' }]);
+    again.close();
   });
 
   test('storing the same raw record twice keeps one row with the latest payload', () => {
