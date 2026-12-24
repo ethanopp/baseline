@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
 import { readSettings } from '../settings';
-import { SOURCES, type SourceId } from '../sources';
+import { SOURCES, type SourceId, sourceLabel } from '../sources';
 
 /** Where a measure's values are stored; null for a measure no source writes yet. */
 export type Storage =
@@ -70,7 +70,6 @@ export type Overrides = Readonly<Record<string, readonly string[]>>;
 const SOURCE_IDS: readonly SourceId[] = SOURCES.map((s) => s.id);
 const isSourceId = (id: string): id is SourceId => (SOURCE_IDS as readonly string[]).includes(id);
 const measureOf = (id: string): Measure | undefined => MEASURES.find((m) => m.id === id);
-const labelOf = (id: SourceId) => SOURCES.find((s) => s.id === id)?.label ?? id;
 
 /**
  * Every source, best first, for one measure: the person's override, then the shipped default,
@@ -182,7 +181,7 @@ export function measureSourcesSection(db: Database, connected: readonly SourceId
   const section: MeasureSources[] = [];
   for (const m of MEASURES) {
     const ids = reportingSources(db, m.id, connected, overrides);
-    if (ids.length >= 2) section.push({ id: m.id, label: m.label, sources: ids.map((id) => ({ id, label: labelOf(id) })) });
+    if (ids.length >= 2) section.push({ id: m.id, label: m.label, sources: ids.map((id) => ({ id, label: sourceLabel(id) })) });
   }
   return section;
 }
