@@ -5,16 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './app';
 import { daysUsed, openDb } from './db';
-import { SOURCES, type SourceEnv, type SourceStatus } from './sources';
+import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
+import { withingsAdapter } from './sources/withings';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
 
 const dirs: string[] = [];
+const cleanups: (() => unknown)[] = [];
 function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'baseline-app-'));
   dirs.push(dir);
   return dir;
 }
-afterEach(() => {
+afterEach(async () => {
+  for (const undo of cleanups.splice(0).reverse()) await undo();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -30,6 +33,22 @@ async function connect(app: ReturnType<typeof createApp>, code = 'good-code'): P
   const state = new URL(start.headers.get('location') ?? '').searchParams.get('state');
   const cookie = (start.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   return app.request(`/api/sources/withings/callback?code=${code}&state=${state}`, { headers: { cookie } });
+}
+
+async function statusOf(app: ReturnType<typeof createApp>, id: SourceId): Promise<SourceStatus | undefined> {
+  const sources = (await (await app.request('/api/sources')).json()) as SourceStatus[];
+  return sources.find((s) => s.id === id);
+}
+
+/** Polls the statuses, as the screen does, until that source's sync has ended. */
+async function syncEnded(app: ReturnType<typeof createApp>, id: SourceId): Promise<SourceStatus | undefined> {
+  const until = Date.now() + 5_000;
+  for (;;) {
+    const status = await statusOf(app, id);
+    if (!status?.syncing) return status;
+    if (Date.now() > until) throw new Error(`the ${id} sync did not end`);
+    await Bun.sleep(10);
+  }
 }
 
 describe('app', () => {
@@ -142,7 +161,7 @@ describe('connecting Withings', () => {
 
     const synced = await app.request('/api/sources/withings/sync', { method: 'POST' });
     expect(synced.status).toBe(200);
-    const withings = ((await synced.json()) as SourceStatus[]).find((s) => s.id === 'withings');
+    const withings = await syncEnded(app, 'withings');
     expect(withings).toMatchObject({ connected: true, lastError: null, lastSuccessfulSyncAt: NOW.toISOString() });
     db.close();
 
@@ -152,4 +171,62 @@ describe('connecting Withings', () => {
     const sources = (await (await again.request('/api/sources')).json()) as SourceStatus[];
     expect(sources.find((s) => s.id === 'withings')?.connected).toBe(true);
   });
+});
+
+describe('syncing on demand', () => {
+  /**
+   * Stand in a connected adapter for Oura whose vendor answers only when released, so a
+   * sync can be made to run as long as a test likes. Released at cleanup, so no run leaks.
+   */
+  function slowVendor(db: Database) {
+    let release = () => {};
+    const answered = new Promise<void>((resolve) => (release = resolve));
+    const vendor = { calls: 0, release };
+    const before = ADAPTERS.oura;
+    const sync: SourceAdapter['sync'] = async () => {
+      vendor.calls++;
+      await answered;
+      return { message: null };
+    };
+    ADAPTERS.oura = { ...withingsAdapter, id: 'oura', requiredEnv: [], sync };
+    cleanups.push(() => {
+      release();
+      ADAPTERS.oura = before;
+    });
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
+    return vendor;
+  }
+
+  /** The POST, or a failure after 1 s: a sync that is waited for fails the test, not hangs it. */
+  async function pressSync(app: ReturnType<typeof createApp>): Promise<SourceStatus | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('POST /sync waited for the sync')), 1_000);
+    });
+    const res = await Promise.race([app.request('/api/sources/oura/sync', { method: 'POST' }), timeout]).finally(
+      () => clearTimeout(timer),
+    );
+    expect(res.status).toBe(200);
+    return ((await res.json()) as SourceStatus[]).find((s) => s.id === 'oura');
+  }
+
+  test('Sync answers at once while a slow sync runs, then shows the result', async () => {
+    const db = openDb(tempDir());
+    const vendor = slowVendor(db);
+    const app = createApp(ctxFor(db));
+
+    const pressed = { syncing: true, lastError: null, lastSuccessfulSyncAt: null };
+    expect(await pressSync(app)).toMatchObject(pressed);
+    // Pressed again during the run: answers at once and joins it.
+    expect(await pressSync(app)).toMatchObject(pressed);
+    expect(vendor.calls).toBe(1);
+
+    vendor.release();
+    expect(await syncEnded(app, 'oura')).toMatchObject({
+      syncing: false,
+      lastError: null,
+      lastSuccessfulSyncAt: NOW.toISOString(),
+    });
+  });
+
 });

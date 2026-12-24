@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { isSyncing } from '../sync';
 import { withingsAdapter } from './withings';
 
 /** The one list of sources, in the order the app and `bun run stats` show them. */
@@ -51,9 +52,11 @@ export type SourceStatus = {
   lastSuccessfulSyncAt: string | null;
   /** The latest sync's message when that sync failed, otherwise null. */
   lastError: string | null;
+  /** A sync of this source is under way in this server process. */
+  syncing: boolean;
 };
 
-/** The one place that decides whether a source is offered, connected, fresh or failing. */
+/** The one place that decides whether a source is offered, connected, fresh, failing or syncing. */
 export function sourceStatuses(db: Database, env: SourceEnv = process.env): SourceStatus[] {
   const connected = new Set(
     db.query<{ source: string }, []>('SELECT source FROM connections').all().map((r) => r.source),
@@ -82,6 +85,7 @@ export function sourceStatuses(db: Database, env: SourceEnv = process.env): Sour
       connected: connected.has(id),
       lastSuccessfulSyncAt: run?.last_ok ?? null,
       lastError: run && !run.ok ? (run.message ?? 'sync failed') : null,
+      syncing: isSyncing(id),
     };
   });
 }

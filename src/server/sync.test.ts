@@ -7,7 +7,7 @@ import { latestWeights } from './measures';
 import { ADAPTERS, type SourceAdapter, type SourceContext, type SourceId } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
-import { startScheduler, syncAll, syncIntervalMs, syncSource } from './sync';
+import { isSyncing, startScheduler, syncAll, syncIntervalMs, syncSource } from './sync';
 
 const dirs: string[] = [];
 const cleanups: (() => unknown)[] = [];
@@ -89,6 +89,24 @@ describe('syncSource and syncAll', () => {
     await Promise.all([first, second]);
     expect(calls).toBe(1);
     expect(runs(ctx)).toHaveLength(1);
+  });
+
+  test('a source counts as syncing from the call until its run settles', async () => {
+    const ctx = context();
+    let release = () => {};
+    useAdapter(ctx, 'oura', () => new Promise((resolve) => (release = () => resolve({ message: null }))));
+    const run = syncSource(ctx, 'oura');
+    expect(isSyncing('oura')).toBe(true);
+    await Bun.sleep(0);
+    expect(isSyncing('oura')).toBe(true);
+    release();
+    await run;
+    expect(isSyncing('oura')).toBe(false);
+
+    const skipped = syncSource(ctx, 'withings');
+    expect(isSyncing('withings')).toBe(true);
+    await skipped;
+    expect(isSyncing('withings')).toBe(false);
   });
 });
 
