@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { serveStatic } from 'hono/serve-static';
 import { EVENT_TYPES, recordEvent } from './db';
+import { kpiTiles } from './analytics/overview';
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
 import { parseSettingsPatch, readSettings, writeSettings } from './settings';
 import { ADAPTERS, SOURCES, type SourceContext, type SourceId, sourceStatuses } from './sources';
@@ -18,13 +19,11 @@ function sourceId(id: string): SourceId | undefined {
 export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {}): Hono {
   const { db, env } = ctx;
   const app = new Hono();
-  const section = () =>
-    measureSourcesSection(
-      db,
-      sourceStatuses(db, env)
-        .filter((s) => s.connected)
-        .map((s) => s.id),
-    );
+  const connectedIds = () =>
+    sourceStatuses(db, env)
+      .filter((s) => s.connected)
+      .map((s) => s.id);
+  const section = () => measureSourcesSection(db, connectedIds());
 
   app.get('/health', (c) => c.text('ok'));
 
@@ -82,6 +81,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   });
 
   app.get('/api/measures', (c) => c.json(latestDaily(db)));
+
+  app.get('/api/kpis', (c) => c.json(kpiTiles(db, connectedIds(), ctx.now())));
 
   app.get('/api/measure-sources', (c) => c.json(section()));
 

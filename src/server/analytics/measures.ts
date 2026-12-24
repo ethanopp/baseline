@@ -4,7 +4,7 @@ import { readSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 
 /** Where a measure's values are stored; null for a measure no source writes yet. */
-type Storage =
+export type Storage =
   | { table: 'body_measures'; type: number }
   | { table: 'daily_scores'; column: 'sleep_score' | 'readiness_score' | 'activity_score' | 'steps' }
   | {
@@ -93,7 +93,7 @@ export function resolve<T>(
   return null;
 }
 
-const overridesIn = (db: Database): Overrides => readSettings(db).measureSources;
+export const overridesIn = (db: Database): Overrides => readSettings(db).measureSources;
 
 export type WeightReading = { source: string; measuredAt: string; kg: number };
 
@@ -155,6 +155,22 @@ function sourcesWithValues(db: Database, storage: NonNullable<Storage>): string[
   return query.all().map((r) => r.source);
 }
 
+/**
+ * The connected sources that have stored values for a measure, best first. None for a measure
+ * no source stores yet.
+ */
+export function reportingSources(
+  db: Database,
+  measureId: MeasureId,
+  connected: readonly SourceId[],
+  overrides: Overrides = overridesIn(db),
+): SourceId[] {
+  const storage = measureOf(measureId)?.storage;
+  if (!storage) return [];
+  const reporting = new Set(sourcesWithValues(db, storage));
+  return effectiveOrder(measureId, overrides).filter((id) => connected.includes(id) && reporting.has(id));
+}
+
 export type MeasureSources = { id: MeasureId; label: string; sources: { id: SourceId; label: string }[] };
 
 /**
@@ -165,9 +181,7 @@ export function measureSourcesSection(db: Database, connected: readonly SourceId
   const overrides = overridesIn(db);
   const section: MeasureSources[] = [];
   for (const m of MEASURES) {
-    if (!m.storage) continue;
-    const reporting = new Set(sourcesWithValues(db, m.storage));
-    const ids = effectiveOrder(m.id, overrides).filter((id) => connected.includes(id) && reporting.has(id));
+    const ids = reportingSources(db, m.id, connected, overrides);
     if (ids.length >= 2) section.push({ id: m.id, label: m.label, sources: ids.map((id) => ({ id, label: labelOf(id) })) });
   }
   return section;
