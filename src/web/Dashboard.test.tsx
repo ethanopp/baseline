@@ -1,17 +1,88 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
+import type { WeightReading } from '../server/measures';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import { Dashboard } from './Dashboard';
 
-test('with nothing connected the dashboard offers to connect every source', () => {
-  const sources: SourceStatus[] = SOURCES.map(({ id, label }) => ({
+const NOW = new Date('2026-06-15T12:00:00Z');
+
+function statuses(withings: Partial<SourceStatus> = {}): SourceStatus[] {
+  return SOURCES.map(({ id, label }) => ({
     id,
     label,
+    available: id === 'withings',
+    missingEnv: [],
     connected: false,
     lastSuccessfulSyncAt: null,
+    lastError: null,
+    ...(id === 'withings' ? withings : {}),
   }));
-  const html = renderToString(<Dashboard sources={sources} />);
+}
+
+/** Text only, so assertions read what a person sees. */
+const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+test('with nothing connected the dashboard offers to connect every source', () => {
+  const html = renderToString(<Dashboard sources={statuses()} now={NOW} />);
   expect(html).toContain('Connect a source');
   for (const { label } of SOURCES) expect(html).toContain(label);
   expect(html).not.toMatch(/error|could not/i);
+  expect(html).toContain('href="/api/sources/withings/connect"');
+});
+
+describe('the Withings row', () => {
+  test('without credentials it names the variables to add and offers no working Connect', () => {
+    const missingEnv = ['WITHINGS_CLIENT_ID', 'WITHINGS_CLIENT_SECRET', 'WITHINGS_REDIRECT_URI'];
+    const html = renderToString(<Dashboard sources={statuses({ missingEnv })} now={NOW} />);
+    expect(text(html)).toContain(
+      'Add WITHINGS_CLIENT_ID, WITHINGS_CLIENT_SECRET and WITHINGS_REDIRECT_URI to turn on Withings',
+    );
+    expect(html).not.toContain('/api/sources/withings/connect');
+  });
+
+  test('connected and synced it says how long ago, in whole hours', () => {
+    const at = (h: number) => new Date(NOW.getTime() - h * 3_600_000 - 60_000).toISOString();
+    const row = (h: number) =>
+      text(renderToString(<Dashboard sources={statuses({ connected: true, lastSuccessfulSyncAt: at(h) })} now={NOW} />));
+    expect(row(3)).toContain('synced 3 hours ago');
+    expect(row(1)).toContain('synced 1 hour ago');
+    expect(row(0)).toContain('synced less than an hour ago');
+    expect(row(3)).toContain('Sources');
+    expect(text(renderToString(<Dashboard sources={statuses({ connected: true })} now={NOW} />))).toContain(
+      'never synced',
+    );
+  });
+
+  test('when the last sync failed it shows the error instead', () => {
+    const html = renderToString(
+      <Dashboard
+        sources={statuses({
+          connected: true,
+          lastSuccessfulSyncAt: '2026-06-15T09:00:00Z',
+          lastError: 'Withings rate limit reached; the sync resumes where it stopped next time',
+        })}
+        now={NOW}
+      />,
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('Withings rate limit reached');
+    expect(html).not.toContain('synced 3 hours ago');
+  });
+});
+
+describe('the weight card', () => {
+  test('lists readings in pounds, newest first, as given', () => {
+    const weights: WeightReading[] = [
+      { source: 'withings', measuredAt: '2026-06-01T08:00:00.000Z', kg: 80 },
+      { source: 'withings', measuredAt: '2026-05-31T08:00:00.000Z', kg: 79.9 },
+    ];
+    const html = text(renderToString(<Dashboard sources={statuses({ connected: true })} weights={weights} now={NOW} />));
+    expect(html).toContain('Weight');
+    expect(html).toMatch(/Jun 1, 2026 176\.4 lb .*May 31, 2026 176\.1 lb/);
+  });
+
+  test('is absent until there are readings', () => {
+    const html = text(renderToString(<Dashboard sources={statuses({ connected: true })} now={NOW} />));
+    expect(html).not.toContain('Weight');
+  });
 });

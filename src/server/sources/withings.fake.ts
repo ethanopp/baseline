@@ -1,0 +1,242 @@
+/**
+ * A fake Withings for tests: the token endpoint and every data endpoint the adapter calls,
+ * in memory, with the same `{status, body, error}` envelope. No test talks to the real one.
+ */
+
+/** Every fixture is dated on or before this moment (2026-06-01T08:00:00Z). */
+export const FAKE_BASE_S = Date.UTC(2026, 5, 1, 8) / 1000;
+const DAY_S = 86_400;
+
+export type FakeWithingsOptions = {
+  /** The fake's clock, used to stamp new and modified records. Default: real time. */
+  now?: () => Date;
+  /** Items per page on paged endpoints. */
+  pageSize?: number;
+  /** Days of daily activity, ending on the base date. */
+  activityDays?: number;
+  /** After this many data calls, every data call answers 601 (too many requests). */
+  rateLimitAfter?: number;
+  /** Refuse every token. */
+  rejectTokens?: boolean;
+  /** An authorization code the token endpoint refuses. */
+  denyCode?: string;
+};
+
+type Item = Record<string, unknown>;
+export type FakeCall = { path: string; action: string; params: Record<string, string> };
+
+export function fakeWithings(opts: FakeWithingsOptions = {}) {
+  const now = opts.now ?? (() => new Date());
+  const nowS = () => Math.floor(now().getTime() / 1000);
+  const pageSize = opts.pageSize ?? 10;
+  const dateOf = (s: number) => new Date(s * 1000).toISOString().slice(0, 10);
+
+  let issued = 0;
+  const state = {
+    calls: [] as FakeCall[],
+    dataCalls: 0,
+    rateLimitAfter: opts.rateLimitAfter,
+    rejectTokens: opts.rejectTokens ?? false,
+    accessToken: '',
+    refreshToken: '',
+    usedRefreshTokens: [] as string[],
+    measuregrps: [] as Item[],
+    activities: [] as Item[],
+    workouts: [] as Item[],
+    sleepSummaries: [] as Item[],
+    heart: [] as Item[],
+    signals: { 555: { signal: [12, -4, 30], sampling_frequency: 500, wearposition: 1 } } as Record<string, Item>,
+    devices: [{ deviceid: 'scale-1', hash_deviceid: 'scale-1', type: 'Scale', model: 'Body+' }] as Item[],
+  };
+
+  let nextGrpId = 1000;
+  const group = (date: number, measures: Item[], category = 1): Item => ({
+    grpid: nextGrpId++,
+    attrib: 0,
+    date,
+    created: date,
+    modified: date + 3600,
+    category,
+    deviceid: 'scale-1',
+    measures,
+  });
+  const weight = (grams: number): Item => ({ value: grams, type: 1, unit: -3, algo: 0, fm: 1 });
+
+  // 36 daily weigh-ins, newest first; the newest also has fat, muscle and bone.
+  for (let i = 0; i < 36; i++) {
+    const measures = [weight(80_000 - i * 100)];
+    if (i === 0) {
+      measures.push(
+        { value: 215, type: 6, unit: -1 },
+        { value: 17200, type: 8, unit: -3 },
+        { value: 59800, type: 76, unit: -3 },
+        { value: 3100, type: 88, unit: -3 },
+      );
+    }
+    state.measuregrps.push(group(FAKE_BASE_S - i * DAY_S, measures));
+  }
+  // An objective (category 2), dated after every reading: stored raw, never shown as a weight.
+  state.measuregrps.push(group(FAKE_BASE_S + DAY_S, [weight(70_000)], 2));
+
+  const activityDays = opts.activityDays ?? 3;
+  for (let i = 0; i < activityDays; i++) {
+    state.activities.push({
+      date: dateOf(FAKE_BASE_S - i * DAY_S),
+      timezone: 'UTC',
+      hash_deviceid: 'tracker-1',
+      steps: 8000 + i,
+      modified: FAKE_BASE_S,
+    });
+  }
+  state.workouts.push({
+    id: 42,
+    category: 1,
+    startdate: FAKE_BASE_S - 7200,
+    enddate: FAKE_BASE_S - 5400,
+    date: dateOf(FAKE_BASE_S),
+    data: { calories: 210 },
+    modified: FAKE_BASE_S,
+  });
+  for (const i of [0, 1]) {
+    state.sleepSummaries.push({
+      id: 700 + i,
+      date: dateOf(FAKE_BASE_S - i * DAY_S),
+      startdate: FAKE_BASE_S - i * DAY_S - 8 * 3600,
+      enddate: FAKE_BASE_S - i * DAY_S,
+      data: { sleep_score: 80 + i },
+      modified: FAKE_BASE_S,
+    });
+  }
+  state.heart.push(
+    { deviceid: 'bpm-1', ecg: { signalid: 555, afib: 0 }, heart_rate: 61, timestamp: FAKE_BASE_S - 3600 },
+    { deviceid: 'bpm-1', bloodpressure: { systole: 120, diastole: 80 }, heart_rate: 64, timestamp: FAKE_BASE_S - 7200 },
+  );
+
+  const issueTokens = () => {
+    issued++;
+    state.accessToken = `access-${issued}`;
+    state.refreshToken = `refresh-${issued}`;
+    return {
+      userid: 31337,
+      access_token: state.accessToken,
+      refresh_token: state.refreshToken,
+      expires_in: 10800,
+      scope: 'user.info,user.metrics,user.activity,user.sleepevents',
+      token_type: 'Bearer',
+    };
+  };
+
+  const page = (items: Item[], key: string, params: Record<string, string>) => {
+    const offset = Number(params.offset ?? 0);
+    const slice = items.slice(offset, offset + pageSize);
+    const more = offset + pageSize < items.length;
+    return { [key]: slice, more, offset: more ? offset + pageSize : 0 };
+  };
+  const modifiedAfter = (items: Item[], params: Record<string, string>) =>
+    items.filter((i) => Number(i.modified) > Number(params.lastupdate ?? 0));
+  const daysWith = (items: Item[]) => new Set(items.map((i) => String(i.date)));
+
+  const data: Record<string, (p: Record<string, string>) => unknown> = {
+    '/measure getmeas': (p) => page(modifiedAfter(state.measuregrps, p), 'measuregrps', p),
+    '/v2/measure getactivity': (p) => page(modifiedAfter(state.activities, p), 'activities', p),
+    '/v2/measure getworkouts': (p) => page(modifiedAfter(state.workouts, p), 'series', p),
+    '/v2/sleep getsummary': (p) => page(modifiedAfter(state.sleepSummaries, p), 'series', p),
+    '/v2/heart list': (p) =>
+      page(
+        state.heart.filter((h) => Number(h.timestamp) >= Number(p.startdate) && Number(h.timestamp) <= Number(p.enddate)),
+        'series',
+        p,
+      ),
+    '/v2/heart get': (p) => state.signals[p.signalid ?? ''] ?? {},
+    '/v2/user getdevice': () => ({ devices: state.devices }),
+    '/v2/measure getintradayactivity': (p) => {
+      const day = dateOf(Number(p.startdate));
+      return { series: daysWith(state.activities).has(day) ? { [p.startdate ?? '']: { steps: 12 } } : {} };
+    },
+    '/v2/sleep get': (p) => {
+      const day = dateOf(Number(p.startdate));
+      return {
+        series: daysWith(state.sleepSummaries).has(day)
+          ? [{ startdate: Number(p.startdate), enddate: Number(p.startdate) + 600, state: 1 }]
+          : [],
+      };
+    },
+  };
+
+  const reply = (status: number, body: unknown = {}, error?: string) =>
+    new Response(JSON.stringify({ status, body, ...(error ? { error } : {}) }), {
+      headers: { 'content-type': 'application/json' },
+    });
+
+  const fakeFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.origin !== 'https://wbsapi.withings.net') throw new Error(`fake Withings: unexpected ${url}`);
+    const params = Object.fromEntries(new URLSearchParams(String(init?.body ?? '')));
+    const path = url.pathname;
+    const action = params.action ?? '';
+    state.calls.push({ path, action, params });
+
+    if (path === '/v2/oauth2' && action === 'requesttoken') {
+      if (params.client_id !== 'fake-client-id' || params.client_secret !== 'fake-client-secret') {
+        return reply(503, {}, 'invalid client');
+      }
+      if (params.grant_type === 'authorization_code') {
+        if (!params.code || params.code === opts.denyCode) return reply(503, {}, 'invalid code');
+        return reply(0, issueTokens());
+      }
+      if (params.grant_type === 'refresh_token') {
+        if (state.rejectTokens || params.refresh_token !== state.refreshToken) {
+          return reply(503, {}, 'invalid refresh_token');
+        }
+        state.usedRefreshTokens.push(state.refreshToken);
+        return reply(0, issueTokens());
+      }
+      return reply(503, {}, 'invalid params');
+    }
+
+    const handler = data[`${path} ${action}`];
+    if (!handler) return reply(2554, {}, 'unknown action');
+    state.dataCalls++;
+    const auth = new Headers(init?.headers).get('authorization');
+    if (state.rejectTokens || auth !== `Bearer ${state.accessToken}`) return reply(401, {}, 'invalid_token');
+    if (state.rateLimitAfter !== undefined && state.dataCalls > state.rateLimitAfter) {
+      return reply(601, {}, 'too many requests');
+    }
+    return reply(0, handler(params));
+  };
+
+  return {
+    fetch: fakeFetch as typeof fetch,
+    state,
+    /** A new weigh-in now, as a scale upload would add it. Returns its group id. */
+    addMeasure(grams: number): number {
+      const at = nowS();
+      const g = group(at, [weight(grams)]);
+      g.modified = at;
+      state.measuregrps.push(g);
+      return Number(g.grpid);
+    },
+    /** Change an existing group's measures, as an edit in the Withings app would. */
+    modifyGroup(grpid: number, measures: Item[]): void {
+      const g = state.measuregrps.find((m) => m.grpid === grpid);
+      if (!g) throw new Error(`fake Withings: no group ${grpid}`);
+      g.measures = measures;
+      g.modified = nowS();
+    },
+    /** Withings stops accepting the current access token early; the refresh token still works. */
+    expireAccessToken(): void {
+      state.accessToken = `revoked-${issued}`;
+    },
+    /** Data calls of one action, in order. */
+    callsOf(action: string): FakeCall[] {
+      return state.calls.filter((c) => c.action === action);
+    },
+  };
+}
+
+/** The variables that turn Withings on, with the values the fake accepts. */
+export const FAKE_WITHINGS_ENV = {
+  WITHINGS_CLIENT_ID: 'fake-client-id',
+  WITHINGS_CLIENT_SECRET: 'fake-client-secret',
+  WITHINGS_REDIRECT_URI: 'https://baseline.home.example/api/sources/withings/callback',
+};

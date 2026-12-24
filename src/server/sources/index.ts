@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { withingsAdapter } from './withings';
 
 /** The one list of sources, in the order the app and `bun run stats` show them. */
 export const SOURCES = [
@@ -10,22 +11,77 @@ export const SOURCES = [
 
 export type SourceId = (typeof SOURCES)[number]['id'];
 
+export type SourceEnv = Record<string, string | undefined>;
+
+/** What an adapter may touch. main.ts builds it from the process; tests build it with a fake vendor. */
+export type SourceContext = {
+  db: Database;
+  env: SourceEnv;
+  fetch: typeof fetch;
+  now: () => Date;
+};
+
+export type SyncOutcome = { message: string | null };
+
+/**
+ * One adapter per source. The connect half is OAuth-shaped (Withings, Oura);
+ * status is not an adapter method: `sourceStatuses` reads it for every source.
+ */
+export interface SourceAdapter {
+  id: SourceId;
+  /** Variables that must be set for the source to be offered. */
+  requiredEnv: readonly string[];
+  authorizeUrl(ctx: SourceContext, state: string): string;
+  completeConnect(ctx: SourceContext, params: URLSearchParams): Promise<void>;
+  sync(ctx: SourceContext): Promise<SyncOutcome>;
+}
+
+/** Which sources have an adapter. */
+export const ADAPTERS: Partial<Record<SourceId, SourceAdapter>> = { withings: withingsAdapter };
+
 export type SourceStatus = {
   id: SourceId;
   label: string;
+  /** An adapter exists in this version. */
+  available: boolean;
+  /** Required variables that are unset or empty; `[]` when not available. */
+  missingEnv: string[];
   connected: boolean;
-  /** ISO-8601; always null until syncing exists (Phase 2). */
+  /** ISO-8601 finish time of the latest successful sync. */
   lastSuccessfulSyncAt: string | null;
+  /** The latest sync's message when that sync failed, otherwise null. */
+  lastError: string | null;
 };
 
-export function sourceStatuses(db: Database): SourceStatus[] {
+/** The one place that decides whether a source is offered, connected, fresh or failing. */
+export function sourceStatuses(db: Database, env: SourceEnv = process.env): SourceStatus[] {
   const connected = new Set(
     db.query<{ source: string }, []>('SELECT source FROM connections').all().map((r) => r.source),
   );
-  return SOURCES.map(({ id, label }) => ({
-    id,
-    label,
-    connected: connected.has(id),
-    lastSuccessfulSyncAt: null,
-  }));
+  const runs = new Map(
+    db
+      .query<{ source: string; ok: number; message: string | null; last_ok: string | null }, []>(
+        `SELECT source, ok, message, last_ok FROM (
+           SELECT source, ok, message,
+             MAX(CASE WHEN ok = 1 THEN finished_at END) OVER (PARTITION BY source) AS last_ok,
+             ROW_NUMBER() OVER (PARTITION BY source ORDER BY finished_at DESC, id DESC) AS rn
+           FROM sync_runs
+         ) WHERE rn = 1`,
+      )
+      .all()
+      .map((r) => [r.source, r]),
+  );
+  return SOURCES.map(({ id, label }) => {
+    const adapter = ADAPTERS[id];
+    const run = runs.get(id);
+    return {
+      id,
+      label,
+      available: adapter !== undefined,
+      missingEnv: adapter ? adapter.requiredEnv.filter((name) => !env[name]) : [],
+      connected: connected.has(id),
+      lastSuccessfulSyncAt: run?.last_ok ?? null,
+      lastError: run && !run.ok ? (run.message ?? 'sync failed') : null,
+    };
+  });
 }

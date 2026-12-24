@@ -1,15 +1,76 @@
-import type { Database } from 'bun:sqlite';
 import { Hono } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { serveStatic } from 'hono/serve-static';
 import { EVENT_TYPES, recordEvent } from './db';
-import { sourceStatuses } from './sources';
+import { latestWeights } from './measures';
+import { ADAPTERS, SOURCES, type SourceContext, type SourceId, sourceStatuses } from './sources';
+import { syncSource } from './sync';
 
-export function createApp(db: Database, opts: { staticDir?: string } = {}): Hono {
+/** The most weight readings the screen shows. */
+const MAX_WEIGHTS = 30;
+const STATE_COOKIE = 'oauth_state';
+
+function sourceId(id: string): SourceId | undefined {
+  return SOURCES.find((s) => s.id === id)?.id;
+}
+
+export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {}): Hono {
+  const { db, env } = ctx;
   const app = new Hono();
 
   app.get('/health', (c) => c.text('ok'));
 
-  app.get('/api/sources', (c) => c.json(sourceStatuses(db)));
+  app.get('/api/sources', (c) => c.json(sourceStatuses(db, env)));
+
+  // Start connecting: remember a random state in a cookie and send the person to the vendor.
+  app.get('/api/sources/:id/connect', (c) => {
+    const id = sourceId(c.req.param('id'));
+    const adapter = id && ADAPTERS[id];
+    if (!id || !adapter) return c.notFound();
+    const missingEnv = sourceStatuses(db, env).find((s) => s.id === id)?.missingEnv ?? [];
+    if (missingEnv.length > 0) return c.json({ missingEnv }, 400);
+    const state = crypto.randomUUID();
+    setCookie(c, STATE_COOKIE, state, { httpOnly: true, sameSite: 'Lax', path: '/api/sources', maxAge: 600 });
+    return c.redirect(adapter.authorizeUrl(ctx, state), 302);
+  });
+
+  // The vendor sends the person back here. A bare request (no code, error or state) answers
+  // 200; Hono answers HEAD from this handler, which is what a vendor's address check sends.
+  app.get('/api/sources/:id/callback', async (c) => {
+    const id = sourceId(c.req.param('id'));
+    const adapter = id && ADAPTERS[id];
+    if (!id || !adapter) return c.notFound();
+    const params = new URL(c.req.url).searchParams;
+    if (!params.has('code') && !params.has('error') && !params.has('state')) return c.text('ok');
+    const expected = getCookie(c, STATE_COOKIE);
+    deleteCookie(c, STATE_COOKIE, { path: '/api/sources' });
+    const failed = (message: string) => c.redirect(`/?connect_error=${encodeURIComponent(message)}`, 302);
+    if (!expected || params.get('state') !== expected) {
+      return failed('The connection could not be confirmed; click Connect again');
+    }
+    try {
+      await adapter.completeConnect(ctx, params);
+    } catch (err) {
+      return failed(err instanceof Error ? err.message : String(err));
+    }
+    // Fill the screen without a click; Sync joins this run if pressed meanwhile.
+    void syncSource(ctx, id);
+    return c.redirect('/', 302);
+  });
+
+  // Sync now. A failed sync is part of the returned status, not an HTTP error.
+  app.post('/api/sources/:id/sync', async (c) => {
+    const id = sourceId(c.req.param('id'));
+    if (!id || !ADAPTERS[id]) return c.notFound();
+    await syncSource(ctx, id);
+    return c.json(sourceStatuses(db, env));
+  });
+
+  app.get('/api/weights', (c) => {
+    const asked = Number(c.req.query('limit') ?? MAX_WEIGHTS);
+    const limit = Number.isInteger(asked) && asked > 0 ? Math.min(asked, MAX_WEIGHTS) : MAX_WEIGHTS;
+    return c.json(latestWeights(db, limit));
+  });
 
   app.post('/api/opened', (c) => {
     try {
