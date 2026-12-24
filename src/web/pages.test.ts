@@ -21,10 +21,6 @@ test('there is one combination per subset of the sources, including none', () =>
 });
 
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected: %s', (_, connected) => {
-  test('with the pages that exist, the only tab is the Overview', () => {
-    expect(tabsFor(connected).map((t) => t.id)).toEqual(['overview']);
-  });
-
   test("a source's page has a tab only when one of its sources is connected, in table order", () => {
     const expected = [
       'overview',
