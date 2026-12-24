@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { WeightReading } from '../server/measures';
+import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
 import type { Settings, Units } from '../server/settings';
 import type { SourceId, SourceStatus } from '../server/sources';
 import { Dashboard } from './Dashboard';
@@ -34,6 +34,16 @@ export function saveSettings(patch: Partial<Settings>, fetchImpl: typeof fetch =
   return getJson<Settings>('/api/settings', init, fetchImpl);
 }
 
+/** Rank one measure's sources; resolves to the section as the server now has it. */
+export function saveMeasureOrder(
+  id: MeasureId,
+  order: SourceId[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<MeasureSources[]> {
+  const init = { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order }) };
+  return getJson<MeasureSources[]>(`/api/measure-sources/${id}`, init, fetchImpl);
+}
+
 /** A connect failure the server sent back in the address (`?connect_error=`). */
 const CONNECT_ERROR = 'connect_error';
 
@@ -41,6 +51,7 @@ export function App() {
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [weights, setWeights] = useState<WeightReading[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   // Counts saves started, so a read that began before a save never overwrites what it returned.
@@ -64,9 +75,13 @@ export function App() {
       const s = await getJson<SourceStatus[]>('/api/sources');
       const w = await getJson<WeightReading[]>('/api/weights');
       const st = await getJson<Settings>('/api/settings');
+      const ms = await getJson<MeasureSources[]>('/api/measure-sources');
       setSources(s);
       setWeights(w);
-      if (saveCount.current === savesBefore) setSettings(st);
+      if (saveCount.current === savesBefore) {
+        setSettings(st);
+        setMeasureSources(ms);
+      }
       setError(null);
     } catch (err) {
       setError({ title: 'Could not load', message: `The data could not be loaded: ${String(err)}` });
@@ -127,6 +142,22 @@ export function App() {
     }
   };
 
+  // Every figure resolves on read, so re-reading once the order is saved is all it takes.
+  const reorder = async (id: MeasureId, order: SourceId[]) => {
+    saveCount.current++;
+    setSaving(true);
+    try {
+      setMeasureSources(await saveMeasureOrder(id, order));
+      setError(null);
+    } catch (err) {
+      setError({ title: 'Could not save', message: `Your choice was not saved: ${String(err)}` });
+      return;
+    } finally {
+      setSaving(false);
+    }
+    void load();
+  };
+
   const tabs = tabsFor(sources?.filter((s) => s.connected).map((s) => s.id) ?? []);
   const view = viewFor(hash, tabs);
 
@@ -147,7 +178,13 @@ export function App() {
         )}
         {settings &&
           (view === 'settings' ? (
-            <SettingsScreen units={settings.units} saving={saving} onChoose={chooseUnits} />
+            <SettingsScreen
+              units={settings.units}
+              saving={saving}
+              onChoose={chooseUnits}
+              measureSources={measureSources}
+              onReorder={reorder}
+            />
           ) : (
             sources && <PageView id={view} sources={sources} weights={weights} units={settings.units} onSync={sync} />
           ))}

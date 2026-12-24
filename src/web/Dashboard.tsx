@@ -1,4 +1,4 @@
-import type { WeightReading } from '../server/measures';
+import type { WeightReading } from '../server/analytics/measures';
 import type { Units } from '../server/settings';
 import type { SourceStatus } from '../server/sources';
 import { hoursSince } from '../server/sources/hours';

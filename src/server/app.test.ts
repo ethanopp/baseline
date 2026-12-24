@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './app';
-import { daysUsed, openDb } from './db';
+import { daysUsed, openDb, upsertDailyScores } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
@@ -257,16 +257,16 @@ describe('settings', () => {
     const dir = tempDir();
     const db = openDb(dir);
     const app = createApp(ctxFor(db));
-    expect(await get(app)).toEqual({ units: 'lb' });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {} });
     const res = await put(app, JSON.stringify({ units: 'kg' }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ units: 'kg' });
-    expect(await get(app)).toEqual({ units: 'kg' });
+    expect(await res.json()).toEqual({ units: 'kg', measureSources: {} });
+    expect(await get(app)).toEqual({ units: 'kg', measureSources: {} });
     db.close();
 
     const again = openDb(dir);
     cleanups.push(() => again.close());
-    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg' });
+    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg', measureSources: {} });
   });
 
   test('an invalid change is refused with a reason and changes nothing', async () => {
@@ -276,6 +276,77 @@ describe('settings', () => {
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: string }).error).toBeTruthy();
     }
-    expect(await get(app)).toEqual({ units: 'lb' });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {} });
+  });
+});
+
+describe('measure sources', () => {
+  /** Oura and Withings connected, both with a sleep score for the same day. */
+  function bothConnected(db: Database) {
+    for (const source of ['oura', 'withings']) {
+      db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, NOW.toISOString());
+    }
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-14', sleep: 85 });
+    upsertDailyScores(db, { source: 'withings', day: '2026-06-14', sleep: 70 });
+  }
+  const put = (app: ReturnType<typeof createApp>, measure: string, body: string) =>
+    app.request(`/api/measure-sources/${measure}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+  const order = async (app: ReturnType<typeof createApp>) =>
+    ((await (await app.request('/api/measure-sources')).json()) as { id: string; sources: { id: string }[] }[]).map(
+      (m) => [m.id, m.sources.map((s) => s.id)],
+    );
+  const sleep = async (app: ReturnType<typeof createApp>) =>
+    ((await (await app.request('/api/measures')).json()) as { sleepScore: unknown }).sleepScore;
+
+  test('nothing connected: nothing to rank, even with stored data from both', async () => {
+    const db = openDb(tempDir());
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-14', sleep: 85 });
+    upsertDailyScores(db, { source: 'withings', day: '2026-06-14', sleep: 70 });
+    expect(await order(createApp(ctxFor(db)))).toEqual([]);
+  });
+
+  test('moving Withings first changes the sleep value at once, and it stays after a restart', async () => {
+    const dir = tempDir();
+    const db = openDb(dir);
+    bothConnected(db);
+    const app = createApp(ctxFor(db));
+    expect(await order(app)).toEqual([['sleepScore', ['oura', 'withings']]]);
+    expect(await sleep(app)).toEqual({ day: '2026-06-14', source: 'oura', value: 85 });
+
+    const res = await put(app, 'sleepScore', JSON.stringify({ order: ['withings', 'oura'] }));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { sources: { id: string }[] }[])[0]?.sources.map((s) => s.id)).toEqual([
+      'withings',
+      'oura',
+    ]);
+    expect(await sleep(app)).toEqual({ day: '2026-06-14', source: 'withings', value: 70 });
+    db.close();
+
+    const again = openDb(dir);
+    cleanups.push(() => again.close());
+    const restarted = createApp(ctxFor(again));
+    expect(await order(restarted)).toEqual([['sleepScore', ['withings', 'oura']]]);
+    expect(await sleep(restarted)).toEqual({ day: '2026-06-14', source: 'withings', value: 70 });
+  });
+
+  test('a bad request is refused with a reason and changes nothing', async () => {
+    const db = openDb(tempDir());
+    bothConnected(db);
+    const app = createApp(ctxFor(db));
+    for (const [measure, body] of [
+      ['sleepScore', 'not json'],
+      ['sleepScore', JSON.stringify({ order: ['fitbit'] })],
+      ['weight', JSON.stringify({ order: ['withings', 'oura'] })],
+      ['nope', JSON.stringify({ order: ['oura'] })],
+    ] as const) {
+      const res = await put(app, measure, body);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBeTruthy();
+    }
+    expect(await order(app)).toEqual([['sleepScore', ['oura', 'withings']]]);
   });
 });

@@ -311,7 +311,7 @@ class Run {
   }
 }
 
-/** Rebuild Oura's daily scores and workout summaries from its raw records; idempotent. */
+/** Rebuild Oura's daily scores and steps and its workout summaries from its raw records; idempotent. */
 function normalize(db: Database): void {
   const raw = (kind: string) =>
     db
@@ -327,6 +327,9 @@ function normalize(db: Database): void {
         if (typeof doc.day !== 'string') continue;
         upsertDailyScores(db, { source: SOURCE, day: doc.day, [score]: num(doc.score) });
       }
+    }
+    for (const doc of raw('daily_activity')) {
+      if (typeof doc.day === 'string') upsertDailyScores(db, { source: SOURCE, day: doc.day, steps: num(doc.steps) });
     }
     for (const w of raw('workout')) {
       const start = Date.parse(String(w.start_datetime));

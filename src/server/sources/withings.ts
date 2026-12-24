@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { readCursor, upsertRaw, writeCursor } from '../db';
+import { readCursor, upsertDailyScores, upsertRaw, writeCursor } from '../db';
 import type { SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
 
@@ -151,11 +151,16 @@ export const withingsAdapter: SourceAdapter = {
   },
 
   async sync(ctx) {
-    const run = new Run(ctx);
-    for (const stream of PAGED_STREAMS) await run.paged(stream);
-    await run.devices();
-    await run.heartSignals();
-    return run.windows();
+    try {
+      const run = new Run(ctx);
+      for (const stream of PAGED_STREAMS) await run.paged(stream);
+      await run.devices();
+      await run.heartSignals();
+      return await run.windows();
+    } finally {
+      // From local raw records only, so a run stopped part way still shows what it got.
+      normalizeDaily(ctx.db);
+    }
   },
 };
 
@@ -355,6 +360,42 @@ function normalizeMeasureGroup(db: Database, group: Item): void {
   for (const m of (group.measures as Item[] | undefined) ?? []) {
     insert.run(SOURCE, groupId, Number(m.type), measuredAt, Number(m.value), Number(m.unit));
   }
+}
+
+/**
+ * Rebuild Withings' daily sleep score and steps from its raw records; idempotent. A night with
+ * several summaries keeps the longest sleep's score; a day with several devices keeps the most
+ * steps, never their sum.
+ */
+function normalizeDaily(db: Database): void {
+  const raw = (kind: string) =>
+    db
+      .query<{ payload: string }, [string, string]>('SELECT payload FROM raw_records WHERE source = ? AND kind = ?')
+      .all(SOURCE, kind)
+      .map((r) => JSON.parse(r.payload) as Item);
+  const sleep = new Map<string, { score: number | null; length: number }>();
+  for (const s of raw('sleep_summary')) {
+    if (typeof s.date !== 'string') continue;
+    const data = (s.data ?? {}) as Item;
+    const length = num(data.total_sleep_time) ?? -1;
+    const kept = sleep.get(s.date);
+    if (!kept || length > kept.length) sleep.set(s.date, { score: num(data.sleep_score), length });
+  }
+  const steps = new Map<string, number | null>();
+  for (const a of raw('activity_day')) {
+    if (typeof a.date !== 'string') continue;
+    const value = num(a.steps);
+    const kept = steps.get(a.date) ?? null;
+    steps.set(a.date, kept === null || (value !== null && value > kept) ? value : kept);
+  }
+  db.transaction(() => {
+    for (const [day, { score }] of sleep) upsertDailyScores(db, { source: SOURCE, day, sleep: score });
+    for (const [day, value] of steps) upsertDailyScores(db, { source: SOURCE, day, steps: value });
+  })();
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
 function hasData(series: unknown): boolean {

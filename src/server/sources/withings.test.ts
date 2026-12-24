@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../db';
-import { latestWeights } from '../measures';
+import { resolvedWeights } from '../analytics/measures';
 import { syncSource } from '../sync';
 import { type SourceContext, sourceStatuses } from './index';
 import { REQUEST_BUDGET_PER_RUN, SCOPES, withingsAdapter } from './withings';
@@ -128,7 +128,7 @@ describe('sync', () => {
       ['0', '30'],
     ]);
     expect(count(ctx, "SELECT count(*) AS n FROM raw_records WHERE kind = 'measure_group'")).toBe(37);
-    const weights = latestWeights(ctx.db, 30);
+    const weights = resolvedWeights(ctx.db, 30);
     expect(weights).toHaveLength(30);
     expect(weights[0]).toEqual({ source: 'withings', measuredAt: new Date(FAKE_BASE_S * 1000).toISOString(), kg: 80 });
     expect(weights[29]?.kg).toBeCloseTo(77.1, 6);
@@ -148,7 +148,7 @@ describe('sync', () => {
       { type: 76, value: 59800, unit: -3 },
       { type: 88, value: 3100, unit: -3 },
     ]);
-    expect(latestWeights(ctx.db, 30).some((w) => w.kg === 70)).toBe(false);
+    expect(resolvedWeights(ctx.db, 30).some((w) => w.kg === 70)).toBe(false);
     expect(count(ctx, "SELECT count(*) AS n FROM raw_records WHERE payload LIKE '%\"category\":2%'")).toBe(1);
   });
 
@@ -207,7 +207,34 @@ describe('sync', () => {
     expect(ctx.db.query('SELECT type, value FROM body_measures WHERE group_id = ?').all(String(newest))).toEqual([
       { type: 1, value: 81500 },
     ]);
-    expect(latestWeights(ctx.db, 1)[0]?.kg).toBe(81.5);
+    expect(resolvedWeights(ctx.db, 1)[0]?.kg).toBe(81.5);
+  });
+
+  test('sleep score and daily steps are readable as daily measures; several rows a day never add up', async () => {
+    const { ctx, fake } = await connected();
+    // A nap that night: shorter, so the night's score stays the long sleep's.
+    fake.state.sleepSummaries.push({
+      id: 799,
+      date: '2026-06-01',
+      data: { total_sleep_time: 1_800, sleep_score: 40 },
+      modified: FAKE_BASE_S,
+    });
+    // A second device on the same day: the larger count is kept, not the sum.
+    fake.state.activities.push({ date: '2026-06-01', hash_deviceid: 'phone-1', steps: 7000, modified: FAKE_BASE_S });
+    await withingsAdapter.sync(ctx);
+    expect(ctx.db.query("SELECT day, sleep_score, steps FROM daily_scores WHERE source = 'withings' ORDER BY day").all()).toEqual([
+      { day: '2026-05-30', sleep_score: null, steps: 8002 },
+      { day: '2026-05-31', sleep_score: 81, steps: 8001 },
+      { day: '2026-06-01', sleep_score: 80, steps: 8000 },
+    ]);
+  });
+
+  test('a run stopped by a rate limit still makes what it fetched readable', async () => {
+    // Four measure pages, activity, workouts and sleep summaries; the heart list is refused.
+    const { ctx } = await connected({ rateLimitAfter: 7 });
+    await syncSource(ctx, 'withings');
+    expect(lastRun(ctx).ok).toBe(0);
+    expect(count(ctx, "SELECT count(*) AS n FROM daily_scores WHERE source = 'withings' AND sleep_score IS NOT NULL")).toBe(2);
   });
 
   test('a rate limit fails the run with a resume message; the next run continues where it stopped', async () => {
@@ -225,7 +252,7 @@ describe('sync', () => {
     expect(lastRun(ctx)).toEqual({ ok: 1, message: null });
     const resumed = fake.callsOf('getmeas').slice(before);
     expect(resumed.map((c) => `${c.params.lastupdate}@${c.params.offset}`)).toEqual(['0@20', '0@30']);
-    expect(latestWeights(ctx.db, 30)).toHaveLength(30);
+    expect(resolvedWeights(ctx.db, 30)).toHaveLength(30);
   });
 
   test('history windows use only the budget left and the run says how many days remain', async () => {

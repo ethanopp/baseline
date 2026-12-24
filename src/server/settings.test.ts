@@ -19,7 +19,15 @@ describe('settings', () => {
   test('a stored value that fails its check, or a key nobody knows, reads as the default', () => {
     const db = openDb(tempDir());
     db.run(`INSERT INTO settings (key, value) VALUES ('units', '"stone"'), ('later', '1')`);
-    expect(readSettings(db)).toEqual({ units: 'lb' });
+    expect(readSettings(db)).toEqual({ units: 'lb', measureSources: {} });
+  });
+
+  test('measure sources are kept as stored when shaped as lists of names, ignored otherwise', () => {
+    const db = openDb(tempDir());
+    db.run(`INSERT INTO settings (key, value) VALUES ('measureSources', '{"sleepScore":["withings","oura"]}')`);
+    expect(readSettings(db).measureSources).toEqual({ sleepScore: ['withings', 'oura'] });
+    db.run(`UPDATE settings SET value = '{"sleepScore":"withings"}' WHERE key = 'measureSources'`);
+    expect(readSettings(db).measureSources).toEqual({});
   });
 
   test('a change must name known settings with valid values', () => {

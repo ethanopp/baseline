@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { serveStatic } from 'hono/serve-static';
 import { EVENT_TYPES, recordEvent } from './db';
-import { latestWeights } from './measures';
+import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
 import { parseSettingsPatch, readSettings, writeSettings } from './settings';
 import { ADAPTERS, SOURCES, type SourceContext, type SourceId, sourceStatuses } from './sources';
 import { syncSource } from './sync';
@@ -18,6 +18,13 @@ function sourceId(id: string): SourceId | undefined {
 export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {}): Hono {
   const { db, env } = ctx;
   const app = new Hono();
+  const section = () =>
+    measureSourcesSection(
+      db,
+      sourceStatuses(db, env)
+        .filter((s) => s.connected)
+        .map((s) => s.id),
+    );
 
   app.get('/health', (c) => c.text('ok'));
 
@@ -71,7 +78,22 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   app.get('/api/weights', (c) => {
     const asked = Number(c.req.query('limit') ?? MAX_WEIGHTS);
     const limit = Number.isInteger(asked) && asked > 0 ? Math.min(asked, MAX_WEIGHTS) : MAX_WEIGHTS;
-    return c.json(latestWeights(db, limit));
+    return c.json(resolvedWeights(db, limit));
+  });
+
+  app.get('/api/measures', (c) => c.json(latestDaily(db)));
+
+  app.get('/api/measure-sources', (c) => c.json(section()));
+
+  // Rank one measure's sources and answer with the section as it now reads. Stored records are
+  // untouched: every figure resolves on read.
+  app.put('/api/measure-sources/:measure', async (c) => {
+    const body = await c.req.json().catch(() => undefined);
+    const parsed = parseOrder(section(), c.req.param('measure'), body);
+    if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+    const { measureSources } = readSettings(db);
+    writeSettings(db, { measureSources: { ...measureSources, [parsed.id]: parsed.order } });
+    return c.json(section());
   });
 
   app.post('/api/opened', (c) => {

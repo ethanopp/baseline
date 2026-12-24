@@ -227,3 +227,45 @@ button:disabled {
   min-height: 44px;
   cursor: pointer;
 }
+
+.rankings,
+.ranking {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rankings {
+  margin-top: 16px;
+}
+
+.rankings > li + li {
+  margin-top: 16px;
+}
+
+.ranking-label {
+  margin: 0 0 4px;
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.ranking li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+.ranking .controls {
+  gap: 8px;
+}
+
+.ranking button {
+  min-height: 44px;
+  min-width: 64px;
+}

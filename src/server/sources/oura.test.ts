@@ -243,7 +243,7 @@ describe('sync', () => {
     expect(count(ctx, "SELECT count(*) AS n FROM raw_records WHERE kind = 'daily_sleep'")).toBe(40);
   });
 
-  test('scores and workout summaries are readable after a sync, heart rate filled from samples', async () => {
+  test('scores, steps and workout summaries are readable after a sync, heart rate filled from samples', async () => {
     const { ctx } = await connected();
     await ouraAdapter.sync(ctx);
     expect(ctx.db.query("SELECT * FROM daily_scores WHERE day = '2026-06-01'").get()).toEqual({
@@ -252,6 +252,7 @@ describe('sync', () => {
       sleep_score: 80,
       readiness_score: 70,
       activity_score: 60,
+      steps: 8000,
     });
     expect(count(ctx, 'SELECT count(*) AS n FROM daily_scores')).toBe(40);
 
