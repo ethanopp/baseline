@@ -54,7 +54,7 @@ Oura also gives each person their own API credentials. Baseline connects with OA
 1. Sign in at [cloud.ouraring.com/oauth/applications](https://cloud.ouraring.com/oauth/applications) and create an application.
 2. Add a redirect URI: the address you use to open Baseline on your network, followed by `/api/sources/oura/callback`, for example `https://baseline.home.example/api/sources/oura/callback`.
 3. Put the same address, character for character, in `.env` as `OURA_REDIRECT_URI`, and copy the application's client id and secret into `OURA_CLIENT_ID` and `OURA_CLIENT_SECRET`.
-4. Recreate the container, open Baseline, click **Connect** next to Oura and approve access. Baseline asks for every data type Oura offers; leave them all ticked, because a type you untick is skipped until you connect again and approve it (the sync log says which; see the field note).
+4. Recreate the container, open Baseline, click **Connect** next to Oura and approve access. Baseline asks for every data type Oura offers; leave them all ticked. A type you untick is skipped on every sync, and the rest still sync, until you connect again and approve it. The sync log names what was skipped (see the field note).
 
 Until the Oura variables are set, the Connect button says which ones to add. If Oura stops accepting Baseline's access, the Oura row shows the error; click **Reconnect** and approve again.
 

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { openDb } from '../db';
 import { syncSource } from '../sync';
 import { type SourceContext, sourceStatuses } from './index';
-import { SCOPES, hrInWindow, ouraAdapter } from './oura';
-import { FAKE_OURA_ENV, FAKE_OURA_SCOPES, type FakeOuraOptions, fakeOura } from './oura.fake';
+import { SCOPES, ouraAdapter } from './oura';
+import { FAKE_OURA_ENV, type FakeOuraOptions, fakeOura } from './oura.fake';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -47,7 +47,7 @@ describe('connecting', () => {
   test('the approval page asks for every scope and returns to OURA_REDIRECT_URI', () => {
     const url = new URL(ouraAdapter.authorizeUrl(setup().ctx, 'st4te'));
     expect(url.origin + url.pathname).toBe('https://cloud.ouraring.com/oauth/authorize');
-    expect(url.searchParams.get('scope')).toBe(FAKE_OURA_SCOPES);
+    expect(url.searchParams.get('scope')).toBe('email personal daily heartrate workout tag session spo2 heart_health');
     expect(SCOPES.split(' ')).toHaveLength(9);
     expect(url.searchParams.get('redirect_uri')).toBe(FAKE_OURA_ENV.OURA_REDIRECT_URI);
     expect(url.searchParams.get('client_id')).toBe('fake-oura-client-id');
@@ -55,7 +55,7 @@ describe('connecting', () => {
     expect(url.searchParams.get('response_type')).toBe('code');
   });
 
-  test('an approved code stores the tokens, expiry and granted scope', async () => {
+  test('an approved code stores the tokens and expiry', async () => {
     const { ctx } = await connected();
     expect(ctx.db.query('SELECT * FROM connections').get()).toEqual({
       source: 'oura',
@@ -64,7 +64,7 @@ describe('connecting', () => {
       refresh_token: 'oura-refresh-1',
       expires_at: '2026-06-16T12:00:00.000Z',
       vendor_user_id: null,
-      scope: FAKE_OURA_SCOPES,
+      scope: null,
     });
   });
 
@@ -149,7 +149,7 @@ describe('tokens', () => {
 
       expect(messages).toEqual([
         'Oura: HTTP 500 (personal_info)',
-        'Oura: HTTP 403 (personal_info); the data type may not be shared or the membership may have ended',
+        'Oura refused every data type; the membership may have ended, or connect again',
         'Oura rejected the saved token; connect again (invalid_grant)',
         'Oura: invalid_grant (HTTP 400)',
       ]);
@@ -311,22 +311,15 @@ describe('sync', () => {
     ]);
   });
 
-  test('a data type the person did not share is skipped and named in the message', async () => {
-    const { ctx, fake } = await connected({ grantedScope: 'email personal daily heartrate workout tag spo2 heart_health' });
-    expect(await ouraAdapter.sync(ctx)).toEqual({ message: 'not shared: session' });
-    expect(fake.callsOf('session')).toHaveLength(0);
-  });
-});
-
-test('hrInWindow counts only samples inside the window, inclusive', () => {
-  const s = (iso: string, bpm: number) => ({ timestamp: iso, bpm });
-  const samples = [s('2026-05-30T10:59:59+00:00', 200), s('2026-05-30T11:00:00+00:00', 100), s('2026-05-30T11:30:00+00:00', 140)];
-  expect(hrInWindow(samples, Date.parse('2026-05-30T11:00:00Z'), Date.parse('2026-05-30T11:30:00Z'))).toEqual({
-    avg: 120,
-    max: 140,
-  });
-  expect(hrInWindow(samples, Date.parse('2026-05-30T12:00:00Z'), Date.parse('2026-05-30T13:00:00Z'))).toEqual({
-    avg: null,
-    max: null,
+  test('data types Oura refuses (unticked at consent) are named; every other stream, heart rate included, still syncs', async () => {
+    const { ctx, fake } = await connected({ refuse: { session: 403, tag: 401 } });
+    await syncSource(ctx, 'oura');
+    expect(lastRun(ctx)).toEqual({ ok: 1, message: 'not shared: session, tag' });
+    // Streams after the refused ones were fetched, and workouts still get heart rate from samples.
+    expect(fake.callsOf('heartrate').length).toBeGreaterThan(0);
+    expect(count(ctx, "SELECT count(*) AS n FROM raw_records WHERE kind IN ('enhanced_tag', 'battery_day')")).toBeGreaterThan(1);
+    expect(count(ctx, 'SELECT count(avg_hr) AS n FROM workout_summaries')).toBe(2);
+    // One refresh for the first 401; a refusal is not mistaken for an expired token after that.
+    expect(fake.state.usedRefreshTokens).toEqual(['oura-refresh-1']);
   });
 });

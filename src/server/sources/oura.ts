@@ -32,36 +32,35 @@ type Item = Record<string, unknown>;
 type Body = Record<string, unknown>;
 
 /**
- * Every endpoint, the scope it needs (the spec does not say per endpoint; this follows the
- * scope descriptions) and how it is fetched:
+ * Every endpoint and how it is fetched:
  * - `single`: one document; `list`: paged, no date range;
  * - `range`: documents by `start_date`/`end_date`, stored by their `id`;
  * - `series`: samples by `start_datetime`/`end_datetime`, stored one row per UTC date as `kind`.
  * Run in this order; the series walk from the earliest daily document or workout.
  */
-type Stream = { endpoint: string; scope: string } & (
+type Stream = { endpoint: string } & (
   { shape: 'single' } | { shape: 'list' } | { shape: 'range' } | { shape: 'series'; kind: string }
 );
 const STREAMS: readonly Stream[] = [
-  { endpoint: 'personal_info', scope: 'personal', shape: 'single' },
-  { endpoint: 'ring_configuration', scope: 'daily', shape: 'list' },
-  { endpoint: 'workout', scope: 'workout', shape: 'range' },
-  { endpoint: 'daily_activity', scope: 'daily', shape: 'range' },
-  { endpoint: 'daily_sleep', scope: 'daily', shape: 'range' },
-  { endpoint: 'daily_readiness', scope: 'daily', shape: 'range' },
-  { endpoint: 'daily_stress', scope: 'daily', shape: 'range' },
-  { endpoint: 'daily_resilience', scope: 'daily', shape: 'range' },
-  { endpoint: 'daily_spo2', scope: 'spo2', shape: 'range' },
-  { endpoint: 'daily_cardiovascular_age', scope: 'heart_health', shape: 'range' },
-  { endpoint: 'vO2_max', scope: 'heart_health', shape: 'range' },
-  { endpoint: 'sleep', scope: 'daily', shape: 'range' },
-  { endpoint: 'sleep_time', scope: 'daily', shape: 'range' },
-  { endpoint: 'session', scope: 'session', shape: 'range' },
-  { endpoint: 'tag', scope: 'tag', shape: 'range' },
-  { endpoint: 'enhanced_tag', scope: 'tag', shape: 'range' },
-  { endpoint: 'rest_mode_period', scope: 'daily', shape: 'range' },
-  { endpoint: 'heartrate', scope: 'heartrate', shape: 'series', kind: 'heartrate_day' },
-  { endpoint: 'ring_battery_level', scope: 'daily', shape: 'series', kind: 'battery_day' },
+  { endpoint: 'personal_info', shape: 'single' },
+  { endpoint: 'ring_configuration', shape: 'list' },
+  { endpoint: 'workout', shape: 'range' },
+  { endpoint: 'daily_activity', shape: 'range' },
+  { endpoint: 'daily_sleep', shape: 'range' },
+  { endpoint: 'daily_readiness', shape: 'range' },
+  { endpoint: 'daily_stress', shape: 'range' },
+  { endpoint: 'daily_resilience', shape: 'range' },
+  { endpoint: 'daily_spo2', shape: 'range' },
+  { endpoint: 'daily_cardiovascular_age', shape: 'range' },
+  { endpoint: 'vO2_max', shape: 'range' },
+  { endpoint: 'sleep', shape: 'range' },
+  { endpoint: 'sleep_time', shape: 'range' },
+  { endpoint: 'session', shape: 'range' },
+  { endpoint: 'tag', shape: 'range' },
+  { endpoint: 'enhanced_tag', shape: 'range' },
+  { endpoint: 'rest_mode_period', shape: 'range' },
+  { endpoint: 'heartrate', shape: 'series', kind: 'heartrate_day' },
+  { endpoint: 'ring_battery_level', shape: 'series', kind: 'battery_day' },
 ];
 /** The raw kinds whose earliest `day` starts the series walk. */
 const SERIES_FROM_KINDS = ['daily_activity', 'daily_sleep', 'workout'] as const;
@@ -119,7 +118,6 @@ function tokenSet(body: Body): TokenSet {
     accessToken: String(body.access_token),
     refreshToken: String(body.refresh_token),
     expiresInS: Number(body.expires_in),
-    scope: typeof body.scope === 'string' ? body.scope : null,
   };
 }
 
@@ -146,17 +144,25 @@ class OuraHttpError extends Error {
     readonly status: number,
     endpoint: string,
   ) {
-    super(
-      status === 403
-        ? `Oura: HTTP 403 (${endpoint}); the data type may not be shared or the membership may have ended`
-        : `Oura: HTTP ${status} (${endpoint})`,
-    );
+    super(`Oura: HTTP ${status} (${endpoint})`);
+  }
+
+  /**
+   * Oura refuses a data type the person unticked at consent (401 with a fresh token, or 403).
+   * Its token response does not say which scopes were granted, so this is how we learn it.
+   */
+  get refused(): boolean {
+    return this.status === 401 || this.status === 403;
   }
 }
 
 /** One sync run: the access token and the stream loops. */
 class Run {
   private readonly tokens: TokenKeeper;
+  /** The access token was refreshed in this run, so a 401 now means a refusal, not expiry. */
+  private refreshed = false;
+  /** Data calls Oura answered in this run. */
+  private answered = 0;
 
   constructor(private readonly ctx: SourceContext) {
     // Oura's refresh token is single use; the keeper saves the rotated pair before use.
@@ -175,38 +181,42 @@ class Run {
     return this.ctx.db;
   }
 
-  /** Every stream the person shared, in order. Returns which ones they did not share. */
+  /**
+   * Every stream, in order. A stream Oura refuses is named as not shared and the run goes on;
+   * the run fails only when Oura refused and answered nothing at all (an ended membership, say).
+   */
   async streams(): Promise<SyncOutcome> {
-    const granted = this.db
-      .query<{ scope: string | null }, [string]>('SELECT scope FROM connections WHERE source = ?')
-      .get(SOURCE)?.scope;
-    const shared = granted ? new Set(granted.split(/[\s,]+/)) : null;
     const notShared: string[] = [];
     for (const s of STREAMS) {
-      if (shared && !shared.has(s.scope)) {
+      try {
+        if (s.shape === 'single') this.store(s.endpoint, [await this.call(s.endpoint, {})]);
+        else if (s.shape === 'list') await this.list(s.endpoint);
+        else if (s.shape === 'range') await this.range(s.endpoint);
+        else await this.series(s.endpoint, s.kind);
+      } catch (err) {
+        if (!(err instanceof OuraHttpError && err.refused)) throw err;
         notShared.push(s.endpoint);
-        continue;
       }
-      if (s.shape === 'single') this.store(s.endpoint, [await this.call(s.endpoint, {})]);
-      else if (s.shape === 'list') await this.list(s.endpoint);
-      else if (s.shape === 'range') await this.range(s.endpoint);
-      else await this.series(s.endpoint, s.kind);
+    }
+    if (notShared.length > 0 && this.answered === 0) {
+      throw new Error('Oura refused every data type; the membership may have ended, or connect again');
     }
     return { message: notShared.length ? `not shared: ${notShared.join(', ')}` : null };
   }
 
-  /** One data call; a token Oura stops accepting is refreshed once and the call retried. */
+  /** One data call; the first 401 of a run refreshes the token and retries the call. */
   private async call(endpoint: string, params: Record<string, string>): Promise<Body> {
     const url = `${API_BASE}${endpoint}?${new URLSearchParams(params)}`;
     const get = async (token: string) =>
       this.ctx.fetch(url, { headers: { Authorization: `Bearer ${token}`, 'User-Agent': USER_AGENT } });
     let res = await get(await this.tokens.get());
-    if (res.status === 401) {
+    if (res.status === 401 && !this.refreshed) {
+      this.refreshed = true;
       res = await get(await this.tokens.get(true));
-      if (res.status === 401) throw new Error('Oura rejected the saved token; connect again');
     }
     if (res.status === 429) throw rateLimited();
     if (!res.ok) throw new OuraHttpError(res.status, endpoint);
+    this.answered++;
     return (await res.json()) as Body;
   }
 
@@ -354,7 +364,7 @@ function normalize(db: Database): void {
 }
 
 /** The mean and maximum bpm of the samples whose timestamp falls within [startMs, endMs]. */
-export function hrInWindow(samples: Item[], startMs: number, endMs: number): { avg: number | null; max: number | null } {
+function hrInWindow(samples: Item[], startMs: number, endMs: number): { avg: number | null; max: number | null } {
   const bpm = samples
     .filter((s) => {
       const t = Date.parse(String(s.timestamp));

@@ -8,29 +8,29 @@ From the raw records, each sync also rebuilds:
 
 The facts below come from Oura's published API spec (OpenAPI 1.44). The last column, and the answers marked *to confirm*, are filled in from the owner's account after a real connect.
 
-| Data type | Oura endpoint | `raw_records.kind` | Scope Baseline expects | Stored | Account had it |
-| --- | --- | --- | --- | --- | --- |
-| Personal info (age, weight, height, sex, email) | `personal_info` | `personal_info` | `personal` | yes, as received | not yet observed |
-| Ring configuration | `ring_configuration` | `ring_configuration` | `daily` | yes, as received | not yet observed |
-| Workouts | `workout` | `workout` | `workout` | yes, as received; also `workout_summaries` | not yet observed |
-| Daily activity | `daily_activity` | `daily_activity` | `daily` | yes, as received; score in `daily_scores` | not yet observed |
-| Daily sleep | `daily_sleep` | `daily_sleep` | `daily` | yes, as received; score in `daily_scores` | not yet observed |
-| Daily readiness | `daily_readiness` | `daily_readiness` | `daily` | yes, as received; score in `daily_scores` | not yet observed |
-| Daily stress | `daily_stress` | `daily_stress` | `daily` | yes, as received | not yet observed |
-| Daily resilience | `daily_resilience` | `daily_resilience` | `daily` | yes, as received | not yet observed |
-| Daily SpO2 | `daily_spo2` | `daily_spo2` | `spo2` | yes, as received | not yet observed |
-| Cardiovascular age | `daily_cardiovascular_age` | `daily_cardiovascular_age` | `heart_health` | yes, as received | not yet observed |
-| VO2 max | `vO2_max` | `vO2_max` | `heart_health` | yes, as received | not yet observed |
-| Sleep periods | `sleep` | `sleep` | `daily` | yes, as received | not yet observed |
-| Bedtime guidance | `sleep_time` | `sleep_time` | `daily` | yes, as received | not yet observed |
-| Sessions (meditation, breathing) | `session` | `session` | `session` | yes, as received | not yet observed |
-| Tags | `tag` | `tag` | `tag` | yes, as received | not yet observed |
-| Enhanced tags | `enhanced_tag` | `enhanced_tag` | `tag` | yes, as received | not yet observed |
-| Rest mode periods | `rest_mode_period` | `rest_mode_period` | `daily` | yes, as received | not yet observed |
-| Heart rate (samples) | `heartrate` | `heartrate_day` | `heartrate` | yes, as received, one row per UTC date | not yet observed |
-| Ring battery level (samples) | `ring_battery_level` | `battery_day` | `daily` | yes, as received, one row per UTC date | not yet observed |
+| Data type | Oura endpoint | `raw_records.kind` | Stored | Account had it |
+| --- | --- | --- | --- | --- |
+| Personal info (age, weight, height, sex, email) | `personal_info` | `personal_info` | yes, as received | not yet observed |
+| Ring configuration | `ring_configuration` | `ring_configuration` | yes, as received | not yet observed |
+| Workouts | `workout` | `workout` | yes, as received; also `workout_summaries` | not yet observed |
+| Daily activity | `daily_activity` | `daily_activity` | yes, as received; score in `daily_scores` | not yet observed |
+| Daily sleep | `daily_sleep` | `daily_sleep` | yes, as received; score in `daily_scores` | not yet observed |
+| Daily readiness | `daily_readiness` | `daily_readiness` | yes, as received; score in `daily_scores` | not yet observed |
+| Daily stress | `daily_stress` | `daily_stress` | yes, as received | not yet observed |
+| Daily resilience | `daily_resilience` | `daily_resilience` | yes, as received | not yet observed |
+| Daily SpO2 | `daily_spo2` | `daily_spo2` | yes, as received | not yet observed |
+| Cardiovascular age | `daily_cardiovascular_age` | `daily_cardiovascular_age` | yes, as received | not yet observed |
+| VO2 max | `vO2_max` | `vO2_max` | yes, as received | not yet observed |
+| Sleep periods | `sleep` | `sleep` | yes, as received | not yet observed |
+| Bedtime guidance | `sleep_time` | `sleep_time` | yes, as received | not yet observed |
+| Sessions (meditation, breathing) | `session` | `session` | yes, as received | not yet observed |
+| Tags | `tag` | `tag` | yes, as received | not yet observed |
+| Enhanced tags | `enhanced_tag` | `enhanced_tag` | yes, as received | not yet observed |
+| Rest mode periods | `rest_mode_period` | `rest_mode_period` | yes, as received | not yet observed |
+| Heart rate (samples) | `heartrate` | `heartrate_day` | yes, as received, one row per UTC date | not yet observed |
+| Ring battery level (samples) | `ring_battery_level` | `battery_day` | yes, as received, one row per UTC date | not yet observed |
 
-The spec does not say which scope each endpoint needs. The column above is Baseline's reading of the scope descriptions. A data type is skipped only when Oura's token response lists the granted scopes and the expected one is missing. The sync log then records `not shared: <endpoints>`. If a skipped type turns out to be available, or a type fails with HTTP 403, correct the scope in the `STREAMS` table in `src/server/sources/oura.ts`.
+Oura's token response does not say which data types the person approved, so Baseline learns it from each endpoint. An endpoint that refuses (HTTP 403, or 401 once the token has been refreshed in that sync) is skipped. Every other endpoint still syncs, and the sync log records `not shared: <endpoints>`. The sync fails only when Oura refuses and answers nothing, for example after the membership ends. Then the Oura row shows `Oura refused every data type; the membership may have ended, or connect again`.
 
 ## The questions
 

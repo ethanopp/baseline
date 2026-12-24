@@ -15,14 +15,13 @@ export type FakeOuraOptions = {
   denyCode?: string;
   /** Every data call answers this HTTP status. */
   failWith?: number;
-  /** The scopes the token response says were granted. Default: every scope. */
-  grantedScope?: string;
+  /** Endpoints Oura refuses, and how (401 or 403), as for a data type unticked at consent. */
+  refuse?: Record<string, 401 | 403>;
 };
 
 type Item = Record<string, unknown>;
 export type FakeOuraCall = { endpoint: string; params: Record<string, string> };
 
-export const FAKE_OURA_SCOPES = 'email personal daily heartrate workout tag session spo2 heart_health';
 /** The newest daily document's day; the 40 days of daily scores end here. */
 export const FAKE_OURA_LAST_DAY = '2026-06-01';
 const DAILY_DAYS = 40;
@@ -148,8 +147,8 @@ export function fakeOura(opts: FakeOuraOptions = {}) {
       access_token: state.accessToken,
       refresh_token: state.refreshToken,
       expires_in: 86_400,
+      // As documented, the response does not say which scopes were granted.
       token_type: 'bearer',
-      scope: opts.grantedScope ?? FAKE_OURA_SCOPES,
     };
   };
 
@@ -221,6 +220,8 @@ export function fakeOura(opts: FakeOuraOptions = {}) {
       return json(429, { detail: 'rate limited' }, { 'retry-after': '300' });
     }
     if (state.failWith !== undefined) return json(state.failWith, { detail: 'failed' });
+    const refusal = opts.refuse?.[endpoint];
+    if (refusal) return json(refusal, { detail: 'not authorized for this data type' });
     return data(endpoint, params) ?? json(404, { detail: 'not found' });
   };
 
