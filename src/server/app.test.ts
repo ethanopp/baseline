@@ -302,8 +302,11 @@ describe('measure sources', () => {
   const sleep = async (app: ReturnType<typeof createApp>) =>
     ((await (await app.request('/api/measures')).json()) as { sleepScore: unknown }).sleepScore;
 
-  test('nothing connected: nothing to rank', async () => {
-    expect(await order(createApp(ctxFor(openDb(tempDir()))))).toEqual([]);
+  test('nothing connected: nothing to rank, even with stored data from both', async () => {
+    const db = openDb(tempDir());
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-14', sleep: 85 });
+    upsertDailyScores(db, { source: 'withings', day: '2026-06-14', sleep: 70 });
+    expect(await order(createApp(ctxFor(db)))).toEqual([]);
   });
 
   test('moving Withings first changes the sleep value at once, and it stays after a restart', async () => {
