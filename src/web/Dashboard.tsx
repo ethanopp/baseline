@@ -7,13 +7,11 @@ type Props = {
   sources: SourceStatus[];
   weights?: WeightReading[];
   onSync?: (id: SourceStatus['id']) => void;
-  /** Sources with a sync under way. */
-  syncing?: ReadonlySet<string>;
   now?: Date;
 };
 
 /** The first screen: every source's state, then the latest weights once there are any. */
-export function Dashboard({ sources, weights = [], onSync, syncing = new Set(), now = new Date() }: Props) {
+export function Dashboard({ sources, weights = [], onSync, now = new Date() }: Props) {
   const anyConnected = sources.some((s) => s.connected);
   return (
     <>
@@ -23,7 +21,7 @@ export function Dashboard({ sources, weights = [], onSync, syncing = new Set(), 
           {sources.map((s) => (
             <li key={s.id}>
               <span>{s.label}</span>
-              <SourceControls source={s} now={now} busy={syncing.has(s.id)} onSync={onSync} />
+              <SourceControls source={s} now={now} onSync={onSync} />
             </li>
           ))}
         </ul>
@@ -53,12 +51,10 @@ export function Dashboard({ sources, weights = [], onSync, syncing = new Set(), 
 function SourceControls({
   source: s,
   now,
-  busy,
   onSync,
 }: {
   source: SourceStatus;
   now: Date;
-  busy: boolean;
   onSync?: Props['onSync'];
 }) {
   if (!s.available) {
@@ -106,8 +102,8 @@ function SourceControls({
       <a className="link" href={connectHref}>
         Reconnect
       </a>
-      <button type="button" disabled={busy} onClick={() => onSync?.(s.id)}>
-        {busy ? 'Syncing…' : 'Sync'}
+      <button type="button" disabled={s.syncing} onClick={() => onSync?.(s.id)}>
+        {s.syncing ? 'Syncing…' : 'Sync'}
       </button>
     </span>
   );

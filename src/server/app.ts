@@ -58,11 +58,12 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
     return c.redirect('/', 302);
   });
 
-  // Sync now. A failed sync is part of the returned status, not an HTTP error.
-  app.post('/api/sources/:id/sync', async (c) => {
+  // Start a sync, or join the one under way, and answer at once. The run continues in the
+  // background; its result appears in the statuses (`syncing`, then freshness or `lastError`).
+  app.post('/api/sources/:id/sync', (c) => {
     const id = sourceId(c.req.param('id'));
     if (!id || !ADAPTERS[id]) return c.notFound();
-    await syncSource(ctx, id);
+    void syncSource(ctx, id);
     return c.json(sourceStatuses(db, env));
   });
 

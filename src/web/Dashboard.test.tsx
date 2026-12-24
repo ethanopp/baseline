@@ -15,6 +15,7 @@ function statuses(withings: Partial<SourceStatus> = {}): SourceStatus[] {
     connected: false,
     lastSuccessfulSyncAt: null,
     lastError: null,
+    syncing: false,
     ...(id === 'withings' ? withings : {}),
   }));
 }
@@ -67,6 +68,21 @@ describe('the Withings row', () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain('Withings rate limit reached');
     expect(html).not.toContain('synced 3 hours ago');
+  });
+
+  test('while a sync runs it says so, keeps the freshness and shows no error', () => {
+    const row = (syncing: boolean) =>
+      renderToString(
+        <Dashboard
+          sources={statuses({ connected: true, syncing, lastSuccessfulSyncAt: '2026-06-15T09:00:00Z' })}
+          now={NOW}
+        />,
+      );
+    expect(row(true)).toMatch(/<button[^>]*disabled[^>]*>Syncing…<\/button>/);
+    expect(row(true)).not.toContain('role="alert"');
+    expect(text(row(true))).not.toMatch(/could not/i);
+    expect(text(row(true))).toContain('synced 3 hours ago');
+    expect(row(false)).toContain('<button type="button">Sync</button>');
   });
 
   test('a connected source can be connected again, to replace a token Withings rejected', () => {

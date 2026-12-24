@@ -54,6 +54,7 @@ describe('bun run stats', () => {
       connected: true,
       lastSuccessfulSyncAt: '2026-06-15T06:30:00Z',
       lastError: null,
+      syncing: false,
     };
     expect(sourceLine(status, now)).toBe('tonal: 5h since last successful sync');
   });

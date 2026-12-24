@@ -5,6 +5,13 @@ import { Dashboard } from './Dashboard';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
 const REFRESH_MS = 60_000;
+/** How often it re-reads while a sync is under way, so the result shows soon after it ends. */
+const SYNCING_REFRESH_MS = 2_000;
+
+/** The refresh delay for what is on screen: quicker while any source is syncing. */
+export function refreshMs(sources: SourceStatus[] | null): number {
+  return sources?.some((s) => s.syncing) ? SYNCING_REFRESH_MS : REFRESH_MS;
+}
 
 async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -18,18 +25,16 @@ const CONNECT_ERROR = 'connect_error';
 export function App() {
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [weights, setWeights] = useState<WeightReading[]>([]);
-  const [syncing, setSyncing] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   // Shown once: read from the address, then removed from it so a reload does not repeat it.
   const [connectError] = useState(() => new URL(window.location.href).searchParams.get(CONNECT_ERROR));
 
-  // Failures keep what is on screen and say what went wrong.
+  // Failures keep what is on screen and say what went wrong. Statuses are read before weights,
+  // so the weights shown are never older than a status saying a sync has ended.
   const load = useCallback(async () => {
     try {
-      const [s, w] = await Promise.all([
-        getJson<SourceStatus[]>('/api/sources'),
-        getJson<WeightReading[]>('/api/weights'),
-      ]);
+      const s = await getJson<SourceStatus[]>('/api/sources');
+      const w = await getJson<WeightReading[]>('/api/weights');
       setSources(s);
       setWeights(w);
       setError(null);
@@ -55,30 +60,26 @@ export function App() {
       .catch((err) => console.warn('recording the open failed', err));
 
     void load();
-    const timer = setInterval(() => void load(), REFRESH_MS);
     const onVisible = () => {
       if (document.visibilityState === 'visible') void load();
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [load]);
 
+  // Re-read on a timer, so any sync (scheduled, after connecting, from another tab) shows up.
+  const delay = refreshMs(sources);
+  useEffect(() => {
+    const timer = setInterval(() => void load(), delay);
+    return () => clearInterval(timer);
+  }, [delay, load]);
+
+  // Starts the run (or joins the one under way); the timer above picks up its result.
   const sync = async (id: SourceId) => {
-    setSyncing((prev) => new Set(prev).add(id));
     try {
       setSources(await getJson<SourceStatus[]>(`/api/sources/${id}/sync`, { method: 'POST' }));
-      setWeights(await getJson<WeightReading[]>('/api/weights'));
     } catch (err) {
-      setError({ title: 'Sync failed', message: `The sync could not run: ${String(err)}` });
-    } finally {
-      setSyncing((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
+      setError({ title: 'Sync failed', message: `The sync could not start: ${String(err)}` });
     }
   };
 
@@ -100,7 +101,7 @@ export function App() {
           <p>{error.message}</p>
         </section>
       )}
-      {sources && <Dashboard sources={sources} weights={weights} onSync={sync} syncing={syncing} />}
+      {sources && <Dashboard sources={sources} weights={weights} onSync={sync} />}
     </main>
   );
 }

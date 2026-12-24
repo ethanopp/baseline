@@ -21,6 +21,11 @@ export function syncSource(ctx: SourceContext, id: SourceId): Promise<void> {
   return run;
 }
 
+/** True from the moment `syncSource` is called for this source until that run settles. */
+export function isSyncing(id: SourceId): boolean {
+  return running.has(id);
+}
+
 async function runOnce(ctx: SourceContext, id: SourceId): Promise<void> {
   const adapter = ADAPTERS[id];
   const status = sourceStatuses(ctx.db, ctx.env).find((s) => s.id === id);
