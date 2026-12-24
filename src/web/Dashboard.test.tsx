@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
-import type { WeightReading } from '../server/measures';
+import type { WeightReading } from '../server/analytics/measures';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import { Dashboard } from './Dashboard';
 

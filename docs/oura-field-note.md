@@ -3,7 +3,7 @@
 What Baseline's Oura sync asks for, where each kind of data is kept, and what a real account returned. Baseline connects with OAuth2 and asks for every scope (`email personal daily heartrate workout tag session spo2 heart_health`) at once. Every endpoint below is fetched for the full history (date-range endpoints from 2015-01-01) and stored as received in `raw_records` (one row per document, keyed by `source`, `kind` and Oura's own `id`). Heart rate and ring battery come as samples. They are stored one row per UTC date, with `vendor_id` the date and the payload that day's samples as received.
 
 From the raw records, each sync also rebuilds:
-- `daily_scores`: sleep, readiness and activity score by day, from `daily_sleep`, `daily_readiness` and `daily_activity`;
+- `daily_scores`: sleep, readiness and activity score by day, from `daily_sleep`, `daily_readiness` and `daily_activity`, and steps from `daily_activity`;
 - `workout_summaries`: one common record per Oura workout.
 
 The facts below come from Oura's published API spec (OpenAPI 1.44). The last column, and the answers marked *to confirm*, are filled in from the owner's account after a real connect.
@@ -13,7 +13,7 @@ The facts below come from Oura's published API spec (OpenAPI 1.44). The last col
 | Personal info (age, weight, height, sex, email) | `personal_info` | `personal_info` | yes, as received | not yet observed |
 | Ring configuration | `ring_configuration` | `ring_configuration` | yes, as received | not yet observed |
 | Workouts | `workout` | `workout` | yes, as received; also `workout_summaries` | not yet observed |
-| Daily activity | `daily_activity` | `daily_activity` | yes, as received; score in `daily_scores` | not yet observed |
+| Daily activity | `daily_activity` | `daily_activity` | yes, as received; score and steps in `daily_scores` | not yet observed |
 | Daily sleep | `daily_sleep` | `daily_sleep` | yes, as received; score in `daily_scores` | not yet observed |
 | Daily readiness | `daily_readiness` | `daily_readiness` | yes, as received; score in `daily_scores` | not yet observed |
 | Daily stress | `daily_stress` | `daily_stress` | yes, as received | not yet observed |

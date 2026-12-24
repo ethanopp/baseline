@@ -72,7 +72,7 @@ export function openDb(dir: string): Database {
     PRIMARY KEY (source, group_id, type)
   )`);
   db.run('CREATE INDEX IF NOT EXISTS body_measures_type_measured ON body_measures (type, measured_at)');
-  // A source's daily scores (Oura's sleep, readiness and activity), built from its raw records.
+  // A source's daily measures (sleep, readiness and activity scores, steps), built from its raw records.
   db.run(`CREATE TABLE IF NOT EXISTS daily_scores (
     source TEXT NOT NULL,
     day TEXT NOT NULL,
@@ -81,6 +81,7 @@ export function openDb(dir: string): Database {
     activity_score INTEGER,
     PRIMARY KEY (source, day)
   )`);
+  addColumnIfMissing(db, 'daily_scores', 'steps', 'INTEGER');
   // One common summary per training workout, whatever the source (see WorkoutSummary).
   db.run(`CREATE TABLE IF NOT EXISTS workout_summaries (
     source TEXT NOT NULL,
@@ -164,12 +165,19 @@ export function upsertWorkoutSummary(db: Database, w: WorkoutSummary): void {
   ).run(w);
 }
 
-/** Upsert a day's scores, changing only the scores given. */
+/** Upsert a day's measures, changing only the ones given. */
 export function upsertDailyScores(
   db: Database,
-  s: { source: string; day: string; sleep?: number | null; readiness?: number | null; activity?: number | null },
+  s: {
+    source: string;
+    day: string;
+    sleep?: number | null;
+    readiness?: number | null;
+    activity?: number | null;
+    steps?: number | null;
+  },
 ): void {
-  const columns = { sleep_score: s.sleep, readiness_score: s.readiness, activity_score: s.activity };
+  const columns = { sleep_score: s.sleep, readiness_score: s.readiness, activity_score: s.activity, steps: s.steps };
   const given = Object.entries(columns).filter(([, v]) => v !== undefined);
   const names = given.map(([k]) => k);
   db.query(
@@ -200,7 +208,7 @@ export function recordEvent(db: Database, type: EventType, at: Date = new Date()
 }
 
 /** The server's local calendar date (follows `TZ`; unset means UTC). */
-function localDate(d: Date): string {
+export function localDate(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

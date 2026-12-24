@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './db';
-import { latestWeights } from './measures';
+import { resolvedWeights } from './analytics/measures';
 import { ADAPTERS, type SourceAdapter, type SourceContext, type SourceId } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
@@ -138,6 +138,6 @@ describe('schedule', () => {
     await waitFor(() => runs(ctx).length >= 1);
     expect(runs(ctx)[0]).toMatchObject({ source: 'withings', ok: 1 });
     fake.addMeasure(91_000);
-    await waitFor(() => latestWeights(ctx.db, 1)[0]?.kg === 91);
+    await waitFor(() => resolvedWeights(ctx.db, 1)[0]?.kg === 91);
   });
 });

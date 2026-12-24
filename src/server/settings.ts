@@ -6,18 +6,35 @@ import type { Database } from 'bun:sqlite';
 export const UNITS = ['lb', 'kg'] as const;
 export type Units = (typeof UNITS)[number];
 
-/** Everything the person chooses in the app. */
-export type Settings = { units: Units };
+/**
+ * Everything the person chooses in the app. `measureSources` maps a measure id to source ids,
+ * best first; analytics/measures.ts decides which ids count.
+ */
+export type Settings = { units: Units; measureSources: Record<string, string[]> };
 
-export const DEFAULT_SETTINGS: Settings = { units: 'lb' };
+export const DEFAULT_SETTINGS: Settings = { units: 'lb', measureSources: {} };
 
 /** How each setting's value is checked, whether it comes from a request or from the table. */
 const CHECKS: { [K in keyof Settings]: (value: unknown) => value is Settings[K] } = {
   units: (value): value is Units => UNITS.includes(value as Units),
+  // Shape only, so this file stays importable by the web without server code.
+  measureSources: (value): value is Record<string, string[]> =>
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((v) => Array.isArray(v) && v.every((s) => typeof s === 'string')),
 };
 
 function isKey(key: string): key is keyof Settings {
   return Object.hasOwn(CHECKS, key);
+}
+
+/** Set one setting when the value passes its check; false when it does not. */
+function setChecked<K extends keyof Settings>(target: Partial<Settings>, key: K, value: unknown): boolean {
+  const check: (value: unknown) => value is Settings[K] = CHECKS[key];
+  if (!check(value)) return false;
+  target[key] = value;
+  return true;
 }
 
 /** The saved settings over the defaults. Unknown keys and values that fail their check are ignored. */
@@ -32,7 +49,7 @@ export function readSettings(db: Database): Settings {
     } catch {
       continue;
     }
-    if (CHECKS[key](parsed)) settings[key] = parsed;
+    setChecked(settings, key, parsed);
   }
   return settings;
 }
@@ -49,8 +66,7 @@ export function parseSettingsPatch(body: unknown): SettingsPatch {
   const patch: Partial<Settings> = {};
   for (const [key, value] of entries) {
     if (!isKey(key)) return { ok: false, error: `Unknown setting: ${key}` };
-    if (!CHECKS[key](value)) return { ok: false, error: `Invalid value for ${key}: ${JSON.stringify(value)}` };
-    patch[key] = value;
+    if (!setChecked(patch, key, value)) return { ok: false, error: `Invalid value for ${key}: ${JSON.stringify(value)}` };
   }
   return { ok: true, patch };
 }
