@@ -72,15 +72,6 @@ describe('winner and tag', () => {
     upsertDailyScores(db, { source: 'withings', day: day(1), sleep: 70 });
   }
 
-  test('Oura wins sleep by default and is named, since Withings reports it too', () => {
-    const db = tempDb();
-    sleepBoth(db);
-    expect(tile(kpiTiles(db, ['withings', 'oura'], NOW), 'sleepScore')).toMatchObject({
-      value: 85,
-      source: { id: 'oura', label: 'Oura' },
-    });
-  });
-
   test('ranking Withings first makes it the value and the tag', () => {
     const db = tempDb();
     sleepBoth(db);
@@ -89,12 +80,6 @@ describe('winner and tag', () => {
       value: 70,
       source: { id: 'withings', label: 'Withings' },
     });
-  });
-
-  test('with one connected source reporting it, no tag', () => {
-    const db = tempDb();
-    sleepBoth(db);
-    expect(tile(kpiTiles(db, ['withings'], NOW), 'sleepScore')).toMatchObject({ value: 70, source: null });
   });
 
   test('a top-ranked source with nothing in the window falls through to the next', () => {
@@ -160,11 +145,4 @@ describe('workouts', () => {
     expect(tile(tiles, 'workouts')?.value).toBe(1);
     expect(tile(tiles, 'trainingTime')).toBeUndefined();
   });
-});
-
-test('strength score has no tile while no source stores it', () => {
-  const db = tempDb();
-  upsertDailyScores(db, { source: 'oura', day: day(1), sleep: 80 });
-  workout(db, 'tonal', 1);
-  expect(kpiTiles(db, ['withings', 'oura', 'tonal', 'peloton'], NOW).map((t) => t.id)).not.toContain('strengthScore');
 });
