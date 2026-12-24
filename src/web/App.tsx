@@ -3,7 +3,9 @@ import type { WeightReading } from '../server/measures';
 import type { Settings, Units } from '../server/settings';
 import type { SourceId, SourceStatus } from '../server/sources';
 import { Dashboard } from './Dashboard';
+import { type PageId, tabsFor, viewFor } from './pages';
 import { SettingsScreen } from './Settings';
+import { Shell } from './Shell';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
 const REFRESH_MS = 60_000;
@@ -40,12 +42,19 @@ export function App() {
   const [weights, setWeights] = useState<WeightReading[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
-  const [screen, setScreen] = useState<'dashboard' | 'settings'>('dashboard');
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   // Counts saves started, so a read that began before a save never overwrites what it returned.
   const saveCount = useRef(0);
   // Shown once: read from the address, then removed from it so a reload does not repeat it.
   const [connectError] = useState(() => new URL(window.location.href).searchParams.get(CONNECT_ERROR));
+  // The current view lives in the address hash, so it survives a reload.
+  const [hash, setHash] = useState(() => window.location.hash);
+
+  useEffect(() => {
+    const onHash = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   // Failures keep what is on screen and say what went wrong. Statuses are read before weights,
   // so the weights shown are never older than a status saying a sync has ended.
@@ -118,35 +127,55 @@ export function App() {
     }
   };
 
+  const tabs = tabsFor(sources?.filter((s) => s.connected).map((s) => s.id) ?? []);
+  const view = viewFor(hash, tabs);
+
   return (
     <main className="page">
-      <header className="top">
-        <div>
-          <h1>Baseline</h1>
-          <p className="label">Your training, in one place</p>
-        </div>
-        <button type="button" onClick={() => setScreen(screen === 'dashboard' ? 'settings' : 'dashboard')}>
-          {screen === 'dashboard' ? 'Settings' : 'Back'}
-        </button>
-      </header>
-      {connectError !== null && (
-        <section className="card error" role="alert">
-          <h2 className="label">Could not connect</h2>
-          <p>{connectError}</p>
-        </section>
-      )}
-      {error && (
-        <section className="card error" role="alert">
-          <h2 className="label">{error.title}</h2>
-          <p>{error.message}</p>
-        </section>
-      )}
-      {screen === 'dashboard' && sources && settings && (
-        <Dashboard sources={sources} weights={weights} units={settings.units} onSync={sync} />
-      )}
-      {screen === 'settings' && settings && (
-        <SettingsScreen units={settings.units} saving={saving} onChoose={chooseUnits} />
-      )}
+      <Shell tabs={tabs} view={view}>
+        {connectError !== null && (
+          <section className="card error" role="alert">
+            <h2 className="label">Could not connect</h2>
+            <p>{connectError}</p>
+          </section>
+        )}
+        {error && (
+          <section className="card error" role="alert">
+            <h2 className="label">{error.title}</h2>
+            <p>{error.message}</p>
+          </section>
+        )}
+        {settings &&
+          (view === 'settings' ? (
+            <SettingsScreen units={settings.units} saving={saving} onChoose={chooseUnits} />
+          ) : (
+            sources && <PageView id={view} sources={sources} weights={weights} units={settings.units} onSync={sync} />
+          ))}
+      </Shell>
     </main>
   );
+}
+
+/** The view for each page. A page added to PAGES fails the type check here until it has one. */
+function PageView({
+  id,
+  sources,
+  weights,
+  units,
+  onSync,
+}: {
+  id: PageId;
+  sources: SourceStatus[];
+  weights: WeightReading[];
+  units: Units;
+  onSync: (id: SourceId) => void;
+}) {
+  switch (id) {
+    case 'overview':
+      return <Dashboard sources={sources} weights={weights} units={units} onSync={onSync} />;
+    default: {
+      const unhandled: never = id;
+      return unhandled;
+    }
+  }
 }
