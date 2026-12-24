@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CardioEffort } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
-import type { KpiTile } from '../server/analytics/overview';
+import type { KpiSection } from '../server/analytics/overview';
 import type { Settings, Units } from '../server/settings';
 import type { SourceId, SourceStatus } from '../server/sources';
 import { CardioEffortCard } from './CardioEffort';
@@ -55,7 +55,7 @@ const CONNECT_ERROR = 'connect_error';
 export function App() {
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [weights, setWeights] = useState<WeightReading[]>([]);
-  const [kpis, setKpis] = useState<KpiTile[]>([]);
+  const [kpis, setKpis] = useState<KpiSection[]>([]);
   const [effort, setEffort] = useState<CardioEffort | null>(null);
   const [activity, setActivity] = useState<ActivityYear | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -82,7 +82,7 @@ export function App() {
     try {
       const s = await getJson<SourceStatus[]>('/api/sources');
       const w = await getJson<WeightReading[]>('/api/weights');
-      const k = await getJson<KpiTile[]>('/api/kpis');
+      const k = await getJson<KpiSection[]>('/api/kpis');
       const e = await getJson<CardioEffort | null>('/api/cardio-effort');
       const a = await getJson<ActivityYear | null>('/api/activity');
       const st = await getJson<Settings>('/api/settings');
@@ -231,7 +231,7 @@ function PageView({
 }: {
   id: PageId;
   sources: SourceStatus[];
-  kpis: KpiTile[];
+  kpis: KpiSection[];
   effort: CardioEffort | null;
   activity: ActivityYear | null;
   weights: WeightReading[];

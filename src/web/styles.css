@@ -281,6 +281,12 @@ button:disabled {
   gap: 20px 16px;
 }
 
+.kpi-section + .kpi-section {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
 @media (max-width: 600px) {
   .kpis ul {
     grid-template-columns: repeat(2, minmax(0, 1fr));

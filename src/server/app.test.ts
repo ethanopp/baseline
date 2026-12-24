@@ -333,9 +333,13 @@ describe('measure sources', () => {
     upsertDailyScores(db, { source: 'withings', day: '2026-06-14', sleep: 70 });
     const app = createApp(ctxFor(db));
     const kpis = async () =>
-      ((await (await app.request('/api/kpis')).json()) as { id: string; value: number; source: { id: string } | null }[]).map(
-        (t) => [t.id, t.value, t.source?.id ?? null],
-      );
+      (
+        (await (await app.request('/api/kpis')).json()) as {
+          tiles: { id: string; value: number; source: { id: string } | null }[];
+        }[]
+      )
+        .flatMap((s) => s.tiles)
+        .map((t) => [t.id, t.value, t.source?.id ?? null]);
     expect(await kpis()).toEqual([]);
     bothConnected(db);
     expect(await kpis()).toEqual([['sleepScore', 85, 'oura']]);

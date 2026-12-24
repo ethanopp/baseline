@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../db';
 import { writeSettings } from '../settings';
-import { kpiTiles, type KpiTile } from './overview';
+import { type KpiSection, kpiTiles } from './overview';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -51,17 +51,54 @@ function workout(db: Database, source: string, daysAgo: number, durationS: numbe
   });
 }
 
-const tile = (tiles: KpiTile[], id: string) => tiles.find((t) => t.id === id);
+const all = (sections: KpiSection[]) => sections.flatMap((s) => s.tiles);
+const tile = (sections: KpiSection[], id: string) => all(sections).find((t) => t.id === id);
 
 describe('windows', () => {
   test('29 days ago is the current window; 30 days ago is the previous one; 60 is in neither', () => {
     const db = tempDb();
-    upsertDailyScores(db, { source: 'oura', day: day(0), readiness: 80 });
-    upsertDailyScores(db, { source: 'oura', day: day(29), readiness: 60 });
-    upsertDailyScores(db, { source: 'oura', day: day(30), readiness: 50 });
-    upsertDailyScores(db, { source: 'oura', day: day(59), readiness: 50 });
-    upsertDailyScores(db, { source: 'oura', day: day(60), readiness: 1 });
-    expect(tile(kpiTiles(db, ['oura'], NOW), 'readiness')).toMatchObject({ value: 70, change: 40 });
+    for (const n of [0, 29, 30, 59, 60]) workout(db, 'oura', n);
+    expect(tile(kpiTiles(db, ['oura'], NOW), 'workouts')).toMatchObject({ value: 2, change: 0, against: 'previous' });
+  });
+});
+
+describe('sections', () => {
+  const shape = (sections: KpiSection[]) => sections.map((s) => [s.id, s.label, s.tiles.map((t) => t.id)]);
+
+  test('Latest holds the readings and Last 30 days the totals, in that order', () => {
+    const db = tempDb();
+    upsertDailyScores(db, { source: 'oura', day: day(1), sleep: 80, readiness: 70, activity: 75 });
+    weigh(db, 'withings', 1, 80_000);
+    db.query("INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES ('withings', 'fat', 6, ?, 205, -1)").run(
+      noon(1).toISOString(),
+    );
+    workout(db, 'oura', 1);
+    expect(shape(kpiTiles(db, ['oura', 'withings'], NOW))).toEqual([
+      ['latest', 'Latest', ['sleepScore', 'readiness', 'activityScore', 'weight', 'bodyFat']],
+      ['last30', 'Last 30 days', ['workouts', 'trainingTime']],
+    ]);
+  });
+
+  test('a section with no tiles is left out', () => {
+    const scores = tempDb();
+    upsertDailyScores(scores, { source: 'oura', day: day(1), sleep: 80 });
+    expect(shape(kpiTiles(scores, ['oura'], NOW))).toEqual([['latest', 'Latest', ['sleepScore']]]);
+    const workouts = tempDb();
+    workout(workouts, 'tonal', 1);
+    expect(shape(kpiTiles(workouts, ['tonal'], NOW))).toEqual([['last30', 'Last 30 days', ['workouts', 'trainingTime']]]);
+    expect(kpiTiles(tempDb(), ['oura', 'tonal'], NOW)).toEqual([]);
+  });
+});
+
+describe('scores', () => {
+  test('a score shows its newest day, and its change is against its 30-day average', () => {
+    const db = tempDb();
+    upsertDailyScores(db, { source: 'oura', day: day(3), readiness: 84 });
+    upsertDailyScores(db, { source: 'oura', day: day(0), readiness: 68 });
+    // The previous window plays no part in a score's change.
+    upsertDailyScores(db, { source: 'oura', day: day(35), readiness: 20 });
+    // Newest 68 against a mean of 76.
+    expect(tile(kpiTiles(db, ['oura'], NOW), 'readiness')).toMatchObject({ value: 68, change: -11, against: 'average' });
   });
 });
 
@@ -115,14 +152,15 @@ describe('change', () => {
     upsertDailyScores(db, { source: 'oura', day: day(35), sleep: 60 });
     const tiles = kpiTiles(db, ['withings', 'oura'], NOW);
     // The newest reading in each window: 76 against 80.
-    expect(tile(tiles, 'weight')).toMatchObject({ value: 76, change: -5, neutral: true });
-    expect(tile(tiles, 'sleepScore')).toMatchObject({ value: 66, change: 10, neutral: false });
+    expect(tile(tiles, 'weight')).toMatchObject({ value: 76, change: -5, neutral: true, against: 'previous' });
+    // A lone reading is its own 30-day average.
+    expect(tile(tiles, 'sleepScore')).toMatchObject({ value: 66, change: 0, neutral: false, against: 'average' });
   });
 
   test('an empty previous window gives no change', () => {
     const db = tempDb();
-    upsertDailyScores(db, { source: 'oura', day: day(5), sleep: 66 });
-    expect(tile(kpiTiles(db, ['oura'], NOW), 'sleepScore')).toMatchObject({ value: 66, change: null });
+    weigh(db, 'withings', 5, 76_000);
+    expect(tile(kpiTiles(db, ['withings'], NOW), 'weight')).toMatchObject({ value: 76, change: null });
   });
 });
 

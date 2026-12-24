@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { activity } from '../server/analytics/activity';
 import { cardioEffort } from '../server/analytics/cardio';
-import { kpiTiles, type KpiTile } from '../server/analytics/overview';
+import { type KpiSection, kpiTiles } from '../server/analytics/overview';
 import { localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../server/db';
 import { SOURCES, type SourceId, type SourceStatus } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
@@ -81,8 +81,9 @@ function fixtures(db: Database) {
     bodyMeasure(db, 6, daysAgo, fat, -2);
     upsertDailyScores(db, { source: 'withings', day: localDate(noon(daysAgo)), sleep });
   }
-  // Oura's sleep rises and its readiness falls.
-  upsertDailyScores(db, { source: 'oura', day: localDate(noon(PREVIOUS)), sleep: 70, readiness: 80, activity: 70 });
+  // Oura's newest sleep is above its 30-day average and its newest readiness below.
+  upsertDailyScores(db, { source: 'oura', day: localDate(noon(PREVIOUS)), sleep: 60, readiness: 60, activity: 60 });
+  upsertDailyScores(db, { source: 'oura', day: localDate(noon(CURRENT + 5)), sleep: 70, readiness: 80, activity: 70 });
   upsertDailyScores(db, { source: 'oura', day: localDate(noon(CURRENT)), sleep: 77, readiness: 72, activity: 70 });
   for (const source of ['oura', 'tonal'] as const) {
     workout(db, source, CURRENT);
@@ -133,7 +134,7 @@ const SUBSETS: SourceId[][] = Array.from({ length: 2 ** SOURCES.length }, (_, ma
 
 const render = (
   connected: readonly SourceId[],
-  kpis: KpiTile[],
+  kpis: KpiSection[],
   units: 'lb' | 'kg' = 'kg',
   slots: { heatmap?: ReactNode; cardio?: ReactNode } = {},
 ) => renderToString(<Overview kpis={kpis} sources={statuses(connected)} units={units} now={NOW} {...slots} />);
@@ -202,6 +203,28 @@ describe('the KPI bar', () => {
     expect(text('kg')['Weight']).toContain('▼ 5% vs prior 30d');
   });
 
+  test('a score\'s change is against its 30-day average, and the tile says so', () => {
+    const db = tempDb();
+    fixtures(db);
+    // Newest readiness 72 against a 30-day mean of 76.
+    expect(tilesIn(render(['oura'], kpiTiles(db, ['oura'], NOW)))['Readiness']).toMatch(/>72<[^]*▼ 5% vs 30-day avg/);
+  });
+
+  test('Latest, then Last 30 days, with a divider only between two sections', () => {
+    const db = tempDb();
+    fixtures(db);
+    const both = render(['oura', 'withings'], kpiTiles(db, ['oura', 'withings'], NOW));
+    expect(both.match(/class="kpi-section"/g)?.length).toBe(2);
+    expect(both.indexOf('>Latest<')).toBeGreaterThan(-1);
+    expect(both.indexOf('>Latest<')).toBeLessThan(both.indexOf('>Last 30 days<'));
+    const scores = tempDb();
+    upsertDailyScores(scores, { source: 'oura', day: localDate(noon(CURRENT)), sleep: 77 });
+    const latest = render(['oura'], kpiTiles(scores, ['oura'], NOW));
+    expect(latest).toContain('>Latest<');
+    expect(latest).not.toContain('Last 30 days');
+    expect(latest.match(/class="kpi-section"/g)?.length).toBe(1);
+  });
+
   test('a connected source with nothing in the window shows a dash, not zero', () => {
     const db = tempDb();
     upsertDailyScores(db, { source: 'oura', day: localDate(noon(PREVIOUS)), readiness: 80 });
@@ -252,8 +275,14 @@ describe('the heatmap', () => {
 });
 
 describe('layout', () => {
-  const kpis: KpiTile[] = [
-    { id: 'readiness', group: 'recovery', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, neutral: false },
+  const kpis: KpiSection[] = [
+    {
+      id: 'latest',
+      label: 'Latest',
+      tiles: [
+        { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, against: 'average', neutral: false },
+      ],
+    },
   ];
   const slot = (name: string) => <section className="card">{`${name}-slot`}</section>;
   const at = (html: string, s: string) => html.indexOf(s);

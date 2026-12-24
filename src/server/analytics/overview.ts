@@ -3,71 +3,131 @@ import { localDate } from '../db';
 import { type SourceId, sourceLabel } from '../sources';
 import { MEASURES, type MeasureId, overridesIn, reportingSources, resolve, type Storage } from './measures';
 
-/** Each KPI tile compares the last this-many days, today included, with the same span before it. */
+/**
+ * The KPI bar's window: Latest compares a score with its mean over the last this-many days, today
+ * included, and Last 30 days compares a total with the same span before it.
+ */
 export const WINDOW_DAYS = 30;
 
-export const KPI_GROUPS = ['training', 'body', 'recovery', 'activity'] as const;
+/** The KPI bar's sections, in display order, with their headings. */
+export const KPI_SECTIONS = [
+  { id: 'latest', label: 'Latest' },
+  { id: 'last30', label: 'Last 30 days' },
+] as const;
+
+type KpiSectionId = (typeof KPI_SECTIONS)[number]['id'];
 
 export type KpiUnit = 'count' | 'seconds' | 'kg' | 'percent' | 'score';
+
+/**
+ * What a tile's change is measured against: `average` is the current window's mean from the same
+ * source, `previous` is the same figure over the WINDOW_DAYS before.
+ */
+export type KpiAgainst = 'average' | 'previous';
 
 type Figure =
   /** Workout records from every connected source, counted as they are (merging is Phase 6). */
   | { kind: 'workouts'; agg: 'count' }
   /** One workout measure summed over every connected source's records. */
   | { kind: 'workouts'; agg: 'sum'; measure: 'duration' }
-  /** One measure from the winning source: the mean of its window, or its newest reading. */
-  | { kind: 'measure'; measure: MeasureId; agg: 'mean' | 'latest' };
+  /** One measure's newest reading in the current window, from the winning source. */
+  | { kind: 'measure'; measure: MeasureId; agg: 'latest' };
 
 type TileSpec = {
   id: string;
-  group: (typeof KPI_GROUPS)[number];
+  section: KpiSectionId;
   /** A measure tile without one takes the measure's own label. */
   label?: string;
   figure: Figure;
   unit: KpiUnit;
+  against: KpiAgainst;
   /** A change that is neither good nor bad, such as body weight. */
   neutral?: boolean;
 };
 
 /**
- * The KPI bar's tiles, in group order. A tile appears only when a connected source reports what
- * it reads, so strength score (stored by no source yet) appears once Tonal's sync stores it.
+ * The KPI bar's tiles, in display order within their section. A tile appears only when a connected
+ * source reports what it reads, so strength score (stored by no source yet) appears once Tonal's
+ * sync stores it.
  */
 const KPI_TILES = [
-  { id: 'workouts', group: 'training', label: 'Workouts', figure: { kind: 'workouts', agg: 'count' }, unit: 'count' },
+  {
+    id: 'sleepScore',
+    section: 'latest',
+    figure: { kind: 'measure', measure: 'sleepScore', agg: 'latest' },
+    unit: 'score',
+    against: 'average',
+  },
+  {
+    id: 'readiness',
+    section: 'latest',
+    figure: { kind: 'measure', measure: 'readiness', agg: 'latest' },
+    unit: 'score',
+    against: 'average',
+  },
+  {
+    id: 'activityScore',
+    section: 'latest',
+    figure: { kind: 'measure', measure: 'activityScore', agg: 'latest' },
+    unit: 'score',
+    against: 'average',
+  },
+  {
+    id: 'weight',
+    section: 'latest',
+    figure: { kind: 'measure', measure: 'weight', agg: 'latest' },
+    unit: 'kg',
+    against: 'previous',
+    neutral: true,
+  },
+  {
+    id: 'bodyFat',
+    section: 'latest',
+    figure: { kind: 'measure', measure: 'bodyFat', agg: 'latest' },
+    unit: 'percent',
+    against: 'previous',
+  },
+  {
+    id: 'strengthScore',
+    section: 'latest',
+    figure: { kind: 'measure', measure: 'strengthScore', agg: 'latest' },
+    unit: 'score',
+    against: 'previous',
+  },
+  {
+    id: 'workouts',
+    section: 'last30',
+    label: 'Workouts',
+    figure: { kind: 'workouts', agg: 'count' },
+    unit: 'count',
+    against: 'previous',
+  },
   {
     id: 'trainingTime',
-    group: 'training',
+    section: 'last30',
     label: 'Training time',
     figure: { kind: 'workouts', agg: 'sum', measure: 'duration' },
     unit: 'seconds',
-  },
-  { id: 'strengthScore', group: 'training', figure: { kind: 'measure', measure: 'strengthScore', agg: 'latest' }, unit: 'score' },
-  { id: 'weight', group: 'body', figure: { kind: 'measure', measure: 'weight', agg: 'latest' }, unit: 'kg', neutral: true },
-  { id: 'bodyFat', group: 'body', figure: { kind: 'measure', measure: 'bodyFat', agg: 'latest' }, unit: 'percent' },
-  { id: 'sleepScore', group: 'recovery', figure: { kind: 'measure', measure: 'sleepScore', agg: 'mean' }, unit: 'score' },
-  { id: 'readiness', group: 'recovery', figure: { kind: 'measure', measure: 'readiness', agg: 'mean' }, unit: 'score' },
-  {
-    id: 'activityScore',
-    group: 'activity',
-    figure: { kind: 'measure', measure: 'activityScore', agg: 'mean' },
-    unit: 'score',
+    against: 'previous',
   },
 ] as const satisfies readonly TileSpec[];
 
 export type KpiTile = {
   id: string;
-  group: (typeof KPI_GROUPS)[number];
   label: string;
   unit: KpiUnit;
   /** Null when no source has data in the window: shown as a dash, never zero. */
   value: number | null;
   /** The source the value came from, named only when two or more connected sources report it. */
   source: { id: SourceId; label: string } | null;
-  /** Whole percent against the previous window; null when either window has nothing to compare. */
+  /** Whole percent against `against`; null when there is nothing to compare. */
   change: number | null;
+  against: KpiAgainst;
   neutral: boolean;
 };
+
+/** One labelled section of the KPI bar; a section with no tiles is left out. */
+export type KpiSection = { id: KpiSectionId; label: string; tiles: KpiTile[] };
 
 /** A reading on a server-local day; `at` sorts in time order within a source. */
 type Reading = { source: string; day: string; at: string; value: number };
@@ -148,13 +208,13 @@ const aggregate = (vs: number[], agg: keyof typeof AGGREGATE): number | null => 
 const storageOf = (id: MeasureId) => MEASURES.find((m) => m.id === id)?.storage ?? null;
 
 /**
- * The Overview's KPI bar: one tile per measure a connected source reports, each with its value over
- * the last WINDOW_DAYS days and its change against the WINDOW_DAYS before. A measure's value comes
- * from the best-ranked connected source with data in the current window, and its change compares
- * that same source's previous window, so scales are never mixed. Workout tiles add up every
- * connected source's records.
+ * The Overview's KPI bar, in sections: one tile per measure a connected source reports. A measure
+ * tile shows the newest reading in the last WINDOW_DAYS days from the best-ranked connected source
+ * with data there, and its change compares that same source's mean over those days (`average`) or
+ * its last reading of the WINDOW_DAYS before (`previous`), so scales are never mixed. Workout tiles
+ * add up every connected source's records over the last WINDOW_DAYS days against the span before.
  */
-export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date): KpiTile[] {
+export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date): KpiSection[] {
   const overrides = overridesIn(db);
   const daysBack = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n);
   const w: Windows = {
@@ -173,11 +233,11 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
     return out;
   };
 
-  const tiles: KpiTile[] = [];
+  const tiles: { section: KpiSectionId; tile: KpiTile }[] = [];
   for (const spec of KPI_TILES) {
     const f: Figure = spec.figure;
     let label: string | undefined = 'label' in spec ? spec.label : undefined;
-    let figures: { current: number | null; previous: number | null };
+    let figures: { value: number | null; baseline: number | null };
     let source: KpiTile['source'] = null;
     if (f.kind === 'measure') {
       const sources = reportingSources(db, f.measure, connected, overrides);
@@ -190,9 +250,10 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
         Object.entries(bySource).map(([s, rs]) => [s, aggregate(split(rs).current, f.agg)]),
       );
       const won = resolve(sources, current);
+      const winner = split(won ? (bySource[won.source] ?? []) : []);
       figures = {
-        current: won?.value ?? null,
-        previous: won ? aggregate(split(bySource[won.source] ?? []).previous, f.agg) : null,
+        value: won?.value ?? null,
+        baseline: spec.against === 'average' ? aggregate(winner.current, 'mean') : aggregate(winner.previous, f.agg),
       };
       if (won && sources.length >= 2) source = { id: won.source, label: sourceLabel(won.source) };
     } else {
@@ -204,22 +265,28 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
       if (!reported) continue;
       const readings = storage ? measureReadings(db, storage, w) : workoutReadings(db, w);
       const { current, previous } = split(readings.filter((r) => isConnected(r.source)));
-      figures = { current: aggregate(current, f.agg), previous: aggregate(previous, f.agg) };
+      figures = { value: aggregate(current, f.agg), baseline: aggregate(previous, f.agg) };
     }
-    const { current, previous } = figures;
+    const { value, baseline } = figures;
     tiles.push({
-      id: spec.id,
-      group: spec.group,
-      label: label ?? spec.id,
-      unit: spec.unit,
-      value: current,
-      source,
-      change:
-        current === null || previous === null || previous === 0
-          ? null
-          : Math.round(((current - previous) / previous) * 100),
-      neutral: 'neutral' in spec && spec.neutral,
+      section: spec.section,
+      tile: {
+        id: spec.id,
+        label: label ?? spec.id,
+        unit: spec.unit,
+        value,
+        source,
+        change:
+          value === null || baseline === null || baseline === 0
+            ? null
+            : Math.round(((value - baseline) / baseline) * 100),
+        against: spec.against,
+        neutral: 'neutral' in spec && spec.neutral,
+      },
     });
   }
-  return tiles;
+  return KPI_SECTIONS.map((s) => ({
+    ...s,
+    tiles: tiles.filter((t) => t.section === s.id).map((t) => t.tile),
+  })).filter((s) => s.tiles.length > 0);
 }

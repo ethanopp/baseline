@@ -1,4 +1,4 @@
-import type { KpiTile } from '../server/analytics/overview';
+import type { KpiAgainst, KpiSection, KpiTile } from '../server/analytics/overview';
 import type { Units } from '../server/settings';
 import { formatWeight } from './units';
 
@@ -26,34 +26,43 @@ export function changeClass(tile: KpiTile): string {
   return tile.change > 0 ? 'change up' : 'change down';
 }
 
-function changeText(change: number | null): string {
+const AGAINST: Record<KpiAgainst, string> = { average: 'vs 30-day avg', previous: 'vs prior 30d' };
+
+function changeText({ change, against }: KpiTile): string {
   if (change === null) return '—';
   const arrow = change > 0 ? '▲ ' : change < 0 ? '▼ ' : '';
-  return `${arrow}${Math.abs(change)}% vs prior 30d`;
+  return `${arrow}${Math.abs(change)}% ${AGAINST[against]}`;
 }
 
-/** One tile per measure, over the last 30 days. Nothing at all when no connected source reports one. */
-export function KpiBar({ tiles, units }: { tiles: KpiTile[]; units: Units }) {
-  if (tiles.length === 0) return null;
+/**
+ * The sections the server built, in its order, one tile per measure. Nothing at all when no
+ * connected source reports one; a divider separates sections only when two render.
+ */
+export function KpiBar({ sections, units }: { sections: KpiSection[]; units: Units }) {
+  if (sections.length === 0) return null;
   return (
     <section className="card kpis" aria-label="Key figures">
-      <h2 className="label">Last 30 days</h2>
-      <ul>
-        {tiles.map((t) => {
-          const { value, unit } = formatKpi(t, units);
-          return (
-            <li key={t.id} className="kpi">
-              <h3 className="label">{t.label}</h3>
-              <p className="kpi-value">
-                {value}
-                {unit && <span className="unit"> {unit}</span>}
-              </p>
-              {t.source && <p className="tag">{`from ${t.source.label}`}</p>}
-              <p className={changeClass(t)}>{changeText(t.change)}</p>
-            </li>
-          );
-        })}
-      </ul>
+      {sections.map((s) => (
+        <div key={s.id} className="kpi-section">
+          <h2 className="label">{s.label}</h2>
+          <ul>
+            {s.tiles.map((t) => {
+              const { value, unit } = formatKpi(t, units);
+              return (
+                <li key={t.id} className="kpi">
+                  <h3 className="label">{t.label}</h3>
+                  <p className="kpi-value">
+                    {value}
+                    {unit && <span className="unit"> {unit}</span>}
+                  </p>
+                  {t.source && <p className="tag">{`from ${t.source.label}`}</p>}
+                  <p className={changeClass(t)}>{changeText(t)}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
     </section>
   );
 }
