@@ -68,7 +68,7 @@ describe('schema', () => {
       .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
       .all()
       .map((t) => t.name);
-    expect(tables).toEqual(['body_measures', 'connections', 'events', 'raw_records', 'sync_cursors', 'sync_runs']);
+    expect(tables).toEqual(['body_measures', 'connections', 'events', 'raw_records', 'settings', 'sync_cursors', 'sync_runs']);
     expect(db.query('SELECT source, connected_at FROM connections').all()).toEqual([
       { source: 'withings', connected_at: '2026-06-01T00:00:00Z' },
     ]);
