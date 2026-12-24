@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './app';
-import { daysUsed, openDb, upsertDailyScores } from './db';
+import { daysUsed, openDb, upsertDailyScores, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
@@ -86,6 +86,31 @@ describe('app', () => {
     } finally {
       console.error = error;
     }
+  });
+
+  test('GET /api/activity is null until a connected source records a workout', async () => {
+    const db = openDb(tempDir());
+    const app = createApp(ctxFor(db));
+    const get = async () => (await app.request('/api/activity')).json() as Promise<{ counts: { week: number } } | null>;
+    upsertWorkoutSummary(db, {
+      source: 'oura',
+      vendorId: 'w1',
+      startedAt: NOW.toISOString(),
+      endedAt: NOW.toISOString(),
+      kind: 'workout',
+      workoutType: 'other',
+      name: null,
+      durationS: 600,
+      calories: null,
+      distanceM: null,
+      avgHr: null,
+      maxHr: null,
+      output: null,
+      effort: null,
+    });
+    expect(await get()).toBeNull();
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
+    expect((await get())?.counts.week).toBe(1);
   });
 
   test('unknown /api routes are 404, not the UI', async () => {

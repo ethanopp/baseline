@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
-import { SOURCES, type SourceId } from '../sources';
+import { type SourceId, sourceLabel } from '../sources';
 import { MEASURES, type MeasureId, overridesIn, reportingSources, resolve, type Storage } from './measures';
 
 /** Each KPI tile compares the last this-many days, today included, with the same span before it. */
@@ -123,6 +123,17 @@ function workoutReadings(db: Database, w: Windows): Reading[] {
     .map((r) => ({ ...r, day: localDate(new Date(r.at)), value: 1 }));
 }
 
+/** The connected sources that have recorded any workout: whether workout figures exist at all. */
+export function workoutSources(db: Database, connected: readonly SourceId[]): SourceId[] {
+  const recorded = new Set(
+    db
+      .query<{ source: string }, []>('SELECT DISTINCT source FROM workout_summaries')
+      .all()
+      .map((r) => r.source),
+  );
+  return connected.filter((s) => recorded.has(s));
+}
+
 const sum = (vs: number[]) => vs.reduce((a, b) => a + b, 0);
 const AGGREGATE = {
   mean: (vs: number[]) => sum(vs) / vs.length,
@@ -135,7 +146,6 @@ const AGGREGATE = {
 const aggregate = (vs: number[], agg: keyof typeof AGGREGATE): number | null => (vs.length ? AGGREGATE[agg](vs) : null);
 
 const storageOf = (id: MeasureId) => MEASURES.find((m) => m.id === id)?.storage ?? null;
-const sourceLabel = (id: SourceId) => SOURCES.find((s) => s.id === id)?.label ?? id;
 
 /**
  * The Overview's KPI bar: one tile per measure a connected source reports, each with its value over
@@ -190,10 +200,7 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
       const reported =
         f.agg === 'sum'
           ? reportingSources(db, f.measure, connected, overrides).length > 0
-          : db
-              .query<{ source: string }, []>('SELECT DISTINCT source FROM workout_summaries')
-              .all()
-              .some((r) => isConnected(r.source));
+          : workoutSources(db, connected).length > 0;
       if (!reported) continue;
       const readings = storage ? measureReadings(db, storage, w) : workoutReadings(db, w);
       const { current, previous } = split(readings.filter((r) => isConnected(r.source)));

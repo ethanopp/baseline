@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { serveStatic } from 'hono/serve-static';
 import { EVENT_TYPES, recordEvent } from './db';
+import { activity } from './analytics/activity';
 import { kpiTiles } from './analytics/overview';
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
 import { parseSettingsPatch, readSettings, writeSettings } from './settings';
@@ -83,6 +84,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   app.get('/api/measures', (c) => c.json(latestDaily(db)));
 
   app.get('/api/kpis', (c) => c.json(kpiTiles(db, connectedIds(), ctx.now())));
+
+  app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
 
   app.get('/api/measure-sources', (c) => c.json(section()));
 

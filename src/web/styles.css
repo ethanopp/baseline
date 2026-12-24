@@ -336,3 +336,108 @@ button:disabled {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   min-width: 0;
 }
+
+/* The activity heatmap: the grid scrolls inside its own card, so the page never scrolls sideways. */
+.heatmap {
+  min-width: 0;
+}
+
+.heatmap-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.heatmap-counts {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.heatmap-scroll {
+  margin-top: 16px;
+  overflow-x: auto;
+  padding: 2px;
+}
+
+.heatmap-grid {
+  display: flex;
+  gap: 3px;
+  width: max-content;
+}
+
+.heatmap-week {
+  display: grid;
+  grid-template-rows: 16px repeat(7, 11px);
+  gap: 3px;
+  width: 11px;
+}
+
+.heatmap-weekdays {
+  width: 14px;
+}
+
+.heatmap-month,
+.day-label {
+  font-size: 0.65rem;
+  line-height: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.heatmap .day {
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.heatmap .day:focus-visible,
+.heatmap .day[aria-pressed='true'] {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+/* Empty days dark grey, busier days brighter blue. */
+.day.l0 {
+  background: var(--border);
+}
+.day.l1 {
+  background: color-mix(in srgb, var(--accent) 35%, var(--card));
+}
+.day.l2 {
+  background: color-mix(in srgb, var(--accent) 60%, var(--card));
+}
+.day.l3 {
+  background: color-mix(in srgb, var(--accent) 85%, var(--card));
+}
+.day.l4 {
+  background: color-mix(in srgb, var(--accent) 100%, white 25%);
+}
+
+.heatmap-chosen {
+  margin-top: 16px;
+}
+
+.heatmap-day {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.heatmap-day li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.heatmap-workout {
+  overflow-wrap: anywhere;
+}
