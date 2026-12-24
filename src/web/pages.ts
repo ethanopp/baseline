@@ -1,7 +1,7 @@
 import type { SourceId } from '../server/sources';
 
 export type PageId = 'overview';
-export type IconName = 'overview' | 'settings';
+export type IconName = 'overview' | 'settings' | 'cardio';
 
 /** A page of the app. Without `anyOf` it is always shown; with it, when any listed source is connected. */
 export type Page = { id: PageId; label: string; icon: IconName; anyOf?: readonly SourceId[] };

@@ -1,0 +1,94 @@
+import { describe, expect, test } from 'bun:test';
+import { renderToString } from 'react-dom/server';
+import type { CardioEffort, EffortWeek } from '../server/analytics/cardio';
+import { CardioEffortCard } from './CardioEffort';
+
+/** Server-local date `n` days after 2026-01-05 (a Monday). */
+const day = (n: number) => {
+  const d = new Date(2026, 0, 5 + n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+function weeks(count: number): EffortWeek[] {
+  return Array.from({ length: count }, (_, i) => ({
+    start: day(7 * i),
+    end: day(7 * i + 6),
+    effort: 100 + i,
+    range: i >= 12 ? { low: 210, high: 340 } : null,
+    status: i >= 12 ? 'above' : null,
+    workouts: [],
+  }));
+}
+
+function data(): CardioEffort {
+  const all = weeks(26);
+  const latest = all[25] as EffortWeek;
+  all[25] = {
+    ...latest,
+    effort: 412.4,
+    workouts: [
+      {
+        id: 'peloton:1',
+        source: 'peloton',
+        sourceLabel: 'Peloton',
+        name: '45 min Ride',
+        kind: 'cycling',
+        startedAt: new Date(`${latest.start}T12:00:00`).toISOString(),
+        durationS: 2700,
+        avgHr: 132,
+        effort: 412.4,
+      },
+      {
+        id: 'oura:2',
+        source: 'oura',
+        sourceLabel: 'Oura',
+        name: 'Walking',
+        kind: 'walking',
+        startedAt: new Date(`${latest.end}T12:00:00`).toISOString(),
+        durationS: 1800,
+        avgHr: null,
+        effort: null,
+      },
+    ],
+  };
+  return { source: { id: 'peloton', label: 'Peloton' }, named: false, weeks: all };
+}
+
+describe('the cardio effort card', () => {
+  const html = renderToString(<CardioEffortCard data={data()} />);
+
+  test("the latest week's value and dates, the usual range and the word", () => {
+    expect(html).toContain('>412<');
+    expect(html).toContain('Jun 29 – Jul 5');
+    expect(html).toContain('Usual 210–340');
+    expect(html).toContain('Above your usual range');
+    expect(html).not.toContain('class="tag"');
+  });
+
+  test('range buttons and weeks are reachable by keyboard; 1 month shows 4 weeks', () => {
+    for (const label of ['1 month', '3 months', '6 months']) expect(html).toMatch(new RegExp(`aria-pressed="(true|false)"[^>]*>${label}<`));
+    expect(html).toContain('role="group" aria-label="Range"');
+    const targets = html.match(/<rect[^>]*class="week-target"[^>]*>/g) ?? [];
+    expect(targets).toHaveLength(4);
+    for (const t of targets) expect(t).toMatch(/tabindex="0".*role="button".*aria-pressed/);
+    expect(targets.filter((t) => t.includes('aria-pressed="true"'))).toHaveLength(1);
+  });
+
+  test("the selected week's workouts: icon, duration, heart rate, effort; another source's has none", () => {
+    expect(html).toContain('45 min');
+    expect(html).toContain('132 bpm');
+    expect(html).toContain('<span class="chip">412</span>');
+    expect(html).toContain('<span class="chip empty">—</span>');
+    expect(html.match(/<span class="cardio-workout-icon"><svg/g)).toHaveLength(2);
+  });
+
+  test('before 12 weeks there is no band and no word; an empty week says so; named names the source', () => {
+    const short: CardioEffort = { source: { id: 'oura', label: 'Oura' }, named: true, weeks: weeks(3) };
+    const text = renderToString(<CardioEffortCard data={short} />);
+    expect(text).toContain('Usual range after 12 weeks');
+    expect(text).not.toMatch(/your usual range/);
+    expect(text).not.toContain('class="band"');
+    expect(text).toContain('No cardio workouts this week');
+    expect(text).toContain('from Oura');
+  });
+});

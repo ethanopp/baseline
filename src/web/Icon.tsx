@@ -20,6 +20,8 @@ export function Icon({ name }: { name: IconName }) {
           <rect x="3.5" y="13.5" width="7" height="7" rx="2" />
           <rect x="13.5" y="13.5" width="7" height="7" rx="2" />
         </>
+      ) : name === 'cardio' ? (
+        <path d="M3 12h4l2.5-6 5 12 2.5-6h4" strokeLinejoin="round" />
       ) : (
         <>
           <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />

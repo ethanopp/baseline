@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CardioEffort } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
 import type { KpiTile } from '../server/analytics/overview';
 import type { Settings, Units } from '../server/settings';
 import type { SourceId, SourceStatus } from '../server/sources';
+import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
 import { Overview } from './Overview';
 import { type PageId, tabsFor, viewFor } from './pages';
@@ -54,6 +56,7 @@ export function App() {
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [weights, setWeights] = useState<WeightReading[]>([]);
   const [kpis, setKpis] = useState<KpiTile[]>([]);
+  const [effort, setEffort] = useState<CardioEffort | null>(null);
   const [activity, setActivity] = useState<ActivityYear | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
@@ -80,12 +83,14 @@ export function App() {
       const s = await getJson<SourceStatus[]>('/api/sources');
       const w = await getJson<WeightReading[]>('/api/weights');
       const k = await getJson<KpiTile[]>('/api/kpis');
+      const e = await getJson<CardioEffort | null>('/api/cardio-effort');
       const a = await getJson<ActivityYear | null>('/api/activity');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
       setSources(s);
       setWeights(w);
       setKpis(k);
+      setEffort(e);
       setActivity(a);
       if (saveCount.current === savesBefore) {
         setSettings(st);
@@ -200,6 +205,7 @@ export function App() {
                 id={view}
                 sources={sources}
                 kpis={kpis}
+                effort={effort}
                 activity={activity}
                 weights={weights}
                 units={settings.units}
@@ -217,6 +223,7 @@ function PageView({
   id,
   sources,
   kpis,
+  effort,
   activity,
   weights,
   units,
@@ -225,6 +232,7 @@ function PageView({
   id: PageId;
   sources: SourceStatus[];
   kpis: KpiTile[];
+  effort: CardioEffort | null;
   activity: ActivityYear | null;
   weights: WeightReading[];
   units: Units;
@@ -240,6 +248,7 @@ function PageView({
           weights={weights}
           units={units}
           onSync={onSync}
+          cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
         />
       );
     default: {

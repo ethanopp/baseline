@@ -337,6 +337,152 @@ button:disabled {
   min-width: 0;
 }
 
+/* The cardio effort card: everything shrinks to the card, and the chart scales by its viewBox. */
+.cardio {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cardio p {
+  margin: 0;
+}
+
+.segmented {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.segmented button {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 6px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.8rem;
+}
+
+.segmented button[aria-pressed='true'] {
+  color: #fff;
+  background: var(--border);
+}
+
+.segmented button:focus-visible,
+.week-target:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cardio-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cardio-value {
+  font-size: 1.8rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.cardio-usual {
+  text-align: right;
+}
+
+.cardio-status {
+  font-size: 0.9rem;
+}
+
+.cardio-chart {
+  display: block;
+  height: auto;
+}
+
+.cardio-chart .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.cardio-chart .axis {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.cardio-chart .band {
+  fill: var(--muted);
+  fill-opacity: 0.18;
+}
+
+.cardio-chart .line {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+.cardio-chart .marker {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+}
+
+.cardio-chart .dot {
+  fill: var(--text);
+}
+
+.week-target {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.cardio-workouts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cardio-workouts li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.cardio-workout-icon {
+  display: flex;
+  color: var(--muted);
+}
+
+.cardio-workout-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chip {
+  min-width: 2.5em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.chip.empty {
+  background: none;
+  color: var(--muted);
+}
+
 /* The activity heatmap: the grid scrolls inside its own card, so the page never scrolls sideways. */
 .heatmap {
   min-width: 0;

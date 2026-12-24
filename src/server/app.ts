@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { serveStatic } from 'hono/serve-static';
 import { EVENT_TYPES, recordEvent } from './db';
+import { cardioEffort } from './analytics/cardio';
 import { activity } from './analytics/activity';
 import { kpiTiles } from './analytics/overview';
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
@@ -85,6 +86,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
 
   app.get('/api/kpis', (c) => c.json(kpiTiles(db, connectedIds(), ctx.now())));
 
+  // The Overview's cardio effort chart; JSON null when no connected source reports effort.
+  app.get('/api/cardio-effort', (c) => c.json(cardioEffort(db, connectedIds(), ctx.now())));
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
 
   app.get('/api/measure-sources', (c) => c.json(section()));
