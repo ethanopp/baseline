@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { readCursor, upsertRaw, writeCursor } from '../db';
 import type { SourceAdapter, SourceContext, SyncOutcome } from './index';
+import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
 
 // ---- Constants (Withings public API: developer.withings.com/api-reference) ----
 const AUTH_URL = 'https://account.withings.com/oauth2_user/authorize2';
@@ -9,8 +10,6 @@ const API_BASE = 'https://wbsapi.withings.net';
 export const SCOPES = 'user.info,user.metrics,user.activity,user.sleepevents';
 /** Data calls per sync run, under Withings' limit of about 120 a minute. */
 export const REQUEST_BUDGET_PER_RUN = 100;
-/** Refresh the access token (3 hours) this long before it expires. */
-const REFRESH_MARGIN_MS = 5 * 60_000;
 /** Each incremental pass starts this far before the previous one, so nothing slips between runs. */
 const LASTUPDATE_OVERLAP_S = 60;
 /** History windows (intraday, sleep series) are re-fetched this many days back for late uploads. */
@@ -148,24 +147,7 @@ export const withingsAdapter: SourceAdapter = {
     });
     // Messages carry Withings' status and error text only, never the code or tokens.
     if (status !== STATUS_OK) throw new Error(`Withings: ${reason ?? 'token request failed'} (status ${status})`);
-    const now = ctx.now();
-    ctx.db
-      .query(
-        `INSERT INTO connections (source, connected_at, access_token, refresh_token, expires_at, vendor_user_id, scope)
-         VALUES ($source, $connectedAt, $access, $refresh, $expiresAt, $userId, $scope)
-         ON CONFLICT (source) DO UPDATE SET connected_at = excluded.connected_at,
-           access_token = excluded.access_token, refresh_token = excluded.refresh_token,
-           expires_at = excluded.expires_at, vendor_user_id = excluded.vendor_user_id, scope = excluded.scope`,
-      )
-      .run({
-        source: SOURCE,
-        connectedAt: now.toISOString(),
-        access: String(body.access_token),
-        refresh: String(body.refresh_token),
-        expiresAt: expiresAt(now, body),
-        userId: body.userid === undefined ? null : String(body.userid),
-        scope: body.scope === undefined ? null : String(body.scope),
-      });
+    saveConnection(ctx.db, SOURCE, tokenSet(body), ctx.now());
   },
 
   async sync(ctx) {
@@ -181,8 +163,14 @@ function env(ctx: SourceContext, name: string): string {
   return ctx.env[name] ?? '';
 }
 
-function expiresAt(now: Date, body: Body): string {
-  return new Date(now.getTime() + Number(body.expires_in) * 1000).toISOString();
+function tokenSet(body: Body): TokenSet {
+  return {
+    accessToken: String(body.access_token),
+    refreshToken: String(body.refresh_token),
+    expiresInS: Number(body.expires_in),
+    vendorUserId: body.userid === undefined ? null : String(body.userid),
+    scope: body.scope === undefined ? null : String(body.scope),
+  };
 }
 
 /** POST a form to Withings and unwrap its `{status, body, error}` envelope. */
@@ -223,39 +211,20 @@ function rateLimited(): Error {
 /** One sync run: the access token, the request budget and the stream loops. */
 class Run {
   private budget = REQUEST_BUDGET_PER_RUN;
-  private token: string | null = null;
+  /** Withings rotates the refresh token on every refresh; the keeper saves the pair before use. */
+  private readonly tokens: TokenKeeper;
 
-  constructor(private readonly ctx: SourceContext) {}
+  constructor(private readonly ctx: SourceContext) {
+    this.tokens = new TokenKeeper(ctx, SOURCE, 'Withings', async (refreshToken) => {
+      const { status, body } = await requestToken(ctx, { grant_type: 'refresh_token', refresh_token: refreshToken });
+      if (status === STATUS_RATE_LIMITED) throw rateLimited();
+      if (status !== STATUS_OK) throw new Error(`Withings rejected the saved token; connect again (status ${status})`);
+      return tokenSet(body);
+    });
+  }
 
   private get db(): Database {
     return this.ctx.db;
-  }
-
-  /**
-   * A usable access token, refreshing it when it is due (or `force`). Withings rotates the
-   * refresh token on every refresh, so the new pair is saved before it is used.
-   */
-  private async accessToken(force = false): Promise<string> {
-    if (this.token && !force) return this.token;
-    const row = this.db
-      .query<{ access_token: string | null; refresh_token: string | null; expires_at: string | null }, [string]>(
-        'SELECT access_token, refresh_token, expires_at FROM connections WHERE source = ?',
-      )
-      .get(SOURCE);
-    if (!row?.access_token || !row.refresh_token) throw new Error('Withings has no saved token; connect again');
-    const now = this.ctx.now();
-    const due = !row.expires_at || Date.parse(row.expires_at) - REFRESH_MARGIN_MS <= now.getTime();
-    if (!force && !due) return (this.token = row.access_token);
-    const { status, body } = await requestToken(this.ctx, {
-      grant_type: 'refresh_token',
-      refresh_token: row.refresh_token,
-    });
-    if (status === STATUS_RATE_LIMITED) throw rateLimited();
-    if (status !== STATUS_OK) throw new Error(`Withings rejected the saved token; connect again (status ${status})`);
-    this.db
-      .query('UPDATE connections SET access_token = ?, refresh_token = ?, expires_at = ? WHERE source = ?')
-      .run(String(body.access_token), String(body.refresh_token), expiresAt(now, body), SOURCE);
-    return (this.token = String(body.access_token));
   }
 
   get budgetLeft(): number {
@@ -268,9 +237,9 @@ class Run {
       throw new Error('Withings request budget for this run is used up; the sync resumes where it stopped next time');
     }
     this.budget--;
-    let res = await post(this.ctx, path, params, await this.accessToken());
+    let res = await post(this.ctx, path, params, await this.tokens.get());
     if (res.status === STATUS_INVALID_TOKEN) {
-      res = await post(this.ctx, path, params, await this.accessToken(true));
+      res = await post(this.ctx, path, params, await this.tokens.get(true));
       if (res.status === STATUS_INVALID_TOKEN) throw new Error('Withings rejected the saved token; connect again');
     }
     if (res.status === STATUS_RATE_LIMITED) throw rateLimited();
