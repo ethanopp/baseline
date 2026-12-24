@@ -109,7 +109,7 @@ const PAGED_STREAMS: readonly PagedStream[] = [
   },
 ];
 
-/** History fetched one 24-hour window per call, for each day that has a daily summary. */
+/** History fetched one 24-hour window per call, for every day from the earliest daily summary to today. */
 const WINDOW_STREAMS = [
   {
     path: '/v2/measure',

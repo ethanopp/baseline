@@ -16,7 +16,13 @@ What Baseline's Withings sync asks for, where each kind of data is kept, and wha
 | ECG signals | `v2/heart` `get` | `heart_signal` | yes, as received | not yet observed |
 | Devices | `v2/user` `getdevice` | `device` | yes, as received | not yet observed |
 
-Intraday activity and sleep series are fetched one day at a time, only for days that have a daily activity or sleep summary, with the requests a sync has left after everything else (about 100 per sync). A long history fills in over several syncs, and the status line says how many days are left.
+Intraday activity and sleep series are fetched one day at a time, for every calendar day from the earliest daily activity or sleep summary to today (days without data included, two requests per day), with the requests a sync has left after everything else (about 100 per sync). A long history fills in over several syncs. Each sync that stops early records how many days are left in the sync log:
+
+```sql
+SELECT finished_at, message FROM sync_runs WHERE source='withings' ORDER BY id DESC LIMIT 1;
+```
+
+A message `history backfill: <n> days left` means it is still filling in; an empty message means the history is complete.
 
 ## Filling in the last column
 

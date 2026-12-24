@@ -68,6 +68,16 @@ describe('the Withings row', () => {
     expect(html).toContain('Withings rate limit reached');
     expect(html).not.toContain('synced 3 hours ago');
   });
+
+  test('a connected source can be connected again, to replace a token Withings rejected', () => {
+    const html = renderToString(
+      <Dashboard
+        sources={statuses({ connected: true, lastError: 'Withings rejected the saved token; connect again (status 503)' })}
+        now={NOW}
+      />,
+    );
+    expect(html).toMatch(/<a[^>]*href="\/api\/sources\/withings\/connect"[^>]*>Reconnect<\/a>/);
+  });
 });
 
 describe('the weight card', () => {

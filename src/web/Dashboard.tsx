@@ -83,10 +83,11 @@ function SourceControls({
       </span>
     );
   }
+  const connectHref = `/api/sources/${s.id}/connect`;
   if (!s.connected) {
     return (
       <span className="controls">
-        <a className="button" href={`/api/sources/${s.id}/connect`}>
+        <a className="button" href={connectHref}>
           Connect
         </a>
       </span>
@@ -101,6 +102,10 @@ function SourceControls({
       ) : (
         <span className="note">{freshness(s.lastSuccessfulSyncAt, now)}</span>
       )}
+      {/* Approving again replaces the saved tokens, e.g. after Withings rejects them. */}
+      <a className="link" href={connectHref}>
+        Reconnect
+      </a>
       <button type="button" disabled={busy} onClick={() => onSync?.(s.id)}>
         {busy ? 'Syncing…' : 'Sync'}
       </button>

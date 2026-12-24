@@ -85,6 +85,8 @@ export function fakeWithings(opts: FakeWithingsOptions = {}) {
       timezone: 'UTC',
       hash_deviceid: 'tracker-1',
       steps: 8000 + i,
+      distance: 6100 + i,
+      hr_average: 70,
       modified: FAKE_BASE_S,
     });
   }
@@ -94,7 +96,7 @@ export function fakeWithings(opts: FakeWithingsOptions = {}) {
     startdate: FAKE_BASE_S - 7200,
     enddate: FAKE_BASE_S - 5400,
     date: dateOf(FAKE_BASE_S),
-    data: { calories: 210 },
+    data: { calories: 210, hr_average: 128 },
     modified: FAKE_BASE_S,
   });
   for (const i of [0, 1]) {
@@ -103,13 +105,15 @@ export function fakeWithings(opts: FakeWithingsOptions = {}) {
       date: dateOf(FAKE_BASE_S - i * DAY_S),
       startdate: FAKE_BASE_S - i * DAY_S - 8 * 3600,
       enddate: FAKE_BASE_S - i * DAY_S,
-      data: { sleep_score: 80 + i },
+      data: { total_sleep_time: 25_000, sleep_score: 80 + i },
       modified: FAKE_BASE_S,
     });
   }
   state.heart.push(
     { deviceid: 'bpm-1', ecg: { signalid: 555, afib: 0 }, heart_rate: 61, timestamp: FAKE_BASE_S - 3600 },
     { deviceid: 'bpm-1', bloodpressure: { systole: 120, diastole: 80 }, heart_rate: 64, timestamp: FAKE_BASE_S - 7200 },
+    // Years old: only a request for the full history finds it.
+    { deviceid: 'bpm-1', heart_rate: 58, timestamp: Date.UTC(2019, 0, 15) / 1000 },
   );
 
   const issueTokens = () => {
@@ -137,10 +141,16 @@ export function fakeWithings(opts: FakeWithingsOptions = {}) {
   const daysWith = (items: Item[]) => new Set(items.map((i) => String(i.date)));
 
   const data: Record<string, (p: Record<string, string>) => unknown> = {
-    '/measure getmeas': (p) => page(modifiedAfter(state.measuregrps, p), 'measuregrps', p),
-    '/v2/measure getactivity': (p) => page(modifiedAfter(state.activities, p), 'activities', p),
-    '/v2/measure getworkouts': (p) => page(modifiedAfter(state.workouts, p), 'series', p),
-    '/v2/sleep getsummary': (p) => page(modifiedAfter(state.sleepSummaries, p), 'series', p),
+    '/measure getmeas': (p) => page(narrowMeasures(modifiedAfter(state.measuregrps, p), p), 'measuregrps', p),
+    '/v2/measure getactivity': (p) =>
+      page(
+        modifiedAfter(state.activities, p).map((a) => onlyFields(a, p, ACTIVITY_FIELDS)),
+        'activities',
+        p,
+      ),
+    '/v2/measure getworkouts': (p) => page(modifiedAfter(state.workouts, p).map((w) => withDataFields(w, p)), 'series', p),
+    '/v2/sleep getsummary': (p) =>
+      page(modifiedAfter(state.sleepSummaries, p).map((s) => withDataFields(s, p)), 'series', p),
     '/v2/heart list': (p) =>
       page(
         state.heart.filter((h) => Number(h.timestamp) >= Number(p.startdate) && Number(h.timestamp) <= Number(p.enddate)),
@@ -151,16 +161,44 @@ export function fakeWithings(opts: FakeWithingsOptions = {}) {
     '/v2/user getdevice': () => ({ devices: state.devices }),
     '/v2/measure getintradayactivity': (p) => {
       const day = dateOf(Number(p.startdate));
-      return { series: daysWith(state.activities).has(day) ? { [p.startdate ?? '']: { steps: 12 } } : {} };
+      const sample = onlyFields({ steps: 12, heart_rate: 66 }, p, ['steps', 'heart_rate']);
+      return { series: daysWith(state.activities).has(day) ? { [p.startdate ?? '']: sample } : {} };
     },
     '/v2/sleep get': (p) => {
       const day = dateOf(Number(p.startdate));
       return {
         series: daysWith(state.sleepSummaries).has(day)
-          ? [{ startdate: Number(p.startdate), enddate: Number(p.startdate) + 600, state: 1 }]
+          ? [
+              onlyFields(
+                { startdate: Number(p.startdate), enddate: Number(p.startdate) + 600, state: 1, hr: { 0: 52 }, rr: { 0: 14 } },
+                p,
+                ['hr', 'rr'],
+              ),
+            ]
           : [],
       };
     },
+  };
+
+  // Withings returns only what a request asks for: the measure types and category sent, and the
+  // data_fields listed (without data_fields, only the first field), so a narrowed request loses data here too.
+  const ACTIVITY_FIELDS = ['steps', 'distance', 'hr_average'];
+  const requested = (p: Record<string, string>, all: string[]) =>
+    p.data_fields === undefined ? all.slice(0, 1) : p.data_fields.split(',');
+  const onlyFields = (item: Item, p: Record<string, string>, fields: string[]): Item => {
+    const keep = requested(p, fields);
+    return Object.fromEntries(Object.entries(item).filter(([k]) => !fields.includes(k) || keep.includes(k)));
+  };
+  const withDataFields = (item: Item, p: Record<string, string>): Item => {
+    const data = item.data as Item;
+    return { ...item, data: onlyFields(data, p, Object.keys(data)) };
+  };
+  const narrowMeasures = (groups: Item[], p: Record<string, string>): Item[] => {
+    const types = (p.meastypes ?? p.meastype)?.split(',').map(Number);
+    return groups
+      .filter((g) => p.category === undefined || g.category === Number(p.category))
+      .map((g) => (types ? { ...g, measures: (g.measures as Item[]).filter((m) => types.includes(Number(m.type))) } : g))
+      .filter((g) => (g.measures as Item[]).length > 0);
   };
 
   const reply = (status: number, body: unknown = {}, error?: string) =>

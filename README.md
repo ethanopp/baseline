@@ -43,11 +43,13 @@ Withings gives each person their own API credentials:
 
 Withings is reported to check the callback URL from the public internet, with an HTTP `HEAD` request, when you save the application. Baseline answers `HEAD` on that address, but it is not yet known whether Withings accepts an address that is reachable only on your home network. Do not open Baseline to the internet to get past this check.
 
+If Withings later stops accepting Baseline's access (for example after you remove it in your Withings account), the Withings row shows the error; click **Reconnect** and approve again.
+
 Until the Withings variables are set, the Connect button says which ones to add, and the rest of the app works as usual.
 
 ### Syncing
 
-After connecting, Baseline syncs Withings by itself: shortly after it starts, then every `SYNC_INTERVAL_MINUTES` (default `360`, every 6 hours). **Sync** next to Withings syncs now. The first sync takes your full history: weight and every body measure, activity, workouts, sleep and heart data, stored as received. A long history may take several syncs to finish, and the status line says how many days are left. The screen updates by itself every minute.
+After connecting, Baseline syncs Withings by itself: shortly after it starts, then every `SYNC_INTERVAL_MINUTES` (default `360`, every 6 hours). **Sync** next to Withings syncs now. The first sync takes your full history: weight and every body measure, activity, workouts, sleep and heart data, stored as received. The day-by-day detail (intraday activity and sleep series) may take several syncs to fill in for a long history; [docs/withings-field-note.md](docs/withings-field-note.md) says how to see how far it has got. The screen updates by itself every minute.
 
 What each kind of Withings data is and where it is kept is in [docs/withings-field-note.md](docs/withings-field-note.md).
 

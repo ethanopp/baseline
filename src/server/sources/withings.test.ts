@@ -170,6 +170,18 @@ describe('sync', () => {
       'sleep_summary',
       'workout',
     ]);
+    // The full history and every field, not only what Withings returns by default.
+    const stored = (kind: string, path: string) =>
+      ctx.db
+        .query<{ v: unknown }, [string]>(`SELECT json_extract(payload, '${path}') AS v FROM raw_records WHERE kind = ? ORDER BY vendor_id LIMIT 1`)
+        .get(kind)?.v;
+    const oldHeart = String(Date.UTC(2019, 0, 15) / 1000);
+    expect(count(ctx, `SELECT count(*) AS n FROM raw_records WHERE kind = 'heart_record' AND vendor_id = '${oldHeart}'`)).toBe(1);
+    expect(stored('activity_day', '$.hr_average')).toBe(70);
+    expect(stored('workout', '$.data.hr_average')).toBe(128);
+    expect(stored('sleep_summary', '$.data')).toBe('{"total_sleep_time":25000,"sleep_score":80}');
+    expect(stored('intraday_activity', '$.series')).toContain('heart_rate');
+    expect(stored('sleep_series', '$.series')).toContain('"rr"');
   });
 
   test('a second sync adds no rows, and a group edited in Withings replaces its measures', async () => {

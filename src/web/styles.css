@@ -131,3 +131,8 @@ button,
 button:disabled {
   opacity: 0.45;
 }
+
+.link {
+  font-size: 0.8rem;
+  color: var(--accent);
+}
