@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { WorkoutType } from './workout-types';
 
 /** The one list of event names the server writes and `bun run stats` reads. */
 export const EVENT_TYPES = { dashboardOpened: 'dashboard_opened' } as const;
@@ -71,6 +72,34 @@ export function openDb(dir: string): Database {
     PRIMARY KEY (source, group_id, type)
   )`);
   db.run('CREATE INDEX IF NOT EXISTS body_measures_type_measured ON body_measures (type, measured_at)');
+  // A source's daily scores (Oura's sleep, readiness and activity), built from its raw records.
+  db.run(`CREATE TABLE IF NOT EXISTS daily_scores (
+    source TEXT NOT NULL,
+    day TEXT NOT NULL,
+    sleep_score INTEGER,
+    readiness_score INTEGER,
+    activity_score INTEGER,
+    PRIMARY KEY (source, day)
+  )`);
+  // One common summary per training workout, whatever the source (see WorkoutSummary).
+  db.run(`CREATE TABLE IF NOT EXISTS workout_summaries (
+    source TEXT NOT NULL,
+    vendor_id TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    workout_type TEXT NOT NULL,
+    name TEXT,
+    duration_s REAL,
+    calories REAL,
+    distance_m REAL,
+    avg_hr REAL,
+    max_hr REAL,
+    output REAL,
+    effort REAL,
+    PRIMARY KEY (source, vendor_id)
+  )`);
+  db.run('CREATE INDEX IF NOT EXISTS workout_summaries_started ON workout_summaries (started_at)');
   // The person's choices, one row per key; the value is JSON that settings.ts owns.
   db.run(`CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -101,6 +130,55 @@ export function upsertRaw(
     payload: JSON.stringify(rec.payload),
     fetchedAt: rec.fetchedAt.toISOString(),
   });
+}
+
+/**
+ * The common workout record every source writes (Oura now, Tonal and Peloton later), so shared
+ * views read one place. Times are ISO-8601 UTC; a field the source does not report is null.
+ */
+export type WorkoutSummary = {
+  source: string;
+  vendorId: string;
+  startedAt: string;
+  endedAt: string;
+  /** The source's own activity name, as received. */
+  kind: string;
+  workoutType: WorkoutType;
+  name: string | null;
+  durationS: number | null;
+  calories: number | null;
+  distanceM: number | null;
+  avgHr: number | null;
+  maxHr: number | null;
+  output: number | null;
+  effort: number | null;
+};
+
+/** The one writer of the common workout record; a repeat replaces it. */
+export function upsertWorkoutSummary(db: Database, w: WorkoutSummary): void {
+  db.query(
+    `INSERT OR REPLACE INTO workout_summaries (source, vendor_id, started_at, ended_at, kind, workout_type, name,
+       duration_s, calories, distance_m, avg_hr, max_hr, output, effort)
+     VALUES ($source, $vendorId, $startedAt, $endedAt, $kind, $workoutType, $name,
+       $durationS, $calories, $distanceM, $avgHr, $maxHr, $output, $effort)`,
+  ).run(w);
+}
+
+/** Upsert a day's scores, changing only the scores given. */
+export function upsertDailyScores(
+  db: Database,
+  s: { source: string; day: string; sleep?: number | null; readiness?: number | null; activity?: number | null },
+): void {
+  const columns = { sleep_score: s.sleep, readiness_score: s.readiness, activity_score: s.activity };
+  const given = Object.entries(columns).filter(([, v]) => v !== undefined);
+  const names = given.map(([k]) => k);
+  db.query(
+    `INSERT INTO daily_scores (source, day${names.map((n) => `, ${n}`).join('')})
+     VALUES (?, ?${names.map(() => ', ?').join('')})
+     ON CONFLICT (source, day) DO ${
+       names.length ? `UPDATE SET ${names.map((n) => `${n} = excluded.${n}`).join(', ')}` : 'NOTHING'
+     }`,
+  ).run(s.source, s.day, ...given.map(([, v]) => v ?? null));
 }
 
 export function readCursor<T>(db: Database, source: string, stream: string): T | null {

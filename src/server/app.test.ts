@@ -7,6 +7,7 @@ import { createApp } from './app';
 import { daysUsed, openDb } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
+import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
 
 const dirs: string[] = [];
@@ -28,11 +29,11 @@ function ctxFor(db: Database, env: SourceEnv = {}, fake = fakeWithings({ now: ()
 }
 
 /** Connect → approve (the fake) → back at the callback, carrying the state cookie. */
-async function connect(app: ReturnType<typeof createApp>, code = 'good-code'): Promise<Response> {
-  const start = await app.request('/api/sources/withings/connect');
+async function connect(app: ReturnType<typeof createApp>, code = 'good-code', id: SourceId = 'withings'): Promise<Response> {
+  const start = await app.request(`/api/sources/${id}/connect`);
   const state = new URL(start.headers.get('location') ?? '').searchParams.get('state');
   const cookie = (start.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
-  return app.request(`/api/sources/withings/callback?code=${code}&state=${state}`, { headers: { cookie } });
+  return app.request(`/api/sources/${id}/callback?code=${code}&state=${state}`, { headers: { cookie } });
 }
 
 async function statusOf(app: ReturnType<typeof createApp>, id: SourceId): Promise<SourceStatus | undefined> {
@@ -117,7 +118,7 @@ describe('connecting Withings', () => {
 
   test('sources without an adapter have no connect route', async () => {
     const app = createApp(ctxFor(openDb(tempDir()), FAKE_WITHINGS_ENV));
-    expect((await app.request('/api/sources/oura/connect')).status).toBe(404);
+    expect((await app.request('/api/sources/tonal/connect')).status).toBe(404);
     expect((await app.request('/api/sources/nope/sync', { method: 'POST' })).status).toBe(404);
   });
 
@@ -170,6 +171,23 @@ describe('connecting Withings', () => {
     expect(weights).toHaveLength(30);
     const sources = (await (await again.request('/api/sources')).json()) as SourceStatus[];
     expect(sources.find((s) => s.id === 'withings')?.connected).toBe(true);
+  });
+});
+
+describe('connecting Oura', () => {
+  test('connect, approve, and the first sync runs by itself and ends in a freshness line', async () => {
+    const app = createApp({ db: openDb(tempDir()), env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW });
+    const start = await app.request('/api/sources/oura/connect');
+    expect(start.status).toBe(302);
+    expect(start.headers.get('location')).toStartWith('https://cloud.ouraring.com/oauth/authorize?');
+
+    const back = await connect(app, 'good-code', 'oura');
+    expect(back.headers.get('location')).toBe('/');
+    expect(await syncEnded(app, 'oura')).toMatchObject({
+      connected: true,
+      lastError: null,
+      lastSuccessfulSyncAt: NOW.toISOString(),
+    });
   });
 });
 
@@ -228,7 +246,6 @@ describe('syncing on demand', () => {
       lastSuccessfulSyncAt: NOW.toISOString(),
     });
   });
-
 });
 
 describe('settings', () => {

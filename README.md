@@ -4,7 +4,7 @@ Self-hosted training analytics: one dashboard for your own Oura, Tonal, Peloton 
 
 > **Home network or VPN only.** Baseline has no login, and it will store the tokens for your vendor accounts. Never expose it to the internet.
 
-Today Baseline connects Withings and shows your latest weight readings; Oura, Tonal and Peloton come in later versions.
+Today Baseline connects Withings and Oura, stores their full history and shows your latest weight readings; Tonal and Peloton come in later versions.
 
 ## Run it
 
@@ -16,7 +16,7 @@ On any x86_64 Linux machine with Docker:
    curl -fsSL -o .env https://raw.githubusercontent.com/ethanopp/baseline/main/.env.example
    ```
 
-   Set `TZ` to your own time zone (for example `America/New_York`): it decides where one day ends and the next begins. Until you have Withings credentials (below), delete the `WITHINGS_` lines; the app runs without them.
+   Set `TZ` to your own time zone (for example `America/New_York`): it decides where one day ends and the next begins. Until you have Withings or Oura credentials (below), delete the `WITHINGS_` or `OURA_` lines; the app runs without them.
 
 2. Start the container:
 
@@ -47,9 +47,24 @@ If Withings later stops accepting Baseline's access (for example after you remov
 
 Until the Withings variables are set, the Connect button says which ones to add, and the rest of the app works as usual.
 
+### Connect Oura
+
+Oura also gives each person their own API credentials. Baseline connects with OAuth2 (Oura no longer offers personal access tokens):
+
+1. Sign in at [cloud.ouraring.com/oauth/applications](https://cloud.ouraring.com/oauth/applications) and create an application.
+2. Add a redirect URI: the address you use to open Baseline on your network, followed by `/api/sources/oura/callback`, for example `https://baseline.home.example/api/sources/oura/callback`.
+3. Put the same address, character for character, in `.env` as `OURA_REDIRECT_URI`, and copy the application's client id and secret into `OURA_CLIENT_ID` and `OURA_CLIENT_SECRET`.
+4. Recreate the container, open Baseline, click **Connect** next to Oura and approve access. Baseline asks for every data type Oura offers; leave them all ticked. A type you untick is skipped on every sync, and the rest still sync, until you connect again and approve it. The sync log names what was skipped (see the field note).
+
+Until the Oura variables are set, the Connect button says which ones to add. If Oura stops accepting Baseline's access, the Oura row shows the error; click **Reconnect** and approve again.
+
 ### Syncing
 
-After connecting, Baseline syncs Withings by itself: shortly after it starts, then every `SYNC_INTERVAL_MINUTES` (default `360`, every 6 hours). **Sync** next to Withings syncs now. The first sync takes your full history: weight and every body measure, activity, workouts, sleep and heart data, stored as received. The day-by-day detail (intraday activity and sleep series) may take several syncs to fill in for a long history; [docs/withings-field-note.md](docs/withings-field-note.md) says how to see how far it has got. The screen updates by itself every minute.
+After connecting, Baseline syncs each connected source by itself: shortly after it starts, then every `SYNC_INTERVAL_MINUTES` (default `360`, every 6 hours). **Sync** next to a source syncs it now. The screen updates by itself every minute.
+
+Oura's first sync takes its full history: daily sleep, readiness and activity scores, sleep periods, workouts, sessions, tags, heart rate and the rest, stored as received. If Oura's rate limit stops a long first sync, the Oura row shows that, and the next sync carries on where it stopped; other sources sync as usual. What each kind of Oura data is, and what Oura does not provide, is in [docs/oura-field-note.md](docs/oura-field-note.md).
+
+Withings' first sync takes your full history: weight and every body measure, activity, workouts, sleep and heart data, stored as received. The day-by-day detail (intraday activity and sleep series) may take several syncs to fill in for a long history; [docs/withings-field-note.md](docs/withings-field-note.md) says how to see how far it has got.
 
 What each kind of Withings data is and where it is kept is in [docs/withings-field-note.md](docs/withings-field-note.md).
 
@@ -83,7 +98,7 @@ bun run check   # type checks and every test; CI runs exactly this
 
 Every pull request runs `bun run check`, builds the image and starts it. Each merge to `main` publishes the image to `ghcr.io/ethanopp/baseline`, tagged with the commit and `latest`.
 
-Tests use a fake Withings (`src/server/sources/withings.fake.ts`) and never call the real one.
+Tests use a fake Withings and a fake Oura (`src/server/sources/withings.fake.ts`, `src/server/sources/oura.fake.ts`) and never call the real ones.
 
 ## Licence
 
