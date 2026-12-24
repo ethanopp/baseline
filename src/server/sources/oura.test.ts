@@ -47,8 +47,12 @@ describe('connecting', () => {
   test('the approval page asks for every scope and returns to OURA_REDIRECT_URI', () => {
     const url = new URL(ouraAdapter.authorizeUrl(setup().ctx, 'st4te'));
     expect(url.origin + url.pathname).toBe('https://cloud.ouraring.com/oauth/authorize');
-    expect(url.searchParams.get('scope')).toBe('email personal daily heartrate workout tag session spo2 heart_health');
-    expect(SCOPES.split(' ')).toHaveLength(9);
+    expect(url.searchParams.get('scope')).toBe(
+      'email personal daily heartrate workout tag session spo2 heart_health stress ring_configuration',
+    );
+    expect(SCOPES.split(' ')).toHaveLength(11);
+    // daily_resilience needs `stress`; ring_configuration and ring_battery_level need `ring_configuration`.
+    expect(SCOPES.split(' ')).toEqual(expect.arrayContaining(['stress', 'ring_configuration']));
     expect(url.searchParams.get('redirect_uri')).toBe(FAKE_OURA_ENV.OURA_REDIRECT_URI);
     expect(url.searchParams.get('client_id')).toBe('fake-oura-client-id');
     expect(url.searchParams.get('state')).toBe('st4te');
@@ -322,5 +326,28 @@ describe('sync', () => {
     expect(count(ctx, 'SELECT count(avg_hr) AS n FROM workout_summaries')).toBe(2);
     // One refresh for the first 401; a refusal is not mistaken for an expired token after that.
     expect(fake.state.usedRefreshTokens).toEqual(['oura-refresh-1']);
+  });
+
+  test('types needing the stress and ring_configuration scopes are named when refused, and arrive with full history once approved', async () => {
+    const opts: FakeOuraOptions = { refuse: { ring_configuration: 401, daily_resilience: 401, ring_battery_level: 401 } };
+    const { ctx, fake } = await connected(opts);
+    await syncSource(ctx, 'oura');
+    expect(lastRun(ctx)).toEqual({ ok: 1, message: 'not shared: ring_configuration, daily_resilience, ring_battery_level' });
+    const scoped = "SELECT count(*) AS n FROM raw_records WHERE kind IN ('ring_configuration', 'daily_resilience', 'battery_day')";
+    expect(count(ctx, scoped)).toBe(0);
+    const firstHeartrate = fake.callsOf('heartrate')[0]?.params.start_datetime;
+
+    // The owner reconnects and approves the new scopes.
+    delete opts.refuse;
+    const resilienceBefore = fake.callsOf('daily_resilience').length;
+    const batteryBefore = fake.callsOf('ring_battery_level').length;
+    await syncSource(ctx, 'oura');
+    expect(lastRun(ctx)).toEqual({ ok: 1, message: null });
+    for (const kind of ['ring_configuration', 'daily_resilience', 'battery_day']) {
+      expect(count(ctx, `SELECT count(*) AS n FROM raw_records WHERE kind = '${kind}'`)).toBeGreaterThan(0);
+    }
+    // Full history: nothing was saved for them while refused, so they start from the beginning.
+    expect(fake.callsOf('daily_resilience')[resilienceBefore]?.params.start_date).toBe('2015-01-01');
+    expect(fake.callsOf('ring_battery_level')[batteryBefore]?.params.start_datetime).toBe(firstHeartrate);
   });
 });

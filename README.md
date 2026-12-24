@@ -56,7 +56,7 @@ Oura also gives each person their own API credentials. Baseline connects with OA
 3. Put the same address, character for character, in `.env` as `OURA_REDIRECT_URI`, and copy the application's client id and secret into `OURA_CLIENT_ID` and `OURA_CLIENT_SECRET`.
 4. Recreate the container, open Baseline, click **Connect** next to Oura and approve access. Baseline asks for every data type Oura offers; leave them all ticked. A type you untick is skipped on every sync, and the rest still sync, until you connect again and approve it. The sync log names what was skipped (see the field note).
 
-Until the Oura variables are set, the Connect button says which ones to add. If Oura stops accepting Baseline's access, the Oura row shows the error; click **Reconnect** and approve again.
+Until the Oura variables are set, the Connect button says which ones to add. If Oura stops accepting Baseline's access, the Oura row shows the error; click **Reconnect** and approve again. An Oura connection made before Baseline asked for a data type keeps syncing what it was granted; click **Reconnect** and approve to grant the new types (ring configuration, ring battery and resilience were added later), and the next sync fetches their full history.
 
 ### Syncing
 
