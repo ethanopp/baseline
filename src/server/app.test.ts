@@ -302,6 +302,22 @@ describe('measure sources', () => {
   const sleep = async (app: ReturnType<typeof createApp>) =>
     ((await (await app.request('/api/measures')).json()) as { sleepScore: unknown }).sleepScore;
 
+  test('the KPI bar reads the connected sources: tiles only for them, and the ranking picks the value', async () => {
+    const db = openDb(tempDir());
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-14', sleep: 85 });
+    upsertDailyScores(db, { source: 'withings', day: '2026-06-14', sleep: 70 });
+    const app = createApp(ctxFor(db));
+    const kpis = async () =>
+      ((await (await app.request('/api/kpis')).json()) as { id: string; value: number; source: { id: string } | null }[]).map(
+        (t) => [t.id, t.value, t.source?.id ?? null],
+      );
+    expect(await kpis()).toEqual([]);
+    bothConnected(db);
+    expect(await kpis()).toEqual([['sleepScore', 85, 'oura']]);
+    await put(app, 'sleepScore', JSON.stringify({ order: ['withings', 'oura'] }));
+    expect(await kpis()).toEqual([['sleepScore', 70, 'withings']]);
+  });
+
   test('nothing connected: nothing to rank, even with stored data from both', async () => {
     const db = openDb(tempDir());
     upsertDailyScores(db, { source: 'oura', day: '2026-06-14', sleep: 85 });

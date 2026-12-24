@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
+import type { KpiTile } from '../server/analytics/overview';
 import type { Settings, Units } from '../server/settings';
 import type { SourceId, SourceStatus } from '../server/sources';
-import { Dashboard } from './Dashboard';
+import { Overview } from './Overview';
 import { type PageId, tabsFor, viewFor } from './pages';
 import { SettingsScreen } from './Settings';
 import { Shell } from './Shell';
@@ -50,6 +51,7 @@ const CONNECT_ERROR = 'connect_error';
 export function App() {
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [weights, setWeights] = useState<WeightReading[]>([]);
+  const [kpis, setKpis] = useState<KpiTile[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
   const [saving, setSaving] = useState(false);
@@ -67,17 +69,19 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // Failures keep what is on screen and say what went wrong. Statuses are read before weights,
-  // so the weights shown are never older than a status saying a sync has ended.
+  // Failures keep what is on screen and say what went wrong. Statuses are read before figures,
+  // so the figures shown are never older than a status saying a sync has ended.
   const load = useCallback(async () => {
     const savesBefore = saveCount.current;
     try {
       const s = await getJson<SourceStatus[]>('/api/sources');
       const w = await getJson<WeightReading[]>('/api/weights');
+      const k = await getJson<KpiTile[]>('/api/kpis');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
       setSources(s);
       setWeights(w);
+      setKpis(k);
       if (saveCount.current === savesBefore) {
         setSettings(st);
         setMeasureSources(ms);
@@ -186,7 +190,9 @@ export function App() {
               onReorder={reorder}
             />
           ) : (
-            sources && <PageView id={view} sources={sources} weights={weights} units={settings.units} onSync={sync} />
+            sources && (
+              <PageView id={view} sources={sources} kpis={kpis} weights={weights} units={settings.units} onSync={sync} />
+            )
           ))}
       </Shell>
     </main>
@@ -197,19 +203,21 @@ export function App() {
 function PageView({
   id,
   sources,
+  kpis,
   weights,
   units,
   onSync,
 }: {
   id: PageId;
   sources: SourceStatus[];
+  kpis: KpiTile[];
   weights: WeightReading[];
   units: Units;
   onSync: (id: SourceId) => void;
 }) {
   switch (id) {
     case 'overview':
-      return <Dashboard sources={sources} weights={weights} units={units} onSync={onSync} />;
+      return <Overview kpis={kpis} sources={sources} weights={weights} units={units} onSync={onSync} />;
     default: {
       const unhandled: never = id;
       return unhandled;

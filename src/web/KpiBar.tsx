@@ -1,0 +1,59 @@
+import type { KpiTile } from '../server/analytics/overview';
+import type { Units } from '../server/settings';
+import { formatWeight } from './units';
+
+/** A tile's value for display, with its unit; a missing value is a dash. */
+export function formatKpi(tile: KpiTile, units: Units): { value: string; unit: string } {
+  const v = tile.value;
+  if (v === null) return { value: '—', unit: '' };
+  switch (tile.unit) {
+    case 'kg':
+      return formatWeight(v, units);
+    case 'seconds':
+      return { value: (v / 3600).toFixed(1), unit: 'h' };
+    case 'percent':
+      return { value: v.toFixed(1), unit: '%' };
+    case 'score':
+    case 'count':
+      return { value: String(Math.round(v)), unit: '' };
+  }
+}
+
+/** Green up, orange down; a neutral measure (body weight) is neither. */
+export function changeClass(tile: KpiTile): string {
+  if (tile.neutral) return 'change neutral';
+  if (tile.change === null || tile.change === 0) return 'change flat';
+  return tile.change > 0 ? 'change up' : 'change down';
+}
+
+function changeText(change: number | null): string {
+  if (change === null) return '—';
+  const arrow = change > 0 ? '▲ ' : change < 0 ? '▼ ' : '';
+  return `${arrow}${Math.abs(change)}% vs prior 30d`;
+}
+
+/** One tile per measure, over the last 30 days. Nothing at all when no connected source reports one. */
+export function KpiBar({ tiles, units }: { tiles: KpiTile[]; units: Units }) {
+  if (tiles.length === 0) return null;
+  return (
+    <section className="card kpis" aria-label="Key figures">
+      <h2 className="label">Last 30 days</h2>
+      <ul>
+        {tiles.map((t) => {
+          const { value, unit } = formatKpi(t, units);
+          return (
+            <li key={t.id} className="kpi">
+              <h3 className="label">{t.label}</h3>
+              <p className="kpi-value">
+                {value}
+                {unit && <span className="unit"> {unit}</span>}
+              </p>
+              {t.source && <p className="tag">{`from ${t.source.label}`}</p>}
+              <p className={changeClass(t)}>{changeText(t.change)}</p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
