@@ -74,11 +74,12 @@ describe('the cardio effort card', () => {
     expect(targets.filter((t) => t.includes('aria-pressed="true"'))).toHaveLength(1);
   });
 
-  test("the selected week's workouts: duration, heart rate, effort; another source's has none", () => {
+  test("the selected week's workouts: icon, duration, heart rate, effort; another source's has none", () => {
     expect(html).toContain('45 min');
     expect(html).toContain('132 bpm');
     expect(html).toContain('<span class="chip">412</span>');
     expect(html).toContain('<span class="chip empty">—</span>');
+    expect(html.match(/<span class="cardio-workout-icon"><svg/g)).toHaveLength(2);
   });
 
   test('before 12 weeks there is no band and no word; an empty week says so; named names the source', () => {

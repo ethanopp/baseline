@@ -449,11 +449,16 @@ button:disabled {
 
 .cardio-workouts li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 4px 12px;
   padding: 10px 0;
   border-top: 1px solid var(--border);
+}
+
+.cardio-workout-icon {
+  display: flex;
+  color: var(--muted);
 }
 
 .cardio-workout-name {

@@ -63,32 +63,41 @@ describe('statusOf', () => {
 });
 
 describe('weeklyEffort', () => {
-  // Twelve weeks of Peloton efforts before this one: week k has (k+1)·10, week 5 as two rides of
-  // 30, week 7 with nothing. Then this week a ride of 150 beside an Oura walk Peloton does not cover.
+  /** The latest week charted: the last complete one before today's. */
+  const LAST = weeksAgo(1);
+  // Four early weeks of 1000, then twelve Peloton weeks where week k has (k+1)·10 (week 5 as two
+  // rides of 30, week 7 with nothing), then the last complete week: a ride of 150 beside an Oura
+  // walk Peloton does not cover. This week's ride is still in progress and never charted.
   function rows(): CardioRow[] {
     const out: CardioRow[] = [row('oura', weeksAgo(20), 500)];
+    for (let n = 17; n >= 14; n--) out.push(row('peloton', addDays(weeksAgo(n), 1), 1000));
     for (let k = 0; k < 12; k++) {
-      const monday = weeksAgo(12 - k);
+      const monday = weeksAgo(13 - k);
       if (k === 7) continue;
       if (k === 5) out.push(row('peloton', monday, 30), row('peloton', addDays(monday, 6), 30));
       else out.push(row('peloton', addDays(monday, 2), (k + 1) * 10));
     }
-    out.push(row('oura', addDays(TODAY, 1), 999, { name: 'Evening walk', kind: 'walking', avgHr: null }));
-    out.push(row('peloton', TODAY, 150, { name: '45 min Ride' }));
+    out.push(row('oura', addDays(LAST, 1), 999, { name: 'Evening walk', kind: 'walking', avgHr: null }));
+    out.push(row('peloton', LAST, 150, { name: '45 min Ride' }));
+    out.push(row('peloton', TODAY, 400, { name: 'Ride in progress' }));
     return out;
   }
-  const weeks = () => weeklyEffort(rows(), 'peloton', addDays(TODAY, 3), weeksAgo(12));
+  /** Seen on a Thursday, three days into the week in progress. */
+  const weeks = () => weeklyEffort(rows(), 'peloton', addDays(TODAY, 3), weeksAgo(17));
 
-  test('weeks run from the first effort to this week, Monday to Sunday', () => {
+  test('weeks run from the first effort to the last complete week, Monday to Sunday', () => {
     const w = weeks();
-    expect(w.map((x) => x.start)).toEqual(Array.from({ length: 13 }, (_, i) => weeksAgo(12 - i)));
-    expect(w.at(-1)).toMatchObject({ start: TODAY, end: '2026-06-21' });
+    expect(w.map((x) => x.start)).toEqual(Array.from({ length: 17 }, (_, i) => weeksAgo(17 - i)));
+    expect(w.at(-1)).toMatchObject({ start: '2026-06-08', end: '2026-06-14' });
+    expect(w.flatMap((x) => x.workouts).map((x) => x.name)).not.toContain('Ride in progress');
   });
 
   test('sums the chart source; two rides add up; a week without cardio is 0', () => {
-    expect(weeks().map((x) => x.effort)).toEqual([10, 20, 30, 40, 50, 60, 70, 0, 90, 100, 110, 120, 150]);
-    expect(weeks()[5]?.workouts).toHaveLength(2);
-    expect(weeks()[7]?.workouts).toEqual([]);
+    expect(weeks().map((x) => x.effort)).toEqual([
+      1000, 1000, 1000, 1000, 10, 20, 30, 40, 50, 60, 70, 0, 90, 100, 110, 120, 150,
+    ]);
+    expect(weeks()[9]?.workouts).toHaveLength(2);
+    expect(weeks()[11]?.workouts).toEqual([]);
   });
 
   test('a workout the chart source does not cover is listed without an effort and not summed', () => {
@@ -100,18 +109,23 @@ describe('weeklyEffort', () => {
     ]);
   });
 
-  test("this week's range is the middle half of the 12 before it, and it is above", () => {
+  test("the latest week's range is the middle half of only the 12 weeks just before it, and it is above", () => {
     const latest = weeks().at(-1);
+    // The four weeks of 1000 are more than 12 back, so they are outside the window.
     expect(latest?.range).toEqual({ low: 27.5, high: 92.5 });
     expect(latest?.status).toBe('above');
     // Fewer than 12 weeks before: no range and no word.
     expect(weeks()[11]).toMatchObject({ range: null, status: null });
   });
 
+  test('on a Monday the chart ends with the week just finished, not an empty new one', () => {
+    expect(weeklyEffort(rows(), 'peloton', TODAY, weeksAgo(17)).at(-1)).toMatchObject({ start: LAST, effort: 150 });
+  });
+
   test('at most CHART_WEEKS weeks; the oldest shown still has a range from the weeks before it', () => {
     const w = weeklyEffort([], 'peloton', TODAY, '2020-01-01');
     expect(w).toHaveLength(CHART_WEEKS);
-    expect(w[0]).toMatchObject({ start: weeksAgo(CHART_WEEKS - 1), effort: 0, range: { low: 0, high: 0 }, status: 'within' });
+    expect(w[0]).toMatchObject({ start: weeksAgo(CHART_WEEKS), effort: 0, range: { low: 0, high: 0 }, status: 'within' });
   });
 });
 
@@ -136,26 +150,35 @@ describe('cardioEffort', () => {
     });
   }
 
+  /** A day in the last complete week, the latest the chart shows. */
+  const LAST = weeksAgo(1);
+
   test('absent when no connected source has an effort score', () => {
     const db = tempDb();
-    workout(db, 'oura', TODAY, null);
+    workout(db, 'oura', LAST, null);
     expect(cardioEffort(db, ['oura'], NOW)).toBeNull();
-    workout(db, 'peloton', TODAY, 300);
+    workout(db, 'peloton', LAST, 300);
     expect(cardioEffort(db, ['oura'], NOW)).toBeNull();
     expect(cardioEffort(db, [], NOW)).toBeNull();
   });
 
+  test('absent while the only efforts are in the week still in progress', () => {
+    const db = tempDb();
+    workout(db, 'peloton', TODAY, 300);
+    expect(cardioEffort(db, ['peloton'], NOW)).toBeNull();
+  });
+
   test('Peloton connected with effort is the chart; strength workouts are never listed', () => {
     const db = tempDb();
-    workout(db, 'oura', TODAY, null);
-    workout(db, 'peloton', weeksAgo(1), 200);
-    workout(db, 'peloton', TODAY, 300);
-    workout(db, 'peloton', TODAY, 400, 'strength');
+    workout(db, 'oura', LAST, null);
+    workout(db, 'peloton', weeksAgo(2), 200);
+    workout(db, 'peloton', LAST, 300);
+    workout(db, 'peloton', LAST, 400, 'strength');
     const chart = cardioEffort(db, ['oura', 'peloton'], NOW);
     expect(chart).toMatchObject({ source: { id: 'peloton', label: 'Peloton' }, named: false });
     expect(chart?.weeks.map((w) => [w.start, w.effort])).toEqual([
-      [weeksAgo(1), 200],
-      [TODAY, 300],
+      [weeksAgo(2), 200],
+      [LAST, 300],
     ]);
     expect(chart?.weeks.at(-1)?.workouts.map((w) => [w.source, w.effort])).toEqual([
       ['oura', null],
@@ -165,24 +188,24 @@ describe('cardioEffort', () => {
 
   test('ranking effort switches the whole chart to the other source, with no new sync', () => {
     const db = tempDb();
-    workout(db, 'oura', weeksAgo(1), 7);
-    workout(db, 'oura', TODAY, 8);
-    workout(db, 'peloton', weeksAgo(2), 200);
-    workout(db, 'peloton', TODAY, 300);
+    workout(db, 'oura', weeksAgo(2), 7);
+    workout(db, 'oura', LAST, 8);
+    workout(db, 'peloton', weeksAgo(3), 200);
+    workout(db, 'peloton', LAST, 300);
     const sums = () => cardioEffort(db, ['oura', 'peloton'], NOW)?.weeks.map((w) => [w.start, w.effort]);
 
     expect(cardioEffort(db, ['oura', 'peloton'], NOW)).toMatchObject({ source: { id: 'oura' }, named: true });
     expect(sums()).toEqual([
-      [weeksAgo(1), 7],
-      [TODAY, 8],
+      [weeksAgo(2), 7],
+      [LAST, 8],
     ]);
 
     writeSettings(db, { measureSources: { effort: ['peloton', 'oura'] } });
     expect(cardioEffort(db, ['oura', 'peloton'], NOW)).toMatchObject({ source: { id: 'peloton' }, named: true });
     expect(sums()).toEqual([
-      [weeksAgo(2), 200],
-      [weeksAgo(1), 0],
-      [TODAY, 300],
+      [weeksAgo(3), 200],
+      [weeksAgo(2), 0],
+      [LAST, 300],
     ]);
   });
 });

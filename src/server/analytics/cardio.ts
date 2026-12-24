@@ -47,7 +47,7 @@ export type CardioEffort = {
   source: { id: SourceId; label: string };
   /** Whether to name the source: two or more connected sources report effort. */
   named: boolean;
-  /** Oldest first; the last is the current, in-progress week. */
+  /** Oldest first; the last is the latest complete week (the week in progress is not charted). */
   weeks: EffortWeek[];
 };
 
@@ -89,14 +89,21 @@ export function statusOf(value: number, range: { low: number; high: number } | n
   return 'within';
 }
 
+/**
+ * The latest week the chart shows: the last complete one. The week still in progress is never
+ * charted, because a partial sum against full weeks would read as "below" for most of every week.
+ */
+const latestWeek = (today: string) => addDays(weekStart(today), -7);
+
 /** The first week fetched: enough before the chart for the oldest shown week's usual range. */
-const earliestWeek = (today: string) => addDays(weekStart(today), -7 * (CHART_WEEKS - 1 + USUAL_RANGE.weeks));
+const earliestWeek = (today: string) => addDays(latestWeek(today), -7 * (CHART_WEEKS - 1 + USUAL_RANGE.weeks));
 
 /**
  * The chart's weeks, from cardio workout rows of connected sources. Each week sums the `chart`
  * source's effort; other sources' workouts are listed without an effort. Weeks start no earlier
  * than the one holding `firstEffortDay` (the chart source's first stored effort), so a new source
- * never drags the usual range to zero. At most CHART_WEEKS weeks, ending with the week of `today`.
+ * never drags the usual range to zero. At most CHART_WEEKS weeks, ending with the last complete
+ * week before `today`.
  */
 export function weeklyEffort(
   rows: readonly CardioRow[],
@@ -107,7 +114,7 @@ export function weeklyEffort(
   const fromEffort = weekStart(firstEffortDay);
   const first = fromEffort > earliestWeek(today) ? fromEffort : earliestWeek(today);
   const byWeek = new Map<string, EffortWorkout[]>();
-  for (let w = first; w <= weekStart(today); w = addDays(w, 7)) byWeek.set(w, []);
+  for (let w = first; w <= latestWeek(today); w = addDays(w, 7)) byWeek.set(w, []);
   for (const r of [...rows].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))) {
     byWeek.get(weekStart(localDate(new Date(r.startedAt))))?.push({
       id: `${r.source}:${r.vendorId}`,
@@ -133,8 +140,8 @@ export function weeklyEffort(
 }
 
 /**
- * The Overview's cardio effort chart, or null when no connected source reports effort (the card
- * is then absent). The chart source is the best-ranked connected source with stored effort, read
+ * The Overview's cardio effort chart, or null when no connected source reports effort, or its
+ * first effort falls in the week still in progress (the card is then absent). The chart source is the best-ranked connected source with stored effort, read
  * through the measure resolver on every call, so a ranking change needs no re-sync.
  */
 export function cardioEffort(db: Database, connected: readonly SourceId[], now: Date): CardioEffort | null {
@@ -157,9 +164,7 @@ export function cardioEffort(db: Database, connected: readonly SourceId[], now: 
     )
     .all(fetchFrom)
     .filter((r) => connected.includes(r.source));
-  return {
-    source: { id: chart, label: sourceLabel(chart) },
-    named: sources.length >= 2,
-    weeks: weeklyEffort(rows, chart, today, first ? localDate(new Date(first)) : today),
-  };
+  const weeks = weeklyEffort(rows, chart, today, first ? localDate(new Date(first)) : today);
+  if (weeks.length === 0) return null;
+  return { source: { id: chart, label: sourceLabel(chart) }, named: sources.length >= 2, weeks };
 }

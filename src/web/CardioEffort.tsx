@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useRef, useState } from 'react';
 import type { CardioEffort, EffortStatus, EffortWeek } from '../server/analytics/cardio';
+import { Icon } from './Icon';
 
 /** The range choices: how many of the latest weeks each shows. 6 months is every week the server sends. */
 const RANGES = [
@@ -146,7 +147,7 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
         className="cardio-chart"
         viewBox={`0 0 ${W} ${H}`}
         width="100%"
-        role="img"
+        role="group"
         aria-label={`Weekly cardio effort over the last ${count} weeks`}
       >
         {ticks.map((t) => (
@@ -189,6 +190,9 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
         <ul className="cardio-workouts">
           {week.workouts.map((w) => (
             <li key={w.id}>
+              <span className="cardio-workout-icon">
+                <Icon name="cardio" />
+              </span>
               <div className="cardio-workout-name">
                 <span>{w.name}</span>
                 <span className="note">{`${workoutDay(w.startedAt)} · ${w.sourceLabel}`}</span>

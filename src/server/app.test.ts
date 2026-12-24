@@ -373,8 +373,8 @@ describe('measure sources', () => {
       upsertWorkoutSummary(db, {
         source,
         vendorId: `${source}-1`,
-        startedAt: '2026-06-15T10:00:00Z',
-        endedAt: '2026-06-15T10:30:00Z',
+        startedAt: '2026-06-10T10:00:00Z',
+        endedAt: '2026-06-10T10:30:00Z',
         kind: 'cycling',
         workoutType: 'cardio',
         name: null,
