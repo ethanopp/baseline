@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './app';
-import { daysUsed, openDb, upsertDailyScores } from './db';
+import { daysUsed, openDb, upsertDailyScores, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
@@ -362,5 +362,43 @@ describe('measure sources', () => {
       expect(((await res.json()) as { error: string }).error).toBeTruthy();
     }
     expect(await order(app)).toEqual([['sleepScore', ['oura', 'withings']]]);
+  });
+
+  test('the cardio effort chart is absent with nothing connected, and follows the effort ranking', async () => {
+    const db = openDb(tempDir());
+    for (const [source, effort] of [
+      ['oura', 7],
+      ['peloton', 300],
+    ] as const) {
+      upsertWorkoutSummary(db, {
+        source,
+        vendorId: `${source}-1`,
+        startedAt: '2026-06-15T10:00:00Z',
+        endedAt: '2026-06-15T10:30:00Z',
+        kind: 'cycling',
+        workoutType: 'cardio',
+        name: null,
+        durationS: 1800,
+        calories: null,
+        distanceM: null,
+        avgHr: null,
+        maxHr: null,
+        output: null,
+        effort,
+      });
+    }
+    const app = createApp(ctxFor(db));
+    const chart = async () =>
+      (await (await app.request('/api/cardio-effort')).json()) as { source: { id: string }; weeks: { effort: number }[] } | null;
+    expect(await chart()).toBeNull();
+
+    for (const source of ['oura', 'peloton']) {
+      db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, NOW.toISOString());
+    }
+    expect((await chart())?.source.id).toBe('oura');
+    expect((await put(app, 'effort', JSON.stringify({ order: ['peloton', 'oura'] }))).status).toBe(200);
+    const after = await chart();
+    expect(after?.source.id).toBe('peloton');
+    expect(after?.weeks.at(-1)?.effort).toBe(300);
   });
 });

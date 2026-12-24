@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
-import { EVENT_TYPES, daysUsed, openDb, recordEvent, upsertRaw } from './db';
+import { EVENT_TYPES, addDays, daysUsed, openDb, recordEvent, upsertRaw, weekStart } from './db';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -94,5 +94,31 @@ describe('schema', () => {
     upsertRaw(db, { ...rec, payload: { v: 1 } });
     upsertRaw(db, { ...rec, payload: { v: 2 } });
     expect(db.query('SELECT payload FROM raw_records').all()).toEqual([{ payload: '{"v":2}' }]);
+  });
+});
+
+describe('weeks', () => {
+  test('a week starts on the Monday holding the day', () => {
+    expect(weekStart('2026-06-15')).toBe('2026-06-15'); // Monday
+    expect(weekStart('2026-06-21')).toBe('2026-06-15'); // Sunday
+    expect(weekStart('2026-06-17')).toBe('2026-06-15');
+    expect(weekStart('2026-01-01')).toBe('2025-12-29'); // across a year
+  });
+
+  test('days step by the calendar, across a DST change in the server zone', () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      // Clocks go forward on Sunday 2026-03-08 and back on Sunday 2026-11-01.
+      expect(weekStart('2026-03-08')).toBe('2026-03-02');
+      expect(weekStart('2026-03-09')).toBe('2026-03-09');
+      expect(addDays('2026-03-02', 7)).toBe('2026-03-09');
+      expect(addDays('2026-03-09', -1)).toBe('2026-03-08'); // 24 hours back would land on the 7th
+      expect(addDays('2026-11-02', -7)).toBe('2026-10-26');
+      expect(weekStart('2026-11-01')).toBe('2026-10-26');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 });

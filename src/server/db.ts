@@ -213,6 +213,23 @@ export function localDate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** A `YYYY-MM-DD` date as the server-local midnight starting it. */
+const atMidnight = (day: string): Date => {
+  const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/** The server-local date `n` days after `day` (before it when negative); safe across DST. */
+export function addDays(day: string, n: number): string {
+  const d = atMidnight(day);
+  return localDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
+}
+
+/** The Monday starting the week that holds `day`: weeks are server-local and start on Monday. */
+export function weekStart(day: string): string {
+  return addDays(day, -((atMidnight(day).getDay() + 6) % 7));
+}
+
 /**
  * Days of use: the number of distinct local dates, among today and the
  * `windowDays - 1` dates before it, with at least one use event.

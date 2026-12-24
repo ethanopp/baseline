@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CardioEffort } from '../server/analytics/cardio';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
 import type { KpiTile } from '../server/analytics/overview';
 import type { Settings, Units } from '../server/settings';
 import type { SourceId, SourceStatus } from '../server/sources';
+import { CardioEffortCard } from './CardioEffort';
 import { Overview } from './Overview';
 import { type PageId, tabsFor, viewFor } from './pages';
 import { SettingsScreen } from './Settings';
@@ -52,6 +54,7 @@ export function App() {
   const [sources, setSources] = useState<SourceStatus[] | null>(null);
   const [weights, setWeights] = useState<WeightReading[]>([]);
   const [kpis, setKpis] = useState<KpiTile[]>([]);
+  const [effort, setEffort] = useState<CardioEffort | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
   const [saving, setSaving] = useState(false);
@@ -77,11 +80,13 @@ export function App() {
       const s = await getJson<SourceStatus[]>('/api/sources');
       const w = await getJson<WeightReading[]>('/api/weights');
       const k = await getJson<KpiTile[]>('/api/kpis');
+      const e = await getJson<CardioEffort | null>('/api/cardio-effort');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
       setSources(s);
       setWeights(w);
       setKpis(k);
+      setEffort(e);
       if (saveCount.current === savesBefore) {
         setSettings(st);
         setMeasureSources(ms);
@@ -191,7 +196,15 @@ export function App() {
             />
           ) : (
             sources && (
-              <PageView id={view} sources={sources} kpis={kpis} weights={weights} units={settings.units} onSync={sync} />
+              <PageView
+                id={view}
+                sources={sources}
+                kpis={kpis}
+                effort={effort}
+                weights={weights}
+                units={settings.units}
+                onSync={sync}
+              />
             )
           ))}
       </Shell>
@@ -204,6 +217,7 @@ function PageView({
   id,
   sources,
   kpis,
+  effort,
   weights,
   units,
   onSync,
@@ -211,13 +225,23 @@ function PageView({
   id: PageId;
   sources: SourceStatus[];
   kpis: KpiTile[];
+  effort: CardioEffort | null;
   weights: WeightReading[];
   units: Units;
   onSync: (id: SourceId) => void;
 }) {
   switch (id) {
     case 'overview':
-      return <Overview kpis={kpis} sources={sources} weights={weights} units={units} onSync={onSync} />;
+      return (
+        <Overview
+          kpis={kpis}
+          sources={sources}
+          weights={weights}
+          units={units}
+          onSync={onSync}
+          cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
+        />
+      );
     default: {
       const unhandled: never = id;
       return unhandled;

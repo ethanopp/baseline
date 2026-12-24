@@ -3,10 +3,14 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
+import { cardioEffort } from '../server/analytics/cardio';
 import { kpiTiles, type KpiTile } from '../server/analytics/overview';
 import { localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../server/db';
 import { SOURCES, type SourceId, type SourceStatus } from '../server/sources';
+import type { WorkoutType } from '../server/workout-types';
+import { CardioEffortCard } from './CardioEffort';
 import { Overview } from './Overview';
 
 const dirs: string[] = [];
@@ -36,7 +40,12 @@ function bodyMeasure(db: Database, type: number, daysAgo: number, value: number,
   );
 }
 
-function workout(db: Database, source: SourceId, daysAgo: number) {
+function workout(
+  db: Database,
+  source: SourceId,
+  daysAgo: number,
+  { workoutType = 'other', effort = null }: { workoutType?: WorkoutType; effort?: number | null } = {},
+) {
   const start = noon(daysAgo);
   upsertWorkoutSummary(db, {
     source,
@@ -44,7 +53,7 @@ function workout(db: Database, source: SourceId, daysAgo: number) {
     startedAt: start.toISOString(),
     endedAt: new Date(start.getTime() + 1_800_000).toISOString(),
     kind: 'workout',
-    workoutType: 'other',
+    workoutType,
     name: null,
     durationS: 1800,
     calories: null,
@@ -52,13 +61,14 @@ function workout(db: Database, source: SourceId, daysAgo: number) {
     avgHr: null,
     maxHr: null,
     output: null,
-    effort: null,
+    effort,
   });
 }
 
 /**
  * Every source's data, written through the real writers whatever is connected. Tonal and Peloton
- * have no adapter yet, so their fakes are the common workout records they will write.
+ * have no adapter yet, so their fakes are the common workout records they will write. Only
+ * Peloton's rides carry an effort (its Strive Score): Oura's adapter stores none.
  */
 function fixtures(db: Database) {
   for (const [daysAgo, grams, fat, sleep] of [
@@ -72,10 +82,12 @@ function fixtures(db: Database) {
   // Oura's sleep rises and its readiness falls.
   upsertDailyScores(db, { source: 'oura', day: localDate(noon(PREVIOUS)), sleep: 70, readiness: 80, activity: 70 });
   upsertDailyScores(db, { source: 'oura', day: localDate(noon(CURRENT)), sleep: 77, readiness: 72, activity: 70 });
-  for (const source of ['oura', 'tonal', 'peloton'] as const) {
+  for (const source of ['oura', 'tonal'] as const) {
     workout(db, source, CURRENT);
     workout(db, source, PREVIOUS);
   }
+  workout(db, 'peloton', CURRENT, { workoutType: 'cardio', effort: 300 });
+  workout(db, 'peloton', PREVIOUS, { workoutType: 'cardio', effort: 250 });
 }
 
 function statuses(connected: readonly SourceId[]): SourceStatus[] {
@@ -117,20 +129,27 @@ const SUBSETS: SourceId[][] = Array.from({ length: 2 ** SOURCES.length }, (_, ma
   SOURCES.filter((_, i) => mask & (1 << i)).map((s) => s.id),
 );
 
-const render = (connected: readonly SourceId[], kpis: KpiTile[], units: 'lb' | 'kg' = 'kg') =>
-  renderToString(<Overview kpis={kpis} sources={statuses(connected)} units={units} now={NOW} />);
+const render = (connected: readonly SourceId[], kpis: KpiTile[], units: 'lb' | 'kg' = 'kg', cardio?: ReactNode) =>
+  renderToString(<Overview kpis={kpis} sources={statuses(connected)} units={units} now={NOW} cardio={cardio} />);
 
 describe('every combination of sources', () => {
   test.each(SUBSETS.map((s) => [s.join(' + ') || 'none', s] as const))('%s', (_, connected) => {
     const db = tempDb();
     fixtures(db);
-    const html = render(connected, kpiTiles(db, connected, NOW));
+    const effort = cardioEffort(db, connected, NOW);
+    const html = render(connected, kpiTiles(db, connected, NOW), 'kg', effort && <CardioEffortCard data={effort} />);
     const tiles = tilesIn(html);
     const on = (ids: readonly SourceId[]) => ids.some((id) => connected.includes(id));
 
     expect(html).not.toMatch(/error|could not/i);
     for (const [label, by] of Object.entries(REPORTED_BY)) {
       expect([label, label in tiles]).toEqual([label, on(by)]);
+    }
+    // The cardio card only where a connected source stores effort (Peloton here); the lone half-width card fills the row.
+    expect(html.includes('Cardio effort')).toBe(on(['peloton']));
+    if (on(['peloton'])) {
+      expect(html).toMatch(/<div class="overview-pair"><section class="card cardio"[^]*<\/section><\/div>/);
+      expect(html.split('<div class="overview-pair">')[1]?.split('</section></div>')[0]).not.toContain('</section>');
     }
     if (connected.length === 0) {
       expect(html).toContain('Connect a source');
