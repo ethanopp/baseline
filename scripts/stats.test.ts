@@ -72,4 +72,13 @@ describe('bun run stats', () => {
       'withings: 5h since last successful sync',
     );
   });
+
+  test('oura prints hours since its last successful sync from the sync log', () => {
+    const db = openDb(tempDir());
+    db.run("INSERT INTO connections (source, connected_at) VALUES ('oura', '2026-06-01T00:00:00Z')");
+    db.run(
+      "INSERT INTO sync_runs (source, started_at, finished_at, ok, message) VALUES ('oura', '2026-06-15T02:00:00Z', '2026-06-15T02:30:00Z', 1, null)",
+    );
+    expect(renderStats(db, new Date('2026-06-15T12:00:00Z')).split('\n')).toContain('oura: 9h since last successful sync');
+  });
 });

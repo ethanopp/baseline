@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
-import { EVENT_TYPES, daysUsed, openDb, recordEvent, upsertRaw } from './db';
+import { EVENT_TYPES, daysUsed, openDb, recordEvent, upsertDailyScores, upsertRaw } from './db';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -68,7 +68,16 @@ describe('schema', () => {
       .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
       .all()
       .map((t) => t.name);
-    expect(tables).toEqual(['body_measures', 'connections', 'events', 'raw_records', 'sync_cursors', 'sync_runs']);
+    expect(tables).toEqual([
+      'body_measures',
+      'connections',
+      'daily_scores',
+      'events',
+      'raw_records',
+      'sync_cursors',
+      'sync_runs',
+      'workout_summaries',
+    ]);
     expect(db.query('SELECT source, connected_at FROM connections').all()).toEqual([
       { source: 'withings', connected_at: '2026-06-01T00:00:00Z' },
     ]);
@@ -84,5 +93,15 @@ describe('schema', () => {
     upsertRaw(db, { ...rec, payload: { v: 1 } });
     upsertRaw(db, { ...rec, payload: { v: 2 } });
     expect(db.query('SELECT payload FROM raw_records').all()).toEqual([{ payload: '{"v":2}' }]);
+  });
+
+  test("a day's scores are upserted one score at a time, keeping the others", () => {
+    const db = openDb(tempDir());
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-01', sleep: 80 });
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-01', readiness: 70 });
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-01', sleep: 82 });
+    expect(db.query('SELECT * FROM daily_scores').all()).toEqual([
+      { source: 'oura', day: '2026-06-01', sleep_score: 82, readiness_score: 70, activity_score: null },
+    ]);
   });
 });

@@ -1,0 +1,332 @@
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDb } from '../db';
+import { syncSource } from '../sync';
+import { type SourceContext, sourceStatuses } from './index';
+import { SCOPES, hrInWindow, ouraAdapter } from './oura';
+import { FAKE_OURA_ENV, FAKE_OURA_SCOPES, type FakeOuraOptions, fakeOura } from './oura.fake';
+
+const dirs: string[] = [];
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'baseline-oura-'));
+  dirs.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const NOW = new Date('2026-06-15T12:00:00Z');
+
+function setup(opts: FakeOuraOptions = {}) {
+  const fake = fakeOura(opts);
+  const ctx: SourceContext = { db: openDb(tempDir()), env: FAKE_OURA_ENV, fetch: fake.fetch, now: () => NOW };
+  return { ctx, fake };
+}
+
+async function connected(opts: FakeOuraOptions = {}) {
+  const s = setup(opts);
+  await ouraAdapter.completeConnect(s.ctx, new URLSearchParams({ code: 'good-code', state: 'x' }));
+  return s;
+}
+
+const count = (ctx: SourceContext, sql: string) => (ctx.db.query(sql).get() as { n: number }).n;
+const lastRun = (ctx: SourceContext) =>
+  ctx.db.query('SELECT ok, message FROM sync_runs ORDER BY id DESC LIMIT 1').get() as { ok: number; message: string | null };
+const ouraStatus = (ctx: SourceContext) => sourceStatuses(ctx.db, ctx.env).find((s) => s.id === 'oura');
+/** Every stored row, so two databases can be compared whole. */
+const everything = (ctx: SourceContext) => ({
+  raw: ctx.db.query("SELECT kind, vendor_id, payload FROM raw_records WHERE source = 'oura' ORDER BY kind, vendor_id").all(),
+  scores: ctx.db.query('SELECT * FROM daily_scores ORDER BY day').all(),
+  workouts: ctx.db.query('SELECT * FROM workout_summaries ORDER BY vendor_id').all(),
+});
+
+describe('connecting', () => {
+  test('the approval page asks for every scope and returns to OURA_REDIRECT_URI', () => {
+    const url = new URL(ouraAdapter.authorizeUrl(setup().ctx, 'st4te'));
+    expect(url.origin + url.pathname).toBe('https://cloud.ouraring.com/oauth/authorize');
+    expect(url.searchParams.get('scope')).toBe(FAKE_OURA_SCOPES);
+    expect(SCOPES.split(' ')).toHaveLength(9);
+    expect(url.searchParams.get('redirect_uri')).toBe(FAKE_OURA_ENV.OURA_REDIRECT_URI);
+    expect(url.searchParams.get('client_id')).toBe('fake-oura-client-id');
+    expect(url.searchParams.get('state')).toBe('st4te');
+    expect(url.searchParams.get('response_type')).toBe('code');
+  });
+
+  test('an approved code stores the tokens, expiry and granted scope', async () => {
+    const { ctx } = await connected();
+    expect(ctx.db.query('SELECT * FROM connections').get()).toEqual({
+      source: 'oura',
+      connected_at: NOW.toISOString(),
+      access_token: 'oura-access-1',
+      refresh_token: 'oura-refresh-1',
+      expires_at: '2026-06-16T12:00:00.000Z',
+      vendor_user_id: null,
+      scope: FAKE_OURA_SCOPES,
+    });
+  });
+
+  test('a refused approval or a rejected code throws and stores nothing', async () => {
+    const { ctx } = setup({ denyCode: 'bad' });
+    await expect(ouraAdapter.completeConnect(ctx, new URLSearchParams({ error: 'access_denied' }))).rejects.toThrow(
+      'Oura: access was not granted (access_denied)',
+    );
+    await expect(ouraAdapter.completeConnect(ctx, new URLSearchParams({ code: 'bad' }))).rejects.toThrow(
+      'Oura: invalid_grant (HTTP 400)',
+    );
+    expect(count(ctx, 'SELECT count(*) AS n FROM connections')).toBe(0);
+  });
+});
+
+describe('tokens', () => {
+  test('an expiring token is refreshed, and the rotated refresh token saved, before any data call', async () => {
+    const { ctx, fake } = await connected();
+    ctx.db.run("UPDATE connections SET expires_at = '2026-06-15T12:04:00.000Z'");
+    let savedAtFirstDataCall: unknown;
+    const inner = ctx.fetch;
+    ctx.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (savedAtFirstDataCall === undefined && String(input).includes('/v2/usercollection/')) {
+        savedAtFirstDataCall = ctx.db.query('SELECT access_token, refresh_token FROM connections').get();
+      }
+      return inner(input, init);
+    }) as typeof fetch;
+
+    await ouraAdapter.sync(ctx);
+
+    expect(fake.state.calls.slice(0, 3).map((c) => c.params.grant_type ?? c.endpoint)).toEqual([
+      'authorization_code',
+      'refresh_token',
+      'personal_info',
+    ]);
+    expect(savedAtFirstDataCall).toEqual({ access_token: 'oura-access-2', refresh_token: 'oura-refresh-2' });
+    expect(fake.state.usedRefreshTokens).toEqual(['oura-refresh-1']);
+  });
+
+  test('a token Oura stops accepting mid-run is refreshed once and the call retried', async () => {
+    const { ctx, fake } = await connected();
+    fake.expireAccessToken();
+    expect(await ouraAdapter.sync(ctx)).toEqual({ message: null });
+    expect(fake.state.calls.slice(0, 4).map((c) => c.params.grant_type ?? c.endpoint)).toEqual([
+      'authorization_code',
+      'personal_info',
+      'refresh_token',
+      'personal_info',
+    ]);
+    expect(ctx.db.query('SELECT refresh_token FROM connections').get()).toEqual({ refresh_token: 'oura-refresh-2' });
+  });
+
+  test('a rejected token fails the run with a reconnect message and keeps the connection', async () => {
+    const { ctx, fake } = await connected();
+    fake.state.rejectTokens = true;
+    await syncSource(ctx, 'oura');
+    expect(lastRun(ctx)).toEqual({ ok: 0, message: 'Oura rejected the saved token; connect again (invalid_grant)' });
+    expect(ouraStatus(ctx)).toMatchObject({ connected: true, lastError: expect.stringContaining('connect again') });
+  });
+
+  test('no token or code appears in any message or console output', async () => {
+    const logged: unknown[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) =>
+      spyOn(console, m).mockImplementation((...args: unknown[]) => void logged.push(...args)),
+    );
+    try {
+      const messages: string[] = [];
+      const { ctx, fake } = await connected();
+      for (const status of [500, 403]) {
+        fake.state.failWith = status;
+        await syncSource(ctx, 'oura');
+        messages.push(String(lastRun(ctx).message));
+      }
+      fake.state.failWith = undefined;
+      fake.state.rejectTokens = true;
+      await syncSource(ctx, 'oura');
+      messages.push(String(lastRun(ctx).message));
+      const denied = setup({ denyCode: 'secret-code' });
+      await ouraAdapter
+        .completeConnect(denied.ctx, new URLSearchParams({ code: 'secret-code' }))
+        .catch((err: Error) => messages.push(err.message));
+
+      expect(messages).toEqual([
+        'Oura: HTTP 500 (personal_info)',
+        'Oura: HTTP 403 (personal_info); the data type may not be shared or the membership may have ended',
+        'Oura rejected the saved token; connect again (invalid_grant)',
+        'Oura: invalid_grant (HTTP 400)',
+      ]);
+      const seen = JSON.stringify([messages, logged.map(String)]);
+      expect(seen).not.toMatch(/oura-access-|oura-refresh-|secret-code|fake-oura-client-secret/);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+});
+
+describe('sync', () => {
+  test('every kind of data Oura offers lands in raw_records, over the full history', async () => {
+    const { ctx, fake } = await connected();
+    expect(await ouraAdapter.sync(ctx)).toEqual({ message: null });
+    const kinds = ctx.db
+      .query<{ kind: string }, []>("SELECT DISTINCT kind FROM raw_records WHERE source = 'oura' ORDER BY kind")
+      .all()
+      .map((r) => r.kind);
+    expect(kinds).toEqual(
+      [
+        'battery_day',
+        'daily_activity',
+        'daily_cardiovascular_age',
+        'daily_readiness',
+        'daily_resilience',
+        'daily_sleep',
+        'daily_spo2',
+        'daily_stress',
+        'enhanced_tag',
+        'heartrate_day',
+        'personal_info',
+        'rest_mode_period',
+        'ring_configuration',
+        'session',
+        'sleep',
+        'sleep_time',
+        'tag',
+        'vO2_max',
+        'workout',
+      ].toSorted(),
+    );
+    expect(count(ctx, "SELECT count(*) AS n FROM raw_records WHERE kind = 'daily_sleep'")).toBe(40);
+    expect(fake.callsOf('daily_sleep')[0]?.params).toMatchObject({ start_date: '2015-01-01', end_date: '2026-06-16' });
+    // Samples stored one row per UTC date, as received.
+    expect(
+      ctx.db.query("SELECT vendor_id FROM raw_records WHERE kind = 'heartrate_day' ORDER BY vendor_id").all(),
+    ).toEqual([{ vendor_id: '2026-04-25' }, { vendor_id: '2026-05-30' }, { vendor_id: '2026-05-31' }, { vendor_id: '2026-06-01' }]);
+    // Every data call carried a Bearer token and a User-Agent (the fake throws otherwise).
+    expect(fake.state.dataCalls).toBeGreaterThan(19);
+  });
+
+  test('a second sync adds no rows and asks only from a week before the last pass', async () => {
+    const { ctx, fake } = await connected();
+    await ouraAdapter.sync(ctx);
+    const before = everything(ctx);
+    await ouraAdapter.sync(ctx);
+    expect(everything(ctx)).toEqual(before);
+    expect(fake.callsOf('daily_sleep').at(-1)?.params).toMatchObject({ start_date: '2026-06-08' });
+    expect(fake.callsOf('heartrate').at(-1)?.params.start_datetime).toBe('2026-06-13T00:00:00+00:00');
+  });
+
+  test('a rate limit fails the run with a resume message; the next run ends where an uninterrupted one does', async () => {
+    const reference = await connected({ pageSize: 5 });
+    await ouraAdapter.sync(reference.ctx);
+
+    const { ctx, fake } = await connected({ pageSize: 5, rateLimitAfter: 6 });
+    await syncSource(ctx, 'oura');
+    expect(lastRun(ctx)).toEqual({ ok: 0, message: 'Oura rate limit reached; the sync resumes where it stopped next time' });
+    expect(ouraStatus(ctx)?.lastError).toContain('rate limit');
+    // What it got before the limit is kept, and normalized.
+    expect(count(ctx, "SELECT count(*) AS n FROM raw_records WHERE kind = 'workout'")).toBe(3);
+    expect(count(ctx, 'SELECT count(*) AS n FROM workout_summaries')).toBe(3);
+    const pagesBefore = fake.callsOf('daily_activity').length;
+
+    fake.state.rateLimitAfter = undefined;
+    await syncSource(ctx, 'oura');
+    expect(lastRun(ctx)).toEqual({ ok: 1, message: null });
+    // daily_activity got three pages, then its fourth was refused; the next run asks for that page.
+    expect(pagesBefore).toBe(4);
+    expect(fake.callsOf('daily_activity')[pagesBefore]?.params.next_token).toBe('page-15');
+    expect(everything(ctx)).toEqual(everything(reference.ctx));
+  });
+
+  test('a saved next_token Oura no longer accepts restarts that pass instead of failing', async () => {
+    const { ctx } = await connected();
+    ctx.db
+      .query("INSERT INTO sync_cursors (source, stream, cursor) VALUES ('oura', 'daily_sleep', ?)")
+      .run(JSON.stringify({ since: null, nextToken: 'expired', pendingSince: '2026-06-15' }));
+    expect(await ouraAdapter.sync(ctx)).toEqual({ message: null });
+    expect(count(ctx, "SELECT count(*) AS n FROM raw_records WHERE kind = 'daily_sleep'")).toBe(40);
+  });
+
+  test('scores and workout summaries are readable after a sync, heart rate filled from samples', async () => {
+    const { ctx } = await connected();
+    await ouraAdapter.sync(ctx);
+    expect(ctx.db.query("SELECT * FROM daily_scores WHERE day = '2026-06-01'").get()).toEqual({
+      source: 'oura',
+      day: '2026-06-01',
+      sleep_score: 80,
+      readiness_score: 70,
+      activity_score: 60,
+    });
+    expect(count(ctx, 'SELECT count(*) AS n FROM daily_scores')).toBe(40);
+
+    const workouts = ctx.db.query('SELECT * FROM workout_summaries ORDER BY started_at').all();
+    expect(workouts).toEqual([
+      {
+        source: 'oura',
+        vendor_id: 'w-yoga',
+        started_at: '2026-05-20T10:00:00.000Z',
+        ended_at: '2026-05-20T10:30:00.000Z',
+        kind: 'yoga',
+        workout_type: 'other',
+        name: 'yoga',
+        duration_s: 1800,
+        calories: 90,
+        distance_m: null,
+        // No samples at all: heart rate stays empty.
+        avg_hr: null,
+        max_hr: null,
+        output: null,
+        effort: null,
+      },
+      {
+        source: 'oura',
+        vendor_id: 'w-run',
+        started_at: '2026-05-30T11:00:00.000Z',
+        ended_at: '2026-05-30T11:45:00.000Z',
+        kind: 'running',
+        workout_type: 'cardio',
+        name: 'running',
+        duration_s: 2700,
+        calories: 420,
+        distance_m: 7400,
+        // 120..160 every 5 minutes; the 190 at 11:50 is outside the window.
+        avg_hr: (120 + 124 + 129 + 133 + 138 + 142 + 147 + 151 + 156 + 160) / 10,
+        max_hr: 160,
+        output: null,
+        effort: null,
+      },
+      {
+        source: 'oura',
+        vendor_id: 'w-lift',
+        started_at: '2026-05-31T23:40:00.000Z',
+        ended_at: '2026-06-01T00:30:00.000Z',
+        kind: 'strength_training',
+        workout_type: 'strength',
+        name: 'Upper body',
+        duration_s: 3000,
+        calories: 250,
+        distance_m: null,
+        // Samples from both UTC dates the workout spans.
+        avg_hr: 340 / 3,
+        max_hr: 130,
+        output: null,
+        effort: null,
+      },
+    ]);
+  });
+
+  test('a data type the person did not share is skipped and named in the message', async () => {
+    const { ctx, fake } = await connected({ grantedScope: 'email personal daily heartrate workout tag spo2 heart_health' });
+    expect(await ouraAdapter.sync(ctx)).toEqual({ message: 'not shared: session' });
+    expect(fake.callsOf('session')).toHaveLength(0);
+  });
+});
+
+test('hrInWindow counts only samples inside the window, inclusive', () => {
+  const s = (iso: string, bpm: number) => ({ timestamp: iso, bpm });
+  const samples = [s('2026-05-30T10:59:59+00:00', 200), s('2026-05-30T11:00:00+00:00', 100), s('2026-05-30T11:30:00+00:00', 140)];
+  expect(hrInWindow(samples, Date.parse('2026-05-30T11:00:00Z'), Date.parse('2026-05-30T11:30:00Z'))).toEqual({
+    avg: 120,
+    max: 140,
+  });
+  expect(hrInWindow(samples, Date.parse('2026-05-30T12:00:00Z'), Date.parse('2026-05-30T13:00:00Z'))).toEqual({
+    avg: null,
+    max: null,
+  });
+});

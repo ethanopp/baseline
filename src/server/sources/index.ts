@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { isSyncing } from '../sync';
+import { ouraAdapter } from './oura';
 import { withingsAdapter } from './withings';
 
 /** The one list of sources, in the order the app and `bun run stats` show them. */
@@ -38,7 +39,7 @@ export interface SourceAdapter {
 }
 
 /** Which sources have an adapter. */
-export const ADAPTERS: Partial<Record<SourceId, SourceAdapter>> = { withings: withingsAdapter };
+export const ADAPTERS: Partial<Record<SourceId, SourceAdapter>> = { withings: withingsAdapter, oura: ouraAdapter };
 
 export type SourceStatus = {
   id: SourceId;
