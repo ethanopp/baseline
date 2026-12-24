@@ -13,6 +13,9 @@ export const SOURCES = [
 
 export type SourceId = (typeof SOURCES)[number]['id'];
 
+/** A source's display name; an id that is not a source shows as itself. */
+export const sourceLabel = (id: string): string => SOURCES.find((s) => s.id === id)?.label ?? id;
+
 export type SourceEnv = Record<string, string | undefined>;
 
 /** What an adapter may touch. main.ts builds it from the process; tests build it with a fake vendor. */

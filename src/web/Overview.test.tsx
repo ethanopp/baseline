@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
+import { activity } from '../server/analytics/activity';
 import { cardioEffort } from '../server/analytics/cardio';
 import { kpiTiles, type KpiTile } from '../server/analytics/overview';
 import { localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../server/db';
 import { SOURCES, type SourceId, type SourceStatus } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 import { CardioEffortCard } from './CardioEffort';
+import { Heatmap } from './Heatmap';
 import { Overview } from './Overview';
 
 const dirs: string[] = [];
@@ -129,17 +131,25 @@ const SUBSETS: SourceId[][] = Array.from({ length: 2 ** SOURCES.length }, (_, ma
   SOURCES.filter((_, i) => mask & (1 << i)).map((s) => s.id),
 );
 
-const render = (connected: readonly SourceId[], kpis: KpiTile[], units: 'lb' | 'kg' = 'kg', cardio?: ReactNode) =>
-  renderToString(<Overview kpis={kpis} sources={statuses(connected)} units={units} now={NOW} cardio={cardio} />);
+const render = (
+  connected: readonly SourceId[],
+  kpis: KpiTile[],
+  units: 'lb' | 'kg' = 'kg',
+  slots: { heatmap?: ReactNode; cardio?: ReactNode } = {},
+) => renderToString(<Overview kpis={kpis} sources={statuses(connected)} units={units} now={NOW} {...slots} />);
 
 describe('every combination of sources', () => {
   test.each(SUBSETS.map((s) => [s.join(' + ') || 'none', s] as const))('%s', (_, connected) => {
     const db = tempDb();
     fixtures(db);
+    const heatmap = <Heatmap activity={activity(db, connected, NOW)} />;
     const effort = cardioEffort(db, connected, NOW);
-    const html = render(connected, kpiTiles(db, connected, NOW), 'kg', effort && <CardioEffortCard data={effort} />);
+    const cardio = effort && <CardioEffortCard data={effort} />;
+    const html = render(connected, kpiTiles(db, connected, NOW), 'kg', { heatmap, cardio });
     const tiles = tilesIn(html);
     const on = (ids: readonly SourceId[]) => ids.some((id) => connected.includes(id));
+
+    expect(html.includes('aria-label="Activity"')).toBe(on(['oura', 'tonal', 'peloton']));
 
     expect(html).not.toMatch(/error|could not/i);
     for (const [label, by] of Object.entries(REPORTED_BY)) {
@@ -198,6 +208,46 @@ describe('the KPI bar', () => {
     const readiness = tilesIn(render(['oura'], kpiTiles(db, ['oura'], NOW)))['Readiness'] ?? '';
     expect(readiness).toContain('—');
     expect(readiness).not.toMatch(/>0</);
+  });
+});
+
+describe('the heatmap', () => {
+  test('choosing a day lists exactly its workouts, each with its source label', () => {
+    const db = tempDb();
+    fixtures(db);
+    workout(db, 'oura', CURRENT + 1);
+    const year = activity(db, ['oura', 'peloton', 'withings'], NOW);
+    const html = renderToString(<Heatmap activity={year} initialDay={localDate(noon(CURRENT))} />);
+    const list = /<ul class="heatmap-day">(.*?)<\/ul>/.exec(html)?.[1] ?? '';
+    const rows = list.split('<li').slice(1);
+    expect(rows.length).toBe(2);
+    expect(rows.map((r) => /class="tag">(\w+)</.exec(r)?.[1])).toEqual(['Oura', 'Peloton']);
+    expect(html.match(/<li/g)?.length).toBe(2);
+    expect(html).toContain('aria-pressed="true"');
+  });
+
+  test('the grid is one Tab stop: the chosen day, else today', () => {
+    const db = tempDb();
+    fixtures(db);
+    const year = activity(db, ['oura'], NOW);
+    const buttons = (html: string) => html.match(/<button[^>]*>/g) ?? [];
+    const label = (tag?: string) => /aria-label="([^"]*)"/.exec(tag ?? '')?.[1];
+    const tabbable = (html: string) => buttons(html).filter((b) => b.includes('tabindex="0"')).map(label);
+    const today = renderToString(<Heatmap activity={year} />);
+    expect(tabbable(today)).toEqual([label(buttons(today).at(-1))]);
+    const chosen = renderToString(<Heatmap activity={year} initialDay={localDate(noon(CURRENT))} />);
+    expect(tabbable(chosen)).toEqual([label(buttons(chosen).find((b) => b.includes('aria-pressed="true"')))]);
+  });
+
+  test('every day is a button, inside its own scrolling row', () => {
+    const db = tempDb();
+    fixtures(db);
+    const year = activity(db, ['oura'], NOW);
+    const html = renderToString(<Heatmap activity={year} />);
+    expect(html).toContain('class="heatmap-scroll"');
+    expect(html.match(/<button/g)?.length).toBe(year?.days.length);
+    expect(html).toContain('0 this week · 1 this month · 2 this year');
+    expect(html).not.toContain('heatmap-day');
   });
 });
 
