@@ -203,6 +203,19 @@ describe('the heatmap', () => {
     expect(html).toContain('aria-pressed="true"');
   });
 
+  test('the grid is one Tab stop: the chosen day, else today', () => {
+    const db = tempDb();
+    fixtures(db);
+    const year = activity(db, ['oura'], NOW);
+    const buttons = (html: string) => html.match(/<button[^>]*>/g) ?? [];
+    const label = (tag?: string) => /aria-label="([^"]*)"/.exec(tag ?? '')?.[1];
+    const tabbable = (html: string) => buttons(html).filter((b) => b.includes('tabindex="0"')).map(label);
+    const today = renderToString(<Heatmap activity={year} />);
+    expect(tabbable(today)).toEqual([label(buttons(today).at(-1))]);
+    const chosen = renderToString(<Heatmap activity={year} initialDay={localDate(noon(CURRENT))} />);
+    expect(tabbable(chosen)).toEqual([label(buttons(chosen).find((b) => b.includes('aria-pressed="true"')))]);
+  });
+
   test('every day is a button, inside its own scrolling row', () => {
     const db = tempDb();
     fixtures(db);

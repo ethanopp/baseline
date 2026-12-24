@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import type { ActivityDay, ActivityYear } from '../server/analytics/activity';
 
 const WEEKDAYS = ['M', '', 'W', '', 'F', '', ''];
@@ -28,6 +28,8 @@ function weeksOf(days: ActivityDay[]): ActivityDay[][] {
  */
 export function Heatmap({ activity, initialDay }: { activity: ActivityYear | null; initialDay?: string }) {
   const [selected, setSelected] = useState<string | null>(initialDay ?? null);
+  // The one day in the Tab order (a roving tabindex): the last one chosen or moved to, else today.
+  const [focused, setFocused] = useState<string | null>(initialDay ?? null);
   const scroller = useRef<HTMLDivElement>(null);
   // Show the newest weeks first when the grid is wider than the card (a phone).
   useEffect(() => {
@@ -36,8 +38,26 @@ export function Heatmap({ activity, initialDay }: { activity: ActivityYear | nul
   }, []);
   if (!activity) return null;
 
-  const weeks = weeksOf(activity.days);
-  const chosen = activity.days.find((d) => d.day === selected);
+  const all = activity.days;
+  const weeks = weeksOf(all);
+  const at = all.findIndex((d) => d.day === focused);
+  const tabbable = at === -1 ? all.length - 1 : at;
+
+  // Left/Right move a week, Up/Down a weekday within the week; the moved-to day takes focus.
+  const move = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    const to = tabbable + step;
+    const sameWeek = Math.abs(step) === 7 || Math.floor(to / 7) === Math.floor(tabbable / 7);
+    const target = all[to];
+    if (!target || !sameWeek) return;
+    setFocused(target.day);
+    const button = scroller.current?.querySelectorAll<HTMLButtonElement>('button.day')[to];
+    button?.focus();
+    button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  const chosen = all.find((d) => d.day === selected);
   const { week, month, year } = activity.counts;
   return (
     <section className="card heatmap" aria-label="Activity">
@@ -46,7 +66,7 @@ export function Heatmap({ activity, initialDay }: { activity: ActivityYear | nul
         <p className="heatmap-counts">{`${week} this week · ${month} this month · ${year} this year`}</p>
       </div>
       <div className="heatmap-scroll" ref={scroller}>
-        <div className="heatmap-grid">
+        <div className="heatmap-grid" onKeyDown={move}>
           <div className="heatmap-week heatmap-weekdays" aria-hidden="true">
             <span className="heatmap-month" />
             {WEEKDAYS.map((d, i) => (
@@ -63,14 +83,18 @@ export function Heatmap({ activity, initialDay }: { activity: ActivityYear | nul
                 <span className="heatmap-month" aria-hidden="true">
                   {prev && monthName(prev) !== monthName(first) ? monthName(first) : ''}
                 </span>
-                {days.map((d) => (
+                {days.map((d, j) => (
                   <button
                     key={d.day}
                     type="button"
                     className={`day l${d.level}`}
                     aria-label={`${dayName(d.day)}: ${d.minutes} min, ${plural(d.workouts.length, 'workout')}`}
                     aria-pressed={selected === d.day}
-                    onClick={() => setSelected((s) => (s === d.day ? null : d.day))}
+                    tabIndex={i * 7 + j === tabbable ? 0 : -1}
+                    onClick={() => {
+                      setFocused(d.day);
+                      setSelected((s) => (s === d.day ? null : d.day));
+                    }}
                   />
                 ))}
               </div>
