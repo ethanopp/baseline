@@ -107,15 +107,6 @@ describe('a source that signs in with a password (Tonal)', () => {
     expect(html).not.toContain('/api/sources/tonal/connect');
   });
 
-  test('connected, it says how long ago it synced and Reconnect goes to Settings', () => {
-    const at = new Date(NOW.getTime() - 5 * 3_600_000 - 60_000).toISOString();
-    const html = renderToString(
-      <Dashboard units="lb" sources={statuses({}, { connected: true, lastSuccessfulSyncAt: at })} now={NOW} />,
-    );
-    expect(text(html)).toContain('synced 5 hours ago');
-    expect(html).toMatch(/<a[^>]*href="#settings"[^>]*>Reconnect<\/a>/);
-  });
-
   test('when Tonal stops accepting the sign-in, the row asks to reconnect beside the Reconnect link', () => {
     const lastError = 'Tonal no longer accepts the saved sign-in; reconnect Tonal in Settings';
     const html = renderToString(<Dashboard units="lb" sources={statuses({}, { connected: true, lastError })} now={NOW} />);

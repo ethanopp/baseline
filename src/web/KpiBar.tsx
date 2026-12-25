@@ -1,6 +1,6 @@
 import type { KpiAgainst, KpiSection, KpiTile } from '../server/analytics/overview';
 import type { Units } from '../server/settings';
-import { formatWeight } from './units';
+import { formatWeightCompact } from './units';
 
 /** A tile's value for display, with its unit; a missing value is a dash. */
 export function formatKpi(tile: KpiTile, units: Units): { value: string; unit: string } {
@@ -8,7 +8,7 @@ export function formatKpi(tile: KpiTile, units: Units): { value: string; unit: s
   if (v === null) return { value: '—', unit: '' };
   switch (tile.unit) {
     case 'kg':
-      return formatWeight(v, units);
+      return formatWeightCompact(v, units);
     case 'seconds':
       return { value: (v / 3600).toFixed(1), unit: 'h' };
     case 'percent':

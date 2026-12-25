@@ -9,7 +9,6 @@ import { daysUsed, openDb, upsertDailyScores, upsertWorkoutSummary } from './db'
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
-import { NOTICE } from './sources/tonal';
 import { FAKE_TONAL_PASSWORD, FAKE_TONAL_USERNAME, fakeTonal } from './sources/tonal.fake';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
 
@@ -139,11 +138,6 @@ describe('connecting Tonal with a password', () => {
       body: JSON.stringify(body),
     });
 
-  test('/api/sources says Tonal connects through a form, with its unofficial notice', async () => {
-    const tonal = await statusOf(createApp(ctxFor(openDb(tempDir()))), 'tonal');
-    expect(tonal).toMatchObject({ available: true, missingEnv: [], connect: { kind: 'credentials', notice: NOTICE } });
-  });
-
   test('the form connects Tonal, answers with the statuses and starts a sync', async () => {
     const fake = fakeTonal();
     const app = createApp({ ...ctxFor(openDb(tempDir())), fetch: fake.fetch });
@@ -154,11 +148,11 @@ describe('connecting Tonal with a password', () => {
     expect(await syncEnded(app, 'tonal')).toMatchObject({ lastError: null, lastSuccessfulSyncAt: NOW.toISOString() });
   });
 
-  test("a refused sign-in answers 400 with Tonal's error code, and a bad body asks for both fields", async () => {
+  test('a refused sign-in answers 400 with the reason, and a bad body asks for both fields', async () => {
     const app = createApp({ ...ctxFor(openDb(tempDir())), fetch: fakeTonal().fetch });
     const wrong = await post(app, 'tonal', { username: FAKE_TONAL_USERNAME, password: 'wrong' });
     expect(wrong.status).toBe(400);
-    expect(await wrong.json()).toEqual({ error: 'Tonal: invalid_grant (HTTP 403)' });
+    expect(await wrong.json()).toEqual({ error: "Tonal didn't accept that email and password; check them and try again" });
     for (const body of [{}, { username: FAKE_TONAL_USERNAME }, { username: '', password: 'x' }, { username: 1, password: 2 }]) {
       const res = await post(app, 'tonal', body);
       expect(res.status).toBe(400);

@@ -43,7 +43,7 @@ The workout list is walked once in full with its offset saved per page in `sync_
 | Workout end / duration | fake only | activity `endTime`, else `beginTime` + `totalDuration` (else `duration`) seconds |
 | Volume (lb) | present | activity `totalVolume` |
 | Custom flag | present (rule) | activity `workoutType`: anything outside `PROGRAM`, `ON_DEMAND`, `QUICK_FIT`, `LIVE`, `MOVEMENT`, `ASSESSMENT` is the person's own (toneget's rule) |
-| Program or category | present | activity `workoutType` (`PROGRAM`, `ON_DEMAND`, …); stored as the common record's `program` for catalogue workouts, null for custom ones. A program's own name is unknown |
+| Program or category | present | activity `workoutType` (`PROGRAM`, `ON_DEMAND`, …); stored as the common record's `program` as a readable category (`Program`, `On demand`, …, from the table in `tonal.ts`) for catalogue workouts, null for custom ones. A program's own name is unknown |
 | Workout name | present | workout detail `title` (else `name`) |
 | Number of exercises | derived | distinct `movementId` among the sets |
 | Calories, heart rate | unknown | not read; the common record leaves them null |

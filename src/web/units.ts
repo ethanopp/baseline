@@ -8,6 +8,19 @@ export function formatWeight(kg: number, units: Units): { value: string; unit: U
   return { value: (units === 'lb' ? kg * LB_PER_KG : kg).toFixed(1), unit: units };
 }
 
+/**
+ * A weight total for a headline figure: from 1000 up, compact ("145K", "1.1M") so it fits a
+ * tile at 390 px; below that, formatWeight's. Converted to the person's unit like formatWeight.
+ */
+export function formatWeightCompact(kg: number, units: Units): { value: string; unit: Units } {
+  const n = units === 'lb' ? kg * LB_PER_KG : kg;
+  if (n < 1000) return formatWeight(kg, units);
+  const [scaled, suffix] = n >= 1e6 ? [n / 1e6, 'M'] : [n / 1e3, 'K'];
+  // Whole numbers from 100 up; otherwise one decimal, without a trailing ".0".
+  const value = scaled >= 100 ? String(Math.round(scaled)) : String(Number(scaled.toFixed(1)));
+  return { value: `${value}${suffix}`, unit: units };
+}
+
 /** A duration in whole minutes ("45 min"), or a dash when there is none. The one duration formatter. */
 export function formatMinutes(seconds: number | null): string {
   return seconds === null ? '—' : `${Math.round(seconds / 60)} min`;

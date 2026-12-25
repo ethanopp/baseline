@@ -40,8 +40,20 @@ export const PAGE_SIZE = 100;
 const HISTORY_LIMIT = 5000;
 /** Every Tonal workout's kind; workout-types.ts maps it to strength. */
 const KIND = 'Strength training';
-/** Tonal's workout types that come from its catalogue; any other is the person's own (toneget's rule). */
-const CATALOGUE_TYPES = ['PROGRAM', 'ON_DEMAND', 'QUICK_FIT', 'LIVE', 'MOVEMENT', 'ASSESSMENT'];
+/**
+ * Tonal's catalogue workout types and the category shown for each; any other type is the
+ * person's own workout (toneget's rule). The raw code stays in raw_records.
+ */
+const CATALOGUE_TYPES: Readonly<Record<string, string>> = {
+  PROGRAM: 'Program',
+  ON_DEMAND: 'On demand',
+  QUICK_FIT: 'Quick fit',
+  LIVE: 'Live',
+  MOVEMENT: 'Movement',
+  ASSESSMENT: 'Assessment',
+};
+/** Shown when Tonal refuses a password sign-in; built from the status, never from Tonal's text. */
+const WRONG_SIGN_IN = "Tonal didn't accept that email and password; check them and try again";
 /** Tonal reports weight and volume in pounds. */
 const LB_PER_KG = 2.20462262;
 const SOURCE = 'tonal';
@@ -71,7 +83,11 @@ export const tonalAdapter = {
         password: creds.password,
         scope: SCOPE,
       });
-      if (!res.ok) throw new Error(`Tonal: ${await errorCode(res, 'sign-in failed')} (HTTP ${res.status})`);
+      if (!res.ok) {
+        const code = await errorCode(res, 'sign-in failed');
+        if (code === 'invalid_grant' || res.status === 401 || res.status === 403) throw new Error(WRONG_SIGN_IN);
+        throw new Error(`Tonal: ${code} (HTTP ${res.status})`);
+      }
       const body = (await res.json()) as Item;
       if (typeof body.refresh_token !== 'string') throw new Error('Tonal did not allow staying signed in');
       const tokens = tokenSet(body, body.refresh_token);
@@ -287,7 +303,8 @@ function activity(a: Item) {
     volumeLb: num(a.totalVolume),
     movements: new Set(sets.map((s) => str(s.movementId)).filter((m) => m !== null)).size,
     type,
-    custom: type === null ? null : !CATALOGUE_TYPES.includes(type),
+    custom: type === null ? null : !(type in CATALOGUE_TYPES),
+    category: type === null ? null : (CATALOGUE_TYPES[type] ?? null),
   };
 }
 
@@ -330,7 +347,7 @@ function normalize(db: Database): void {
         output: null,
         effort: null,
         custom: a.custom,
-        program: a.custom ? null : a.type,
+        program: a.category,
         exerciseCount: a.movements || null,
         volumeKg: a.volumeLb === null ? null : a.volumeLb / LB_PER_KG,
       });

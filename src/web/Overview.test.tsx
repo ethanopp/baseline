@@ -202,7 +202,7 @@ describe('every combination of sources', () => {
     }
     if (on(['tonal'])) {
       expect(tiles['Strength score']).toContain('>487<');
-      expect(tiles['Volume']).toContain('>2400.0<');
+      expect(tiles['Volume']).toContain('>2.4K<');
       expect(tiles['Volume']).toContain('class="change up"');
     }
   });

@@ -311,6 +311,8 @@ button:disabled {
   font-size: 1.8rem;
   font-weight: 700;
   line-height: 1.15;
+  /* A figure and its unit never break apart; large totals are compact so they fit. */
+  white-space: nowrap;
 }
 
 .tag {

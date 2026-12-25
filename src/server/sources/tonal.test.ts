@@ -77,12 +77,12 @@ describe('connecting', () => {
     expect(fake.state.calls.map((c) => c.query.grant_type ?? c.path)).toEqual(['password', '/v6/users/userinfo']);
   });
 
-  test("a wrong password gives Tonal's error code and status only, and stores nothing", async () => {
+  test('a wrong password says so in plain words, never echoing what Tonal sent, and stores nothing', async () => {
     const { ctx } = setup();
     const err = await tonalAdapter.connect
       .connectWithCredentials(ctx, { username: FAKE_TONAL_USERNAME, password: 'hunter2-wrong' })
       .catch((e: Error) => e);
-    expect((err as Error).message).toBe('Tonal: invalid_grant (HTTP 403)');
+    expect((err as Error).message).toBe("Tonal didn't accept that email and password; check them and try again");
     expect(count(ctx, 'SELECT count(*) AS n FROM connections')).toBe(0);
   });
 
@@ -233,11 +233,11 @@ describe('common records', () => {
         name: 'Full Body Strength',
         duration_s: 2700,
         custom: 0,
-        program: 'PROGRAM',
+        program: 'Program',
         exercise_count: 3,
         volume_kg: expect.closeTo(5000 / 2.20462262, 6),
       }),
-      expect.objectContaining({ vendor_id: 'act-0001', name: 'Upper Body Burn', custom: 0, program: 'ON_DEMAND' }),
+      expect.objectContaining({ vendor_id: 'act-0001', name: 'Upper Body Burn', custom: 0, program: 'On demand' }),
       expect.objectContaining({ vendor_id: 'act-0002', name: 'My Push Day', custom: 1, program: null }),
     ]);
   });
@@ -256,8 +256,8 @@ describe('common records', () => {
     await tonalAdapter.sync(ctx);
     const history = workoutHistory(ctx.db, ['tonal'], NOW, { type: 'strength', limit: 20 });
     expect(history.workouts.map((w) => [w.name, w.workoutType, w.custom, w.program, w.exerciseCount])).toEqual([
-      ['Full Body Strength', 'strength', false, 'PROGRAM', 3],
-      ['Upper Body Burn', 'strength', false, 'ON_DEMAND', 3],
+      ['Full Body Strength', 'strength', false, 'Program', 3],
+      ['Upper Body Burn', 'strength', false, 'On demand', 3],
       ['My Push Day', 'strength', true, null, 3],
     ]);
     const days = activity(ctx.db, ['tonal'], NOW)?.days ?? [];
