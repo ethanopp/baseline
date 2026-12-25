@@ -12,7 +12,16 @@
  * password, a token, a response body or a caught error's text.
  */
 import type { Database } from 'bun:sqlite';
-import { localDate, readCursor, upsertDailyScores, upsertRaw, upsertWorkoutSummary, writeCursor } from '../db';
+import {
+  localDate,
+  readCursor,
+  replaceStrengthSets,
+  upsertDailyScores,
+  upsertMovement,
+  upsertRaw,
+  upsertWorkoutSummary,
+  writeCursor,
+} from '../db';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
@@ -54,7 +63,7 @@ const CATALOGUE_TYPES: Readonly<Record<string, string>> = {
 };
 /** Shown when Tonal refuses a password sign-in; built from the status, never from Tonal's text. */
 const WRONG_SIGN_IN = "Tonal didn't accept that email and password; check them and try again";
-/** Tonal reports weight and volume in pounds. */
+/** Tonal reports weight, volume and estimated one-rep max in pounds. */
 const LB_PER_KG = 2.20462262;
 const SOURCE = 'tonal';
 const LABEL = 'Tonal';
@@ -293,7 +302,7 @@ function activity(a: Item) {
   const duration = num(a.totalDuration) ?? num(a.duration);
   const ended = Date.parse(String(a.endTime));
   const end = Number.isNaN(ended) ? start + (duration ?? 0) * 1000 : ended;
-  const sets = Array.isArray(a.workoutSetActivity) ? (a.workoutSetActivity as Item[]) : [];
+  const sets = (Array.isArray(a.workoutSetActivity) ? (a.workoutSetActivity as Item[]) : []).map(set);
   const type = str(a.workoutType);
   return {
     id: String(a.id),
@@ -301,10 +310,25 @@ function activity(a: Item) {
     start,
     end,
     volumeLb: num(a.totalVolume),
-    movements: new Set(sets.map((s) => str(s.movementId)).filter((m) => m !== null)).size,
+    sets,
+    movements: new Set(sets.map((s) => s.movementId).filter((m) => m !== null)).size,
     type,
     custom: type === null ? null : !(type in CATALOGUE_TYPES),
     category: type === null ? null : (CATALOGUE_TYPES[type] ?? null),
+  };
+}
+
+/** One set. Per-set `beginTime` is fake-only, so a set takes its workout's start. */
+function set(s: Item) {
+  return { movementId: str(s.movementId), weightLb: num(s.weight), reps: num(s.repCount), oneRepMaxLb: num(s.oneRepMax) };
+}
+
+/** A movement record; its id is the raw record's key. */
+function movement(m: Item) {
+  return {
+    name: str(m.name),
+    muscleGroups: Array.isArray(m.muscleGroups) ? m.muscleGroups.filter((g): g is string => typeof g === 'string' && g !== '') : [],
+    equipment: str(m.accessory),
   };
 }
 
@@ -317,7 +341,10 @@ function historyEntry(e: Item) {
 }
 // ---------------------------------------------------------------------------------
 
-/** Rebuild Tonal's workout summaries and daily strength scores from its raw records; idempotent. */
+/** Pounds as kg; Tonal's 0 (or less) means no value, as no set lifts nothing. */
+const kg = (lb: number | null): number | null => (lb === null || lb <= 0 ? null : lb / LB_PER_KG);
+
+/** Rebuild Tonal's workout summaries, sets, movements and daily strength scores from its raw records; idempotent. */
 function normalize(db: Database): void {
   const raw = (kind: string) =>
     db
@@ -330,10 +357,22 @@ function normalize(db: Database): void {
     for (const r of raw('workout_activity')) {
       const a = activity(JSON.parse(r.payload) as Item);
       if (Number.isNaN(a.start)) continue;
+      const startedAt = new Date(a.start).toISOString();
+      // Every set counts: no warm-up field is known (field note).
+      replaceStrengthSets(
+        db,
+        SOURCE,
+        a.id,
+        a.sets.flatMap((s) =>
+          s.movementId === null
+            ? []
+            : [{ movementId: s.movementId, startedAt, weightKg: kg(s.weightLb), reps: s.reps, oneRepMaxKg: kg(s.oneRepMaxLb) }],
+        ),
+      );
       upsertWorkoutSummary(db, {
         source: SOURCE,
         vendorId: a.id,
-        startedAt: new Date(a.start).toISOString(),
+        startedAt,
         endedAt: new Date(a.end).toISOString(),
         kind: KIND,
         workoutType: workoutType(KIND),
@@ -351,6 +390,9 @@ function normalize(db: Database): void {
         exerciseCount: a.movements || null,
         volumeKg: a.volumeLb === null ? null : a.volumeLb / LB_PER_KG,
       });
+    }
+    for (const r of raw('movement')) {
+      upsertMovement(db, { source: SOURCE, vendorId: r.vendor_id, ...movement(JSON.parse(r.payload) as Item) });
     }
     // Oldest first, so a day's last entry is the one kept.
     const entries = raw('strength_score_history')
