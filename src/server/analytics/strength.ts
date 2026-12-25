@@ -98,7 +98,7 @@ const sumOrNull = (vs: (number | null)[]): number | null => {
   return known.length ? known.reduce((a, b) => a + b, 0) : null;
 };
 
-/** Every connected source's strength workouts per range, from the common workout records only. */
+/** Every connected source's strength workouts per range, from the common workout, set and movement records only. */
 function training(
   db: Database,
   connected: readonly SourceId[],
@@ -115,13 +115,18 @@ function training(
     .map((w) => ({ ...w, day: localDate(new Date(w.startedAt)) }));
   if (workouts.length === 0) return null;
   const dayOf = new Map(workouts.map((w) => [`${w.source}\u0000${w.vendorId}`, w.day]));
+  // Each workout's volume (weight × reps) per movement, counted once, toward the movement's primary
+  // (first listed) muscle group, so a breakdown by muscle group adds up to the sets' total.
   const movements = db
     .query<
       { source: string; vendorId: string; movementId: string; movement: string | null; muscleGroup: string | null; volumeKg: number },
       string[]
     >(
-      `SELECT source, vendor_id AS vendorId, movement_id AS movementId, movement, muscle_group AS muscleGroup, volume_kg AS volumeKg
-       FROM workout_movements WHERE ${inSources} AND volume_kg IS NOT NULL`,
+      `SELECT s.source, s.activity_id AS vendorId, s.movement_id AS movementId, m.name AS movement,
+         json_extract(m.muscle_groups, '$[0]') AS muscleGroup, SUM(s.weight_kg * s.reps) AS volumeKg
+       FROM strength_sets s LEFT JOIN movements m ON m.source = s.source AND m.vendor_id = s.movement_id
+       WHERE s.${inSources} AND s.weight_kg IS NOT NULL AND s.reps IS NOT NULL
+       GROUP BY s.source, s.activity_id, s.movement_id`,
     )
     .all(...connected)
     .flatMap((m) => {

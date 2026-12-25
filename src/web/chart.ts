@@ -1,4 +1,4 @@
-/** Drawing helpers the plain-SVG charts share. */
+/** Helpers shared by the plain-SVG charts. */
 
 /** A round step near `raw`: 1, 2 or 5 times a power of ten. */
 export function niceStep(raw: number): number {

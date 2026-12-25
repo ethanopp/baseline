@@ -4,9 +4,11 @@ import { serveStatic } from 'hono/serve-static';
 import { EVENT_TYPES, recordEvent } from './db';
 import { cardioEffort } from './analytics/cardio';
 import { activity } from './analytics/activity';
+import { muscleMap } from './analytics/muscles';
 import { kpiTiles } from './analytics/overview';
 import { strengthPage } from './analytics/strength';
 import { parseHistoryQuery, workoutHistory } from './analytics/workouts';
+import { movementList, movementProgress, parseMovementRange } from './analytics/movements';
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
 import { parseSettingsPatch, readSettings, writeSettings } from './settings';
 import { ADAPTERS, SOURCES, type SourceContext, type SourceId, sourceStatuses } from './sources';
@@ -120,12 +122,23 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
   // The Strength page: every range's figures at once, from stored data only.
   app.get('/api/strength', (c) => c.json(strengthPage(db, connectedIds(), ctx.now())));
+  // The Overview's muscle load map, from stored records only; JSON null when no connected source has workouts with muscles.
+  app.get('/api/muscles', (c) => c.json(muscleMap(db, connectedIds(), ctx.now())));
 
   // Workout History: the connected sources' newest workouts, optionally of one type.
   app.get('/api/workouts', (c) => {
     const q = parseHistoryQuery({ type: c.req.query('type'), pages: c.req.query('pages') });
     if (!q.ok) return c.json({ error: q.error }, 400);
     return c.json(workoutHistory(db, connectedIds(), ctx.now(), q));
+  });
+
+  // Movements: Tonal's movements with their best values, and one movement's progression over a range.
+  app.get('/api/movements', (c) => c.json(movementList(db, connectedIds())));
+  app.get('/api/movements/:id', (c) => {
+    const q = parseMovementRange(c.req.query('range'));
+    if (!q.ok) return c.json({ error: q.error }, 400);
+    const progress = movementProgress(db, connectedIds(), c.req.param('id'), ctx.now(), q.range);
+    return progress ? c.json(progress) : c.notFound();
   });
 
   app.get('/api/measure-sources', (c) => c.json(section()));

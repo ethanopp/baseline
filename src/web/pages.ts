@@ -1,7 +1,7 @@
 import type { SourceId } from '../server/sources';
 
-export type PageId = 'overview' | 'strength' | 'workouts';
-export type IconName = 'overview' | 'settings' | 'cardio' | 'workouts' | 'strength';
+export type PageId = 'overview' | 'movements' | 'strength' | 'workouts';
+export type IconName = 'overview' | 'settings' | 'cardio' | 'workouts' | 'movements' | 'strength';
 
 /** A page of the app. Without `anyOf` it is always shown; with it, when any listed source is connected. */
 export type Page = { id: PageId; label: string; icon: IconName; anyOf?: readonly SourceId[] };
@@ -12,6 +12,7 @@ const TRAINING_SOURCES = ['oura', 'tonal', 'peloton'] as const satisfies readonl
 /** The one list of pages, in tab order. A page whose sources are all unconnected has no tab. */
 export const PAGES: readonly Page[] = [
   { id: 'overview', label: 'Overview', icon: 'overview' },
+  { id: 'movements', label: 'Movements', icon: 'movements', anyOf: ['tonal'] },
   { id: 'strength', label: 'Strength', icon: 'strength', anyOf: TRAINING_SOURCES },
   { id: 'workouts', label: 'Workout History', icon: 'workouts', anyOf: TRAINING_SOURCES },
 ];

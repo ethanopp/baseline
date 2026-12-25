@@ -21,9 +21,10 @@ Everything is stored as received in `raw_records` (`source = 'tonal'`). These ki
 From those, each sync also rebuilds:
 - `workout_summaries`: one common record per activity, kind `Strength training`, typed `strength`.
 - `daily_scores.strength_score`: the overall score, the last history entry of each server-local day.
+- `strength_sets`: one row per set with a `movementId` (movement, the activity's start, weight and estimated one-rep max in kg, reps), replaced per activity.
+- `movements`: one row per movement record (name, `muscleGroups` as a JSON array, `[]` when absent, equipment from `accessory`).
 - `daily_scores.strength_upper`, `strength_lower`, `strength_core`: the region scores from the same entry as the overall one.
 - `muscle_scores`: each muscle's current score and region (upper, lower or core), from `strength_score_current`, replaced whole on each sync. Muscles under any other region (such as `Overall`) are skipped; with no current record the old rows stay.
-- `workout_movements`: each activity's sets grouped by `movementId`: the set count, the volume in kg (`weight` × `repCount`, pounds converted) and the movement's name and primary (first listed) muscle group from the movement record.
 
 The workout list is walked once in full with its offset saved per page in `sync_cursors` (`tonal`, `workout_activity`). After that, each sync walks from the newest and stops at the first page with nothing new. **That assumes the list is newest first**: toneget sorts it itself, so this is unconfirmed.
 
@@ -57,9 +58,9 @@ The workout list is walked once in full with its offset saved per page in `sync_
 ## Is it enough?
 
 - **Strength page** (score tiles, region and muscle scores): yes, if the real data matches toneget. Tiles and charts from `strength_score_history` (`overall`, `upper`, `lower`, `core`), the muscle ranking from `strength_score_current`. The history date field is the open question. With no current record there is no ranking; the tiles still show.
-- **Volume by muscle group**: each movement's volume counts once, toward its primary muscle group, so the breakdown adds up to the sets' total. When any movement in the range has no muscle group (the movements endpoint is missing or has none), the page breaks volume down by movement instead, named by the movement id when there is no name. The breakdown sums `weight` × `repCount` per set, so it may not equal the activity's `totalVolume`, which the Volume figure shows.
-- **Movements page** (best value per movement): yes. Best `oneRepMax` per `movementId` across the stored sets, else the heaviest `weight`. Movement names need the movements endpoint (or another source of names).
-- **Soreness map** (sets per muscle): only if the movements endpoint exists and carries muscle groups: sets give `movementId`, and the muscles come from the movement record. Without it, sets per muscle need a movement-to-muscle table.
+- **Volume by muscle group** (Strength page): from `strength_sets` (`weight` × `repCount`) and `movements`. Each movement's volume counts once, toward its first listed muscle group, so the breakdown adds up to the sets' total. When any movement in the range has no muscle group (the movements endpoint is missing or names none), the page breaks volume down by movement instead, named by the movement id when there is no name. It may not equal the activity's `totalVolume`, which the Volume figure shows.
+- **Movements page** (best value per movement): yes. Built from `strength_sets` and `movements` by `analytics/movements.ts`. The value is decided per movement over all its stored sets: Tonal's `oneRepMax` when any set of that movement has one, else the heaviest `weight`; a workout's value is the highest among its sets. `oneRepMax` is assumed to be in pounds like `weight` (unconfirmed). Every set counts, because no warm-up field is known. Movement names, muscle groups and equipment need the movements endpoint; without a movement record the row shows `Movement <id>` and no muscle group.
+- **Soreness map** (sets per muscle): only if the movements endpoint exists and carries muscle groups: sets give `movementId`, and the muscles come from the movement record. The normalizer writes every set to the common `workout_sets` table with its movement's `muscleGroups` mapped to Baseline's muscle ids through `muscleOf` (`src/server/muscles.ts`, where a name real data uses is added as an alias); a name it does not know is dropped. Without the endpoint the sets have no muscles, and the map estimates Tonal workouts like any other (shown as "estimated" in its drill-down).
 
 ## To confirm on the first real sync
 
@@ -69,6 +70,9 @@ Run each against `data/app.db` and fix the readers in `tonal.ts`, the fake and t
   `SELECT vendor_id, json_extract(payload, '$.beginTime') FROM raw_records WHERE source = 'tonal' AND kind = 'workout_activity' ORDER BY rowid LIMIT 5;`
 - [ ] What fields does a set have (power, time under tension, reps in reserve, skill)?
   `SELECT DISTINCT j.key FROM raw_records, json_each(json_extract(payload, '$.workoutSetActivity[0]')) j WHERE source = 'tonal' AND kind = 'workout_activity';`
+- [ ] Is `oneRepMax` in pounds, like `weight`? Compare it with the heaviest weight of the same set (a one-rep max well below it means it is not):
+  `SELECT json_extract(s.value, '$.movementId'), json_extract(s.value, '$.weight'), json_extract(s.value, '$.repCount'), json_extract(s.value, '$.oneRepMax') FROM raw_records, json_each(json_extract(payload, '$.workoutSetActivity')) s WHERE source = 'tonal' AND kind = 'workout_activity' LIMIT 20;`
+- [ ] Do sets carry a warm-up flag? Look for one among the set fields listed by the query above; if there is one, the normalizer should skip warm-up sets.
 - [ ] What fields does an activity have (end time, duration, calories, heart rate)?
   `SELECT DISTINCT j.key FROM raw_records, json_each(payload) j WHERE source = 'tonal' AND kind = 'workout_activity';`
 - [ ] Does the movements endpoint exist, and does it carry muscle groups?

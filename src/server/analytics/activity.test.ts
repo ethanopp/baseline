@@ -125,6 +125,7 @@ describe('activity', () => {
       program: null,
       exerciseCount: null,
       volumeKg: null,
+      hrSeries: null,
     });
   }
 

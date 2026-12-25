@@ -3,9 +3,10 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { MovementProgress, MovementRow } from './analytics/movements';
 import type { WorkoutHistory } from './analytics/workouts';
 import { createApp } from './app';
-import { daysUsed, openDb, upsertDailyScores, upsertWorkoutSummary } from './db';
+import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
@@ -113,6 +114,7 @@ describe('app', () => {
       program: null,
       exerciseCount: null,
       volumeKg: null,
+      hrSeries: null,
     });
     expect(await get()).toBeNull();
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
@@ -321,6 +323,7 @@ describe('connecting Oura', () => {
         program: null,
         exerciseCount: null,
         volumeKg: null,
+        hrSeries: null,
       });
     }
     const app = createApp(ctxFor(db));
@@ -329,6 +332,44 @@ describe('connecting Oura', () => {
     expect([first.workouts.length, first.more]).toEqual([20, true]);
     const both = await list('?pages=2');
     expect([both.workouts.length, both.more]).toEqual([25, false]);
+  });
+});
+
+describe('movements', () => {
+  /** Bench Press at 20 kg 40 days ago and 25 kg 10 days ago, Tonal's one-rep max; Tonal connected unless said. */
+  function movementsApp(connected = true) {
+    const db = openDb(tempDir());
+    if (connected) db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('tonal', NOW.toISOString());
+    upsertMovement(db, { source: 'tonal', vendorId: 'bench', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
+    for (const [daysAgo, kg] of [[40, 20], [10, 25]] as const) {
+      const startedAt = new Date(NOW.getTime() - daysAgo * 86_400_000).toISOString();
+      replaceStrengthSets(db, 'tonal', `act-${daysAgo}`, [{ movementId: 'bench', startedAt, weightKg: kg - 5, reps: 10, oneRepMaxKg: kg }]);
+    }
+    return createApp(ctxFor(db));
+  }
+
+  test('GET /api/movements lists them; GET /api/movements/:id charts one over the range asked for', async () => {
+    const app = movementsApp();
+    const list = (await (await app.request('/api/movements')).json()) as MovementRow[];
+    expect(list.map((m) => [m.id, m.name, m.basis, m.bestKg])).toEqual([['bench', 'Bench Press', 'tonal-1rm', 25]]);
+    const year = (await (await app.request('/api/movements/bench')).json()) as MovementProgress;
+    expect([year.range, year.sessions, year.changeKg]).toEqual(['1y', 2, 5]);
+    const month = (await (await app.request('/api/movements/bench?range=30d')).json()) as MovementProgress;
+    expect([month.range, month.sessions, month.changeKg]).toEqual(['30d', 1, null]);
+  });
+
+  test('an unknown range answers 400, an unknown movement 404', async () => {
+    const app = movementsApp();
+    const bad = await app.request('/api/movements/bench?range=2y');
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: 'Unknown range: 2y' });
+    expect((await app.request('/api/movements/nope')).status).toBe(404);
+  });
+
+  test('without Tonal connected the list is empty and a movement is not found', async () => {
+    const app = movementsApp(false);
+    expect(await (await app.request('/api/movements')).json()).toEqual([]);
+    expect((await app.request('/api/movements/bench')).status).toBe(404);
   });
 });
 
@@ -398,16 +439,26 @@ describe('settings', () => {
     const dir = tempDir();
     const db = openDb(dir);
     const app = createApp(ctxFor(db));
-    expect(await get(app)).toEqual({ units: 'lb', measureSources: {} });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null });
     const res = await put(app, JSON.stringify({ units: 'kg' }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ units: 'kg', measureSources: {} });
-    expect(await get(app)).toEqual({ units: 'kg', measureSources: {} });
+    expect(await res.json()).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null });
+    expect(await get(app)).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null });
     db.close();
 
     const again = openDb(dir);
     cleanups.push(() => again.close());
-    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg', measureSources: {} });
+    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null });
+  });
+
+  test('a max heart rate or a birthday is saved and read back, and clearing it sets it back to none', async () => {
+    const app = createApp(ctxFor(openDb(tempDir())));
+    for (const maxHeartRate of [{ kind: 'max', bpm: 186 }, { kind: 'birthday', date: '1985-02-28' }, null]) {
+      const res = await put(app, JSON.stringify({ maxHeartRate }));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ maxHeartRate });
+      expect(await get(app)).toMatchObject({ maxHeartRate });
+    }
   });
 
   test('an invalid change is refused with a reason and changes nothing', async () => {
@@ -417,7 +468,7 @@ describe('settings', () => {
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: string }).error).toBeTruthy();
     }
-    expect(await get(app)).toEqual({ units: 'lb', measureSources: {} });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null });
   });
 });
 
@@ -534,6 +585,7 @@ describe('measure sources', () => {
         program: null,
         exerciseCount: null,
         volumeKg: null,
+        hrSeries: null,
       });
     }
     const app = createApp(ctxFor(db));

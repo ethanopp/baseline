@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import type { RangeId } from '../server/analytics/ranges';
 import { type RegionId, strengthPage } from '../server/analytics/strength';
-import { localDate, openDb, replaceMuscleScores, replaceWorkoutMovements, upsertDailyScores, upsertWorkoutSummary } from '../server/db';
+import { localDate, openDb, replaceMuscleScores, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from '../server/db';
 import type { Units } from '../server/settings';
 import type { SourceId } from '../server/sources';
 import { StrengthView } from './Strength';
@@ -47,6 +47,7 @@ function workout(db: Database, source: SourceId, daysAgo: number, durationS: num
     program: null,
     exerciseCount: null,
     volumeKg,
+    hrSeries: null,
   });
   return vendorId;
 }
@@ -74,10 +75,10 @@ function tonal(db: Database) {
     m('Abs', 'core', 400),
   ]);
   const w = workout(db, 'tonal', 3, 2400, 2000);
-  replaceWorkoutMovements(db, 'tonal', w, [
-    { movementId: 'b', movement: 'Bench Press', muscleGroup: 'Chest', sets: 3, volumeKg: 900 },
-    { movementId: 's', movement: 'Squat', muscleGroup: 'Quads', sets: 3, volumeKg: 1100 },
-  ]);
+  upsertMovement(db, { source: 'tonal', vendorId: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
+  upsertMovement(db, { source: 'tonal', vendorId: 's', name: 'Squat', muscleGroups: ['Quads'], equipment: null });
+  const set = (movementId: string, weightKg: number) => ({ movementId, startedAt: noon(3).toISOString(), weightKg, reps: 10, oneRepMaxKg: null });
+  replaceStrengthSets(db, 'tonal', w, [set('b', 30), set('b', 30), set('b', 30), set('s', 110)]);
 }
 
 function render(

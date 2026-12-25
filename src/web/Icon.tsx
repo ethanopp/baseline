@@ -22,12 +22,17 @@ export function Icon({ name }: { name: IconName }) {
         </>
       ) : name === 'cardio' ? (
         <path d="M3 12h4l2.5-6 5 12 2.5-6h4" strokeLinejoin="round" />
-      ) : name === 'strength' ? (
+      ) : name === 'movements' ? (
         <>
           <path d="M8 12h8" />
           <rect x="4.5" y="7" width="3.5" height="10" rx="1" />
           <rect x="16" y="7" width="3.5" height="10" rx="1" />
           <path d="M2.5 10v4M21.5 10v4" />
+        </>
+      ) : name === 'strength' ? (
+        <>
+          <path d="M9 9V7a3 3 0 0 1 6 0v2" />
+          <path d="M6.5 11a5.5 5.5 0 1 1 11 0c0 3-1.2 5.8-2 8h-7c-.8-2.2-2-5-2-8z" strokeLinejoin="round" />
         </>
       ) : name === 'workouts' ? (
         <>

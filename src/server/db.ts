@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { MuscleId } from './muscles';
 import type { WorkoutType } from './workout-types';
 
 /** The one list of event names the server writes and `bun run stats` reads. */
@@ -119,17 +120,38 @@ export function openDb(dir: string): Database {
   addColumnIfMissing(db, 'workout_summaries', 'program', 'TEXT');
   addColumnIfMissing(db, 'workout_summaries', 'exercise_count', 'INTEGER');
   addColumnIfMissing(db, 'workout_summaries', 'volume_kg', 'REAL');
+  addColumnIfMissing(db, 'workout_summaries', 'hr_series', 'TEXT');
   db.run('CREATE INDEX IF NOT EXISTS workout_summaries_started ON workout_summaries (started_at)');
-  // The common workout record's per-movement level (see WorkoutMovement).
-  db.run(`CREATE TABLE IF NOT EXISTS workout_movements (
+  // The common per-set record: one row per recorded set of a workout in workout_summaries (see WorkoutSet).
+  db.run(`CREATE TABLE IF NOT EXISTS workout_sets (
     source TEXT NOT NULL,
     vendor_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    movement_id TEXT,
+    muscles TEXT NOT NULL,
+    PRIMARY KEY (source, vendor_id, idx)
+  )`);
+  // One row per strength set, built from raw records by each source's normalizer; weights in kg.
+  db.run(`CREATE TABLE IF NOT EXISTS strength_sets (
+    source TEXT NOT NULL,
+    activity_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
     movement_id TEXT NOT NULL,
-    movement TEXT,
-    muscle_group TEXT,
-    sets INTEGER NOT NULL,
-    volume_kg REAL,
-    PRIMARY KEY (source, vendor_id, movement_id)
+    started_at TEXT NOT NULL,
+    weight_kg REAL,
+    reps INTEGER,
+    one_rep_max_kg REAL,
+    PRIMARY KEY (source, activity_id, position)
+  )`);
+  db.run('CREATE INDEX IF NOT EXISTS strength_sets_movement ON strength_sets (source, movement_id, started_at)');
+  // What a source says about each movement, built from raw records by its normalizer.
+  db.run(`CREATE TABLE IF NOT EXISTS movements (
+    source TEXT NOT NULL,
+    vendor_id TEXT NOT NULL,
+    name TEXT,
+    muscle_groups TEXT NOT NULL,
+    equipment TEXT,
+    PRIMARY KEY (source, vendor_id)
   )`);
   // The person's choices, one row per key; the value is JSON that settings.ts owns.
   db.run(`CREATE TABLE IF NOT EXISTS settings (
@@ -190,44 +212,78 @@ export type WorkoutSummary = {
   exerciseCount: number | null;
   /** Total volume lifted, in kg; a source that reports pounds converts in its normalizer. */
   volumeKg: number | null;
+  /** Heart rate during the workout as [seconds from start, bpm], oldest first. */
+  hrSeries: [number, number][] | null;
 };
 
 /** The one writer of the common workout record; a repeat replaces it. */
 export function upsertWorkoutSummary(db: Database, w: WorkoutSummary): void {
   db.query(
     `INSERT OR REPLACE INTO workout_summaries (source, vendor_id, started_at, ended_at, kind, workout_type, name,
-       duration_s, calories, distance_m, avg_hr, max_hr, output, effort, custom, program, exercise_count, volume_kg)
+       duration_s, calories, distance_m, avg_hr, max_hr, output, effort, custom, program, exercise_count, volume_kg,
+       hr_series)
      VALUES ($source, $vendorId, $startedAt, $endedAt, $kind, $workoutType, $name,
-       $durationS, $calories, $distanceM, $avgHr, $maxHr, $output, $effort, $custom, $program, $exerciseCount, $volumeKg)`,
-  ).run({ ...w, custom: w.custom === null ? null : w.custom ? 1 : 0 });
+       $durationS, $calories, $distanceM, $avgHr, $maxHr, $output, $effort, $custom, $program, $exerciseCount, $volumeKg,
+       $hrSeries)`,
+  ).run({
+    ...w,
+    custom: w.custom === null ? null : w.custom ? 1 : 0,
+    hrSeries: w.hrSeries === null ? null : JSON.stringify(w.hrSeries),
+  });
 }
 
 /**
- * Part of the common workout record, for a source that knows it: what one workout did per movement.
- * Keyed by the workout's `source` and `vendorId` in workout_summaries; a field the source does not
- * report is null.
+ * The common per-set record, for a source that records sets (Tonal now): the set's movement and
+ * the muscles it works, as ids from muscles.ts (empty when the source did not say).
  */
-export type WorkoutMovement = {
-  /** The source's own movement id. */
+export type WorkoutSet = { movementId: string | null; muscles: MuscleId[] };
+
+/** The one writer of a workout's sets: replaces them all, so syncing twice leaves the same rows. */
+export function replaceWorkoutSets(db: Database, source: string, vendorId: string, sets: readonly WorkoutSet[]): void {
+  db.query('DELETE FROM workout_sets WHERE source = ? AND vendor_id = ?').run(source, vendorId);
+  const insert = db.query('INSERT INTO workout_sets (source, vendor_id, idx, movement_id, muscles) VALUES (?, ?, ?, ?, ?)');
+  sets.forEach((s, i) => insert.run(source, vendorId, i, s.movementId, JSON.stringify(s.muscles)));
+}
+
+/** One set of a strength workout. Weights are in kg; a source that reports pounds converts in its normalizer. */
+export type StrengthSet = {
   movementId: string;
-  movement: string | null;
-  /** The movement's primary muscle group. */
-  muscleGroup: string | null;
-  sets: number;
-  /** Volume lifted in this movement, in kg. */
-  volumeKg: number | null;
+  /** The workout's start, ISO-8601 UTC. */
+  startedAt: string;
+  weightKg: number | null;
+  reps: number | null;
+  /** The source's own estimated one-rep max for this set, when it gives one. */
+  oneRepMaxKg: number | null;
 };
 
-/** The one writer of a workout's movements: replaces them all, so a repeat leaves the same rows. */
-export function replaceWorkoutMovements(db: Database, source: string, vendorId: string, rows: WorkoutMovement[]): void {
-  db.transaction(() => {
-    db.query('DELETE FROM workout_movements WHERE source = ? AND vendor_id = ?').run(source, vendorId);
-    const insert = db.query(
-      `INSERT INTO workout_movements (source, vendor_id, movement_id, movement, muscle_group, sets, volume_kg)
-       VALUES ($source, $vendorId, $movementId, $movement, $muscleGroup, $sets, $volumeKg)`,
-    );
-    for (const r of rows) insert.run({ source, vendorId, ...r });
-  })();
+/**
+ * The one writer of a workout's sets: replaces all of them, in order, so a shorter list leaves no
+ * stale rows and writing the same sets twice leaves the same rows.
+ */
+export function replaceStrengthSets(db: Database, source: string, activityId: string, sets: readonly StrengthSet[]): void {
+  db.query('DELETE FROM strength_sets WHERE source = ? AND activity_id = ?').run(source, activityId);
+  const insert = db.query(
+    `INSERT INTO strength_sets (source, activity_id, position, movement_id, started_at, weight_kg, reps, one_rep_max_kg)
+     VALUES ($source, $activityId, $position, $movementId, $startedAt, $weightKg, $reps, $oneRepMaxKg)`,
+  );
+  sets.forEach((s, position) => insert.run({ source, activityId, position, ...s }));
+}
+
+/** What a source says about one movement; unknown fields are null, unknown muscle groups empty. */
+export type MovementInfo = {
+  source: string;
+  vendorId: string;
+  name: string | null;
+  muscleGroups: string[];
+  equipment: string | null;
+};
+
+/** The one writer of movement info; a repeat replaces it. */
+export function upsertMovement(db: Database, m: MovementInfo): void {
+  db.query(
+    `INSERT OR REPLACE INTO movements (source, vendor_id, name, muscle_groups, equipment)
+     VALUES ($source, $vendorId, $name, $muscleGroups, $equipment)`,
+  ).run({ ...m, muscleGroups: JSON.stringify(m.muscleGroups) });
 }
 
 export type Region = 'upper' | 'lower' | 'core';

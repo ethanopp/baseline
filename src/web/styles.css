@@ -7,6 +7,11 @@
   --accent: #5b84b1;
   --increase: #5fa877;
   --decrease: #e08a3c;
+  /* The muscle map: a dark grey body, muscles in two strengths of muted green. */
+  --body: #2a2d33;
+  --muscle-fresh: #353941;
+  --muscle-light: #4f6b58;
+  --muscle-strong: #6f9d7c;
   color-scheme: dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
@@ -491,6 +496,83 @@ button:disabled {
   color: var(--muted);
 }
 
+/* The muscle load card: two figures side by side that scale by their viewBox to the card. */
+.muscles {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.muscles p {
+  margin: 0;
+}
+
+.muscle-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.muscle-figure {
+  display: block;
+  height: auto;
+  max-height: 320px;
+}
+
+.muscle-figure .body {
+  fill: var(--body);
+}
+
+.muscle path {
+  fill: var(--muscle-fresh);
+  stroke: var(--card);
+  stroke-width: 0.6;
+}
+
+.muscle.light path {
+  fill: var(--muscle-light);
+}
+
+.muscle.strong path {
+  fill: var(--muscle-strong);
+}
+
+.muscle {
+  cursor: pointer;
+}
+
+.muscle[aria-pressed='true'] path {
+  stroke: var(--text);
+}
+
+.muscle:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.muscle-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.muscle-workouts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.muscle-workouts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
 /* Workout History: rows wrap rather than widen, so nothing scrolls sideways at 390 px. */
 .workouts {
   display: flex;
@@ -598,6 +680,191 @@ button:disabled {
 
 .workouts-more {
   align-self: center;
+}
+
+/* Movements: the list and the chart side by side from 600 px, stacked (list first) below. */
+.movements {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+}
+
+@media (min-width: 600px) {
+  .movements {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+}
+
+.movement-list,
+.movement-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.movement-list p,
+.movement-progress p {
+  margin: 0;
+}
+
+.movement-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.movement-filters label {
+  display: flex;
+  flex: 1 1 8em;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.movement-filters input,
+.movement-filters select {
+  font: inherit;
+  font-size: 0.9rem;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.movement-filters select option {
+  background: var(--card);
+}
+
+.movement-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.movement-rows li + li {
+  border-top: 1px solid var(--border);
+}
+
+.movement-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 8px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border-radius: 8px;
+}
+
+.movement-row[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.movement-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.movement-main,
+.movement-best {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.movement-main {
+  flex: 1 1 10em;
+}
+
+.movement-best {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.movement-value {
+  font-weight: 600;
+}
+
+.movement-basis {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.movement-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  min-width: 0;
+  margin: 0;
+}
+
+.movement-stats dt {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* The change keeps the KPI tiles' colours (`change up`, `change down`) at this size and case. */
+.movement-stats dd {
+  margin: 4px 0 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.movement-chart {
+  display: block;
+  height: auto;
+}
+
+.movement-chart .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.movement-chart .axis {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.movement-chart .area {
+  fill: var(--accent);
+  fill-opacity: 0.15;
+}
+
+.movement-chart .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.movement-chart .dot {
+  fill: var(--accent);
+}
+
+.movement-axis {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
 /* The activity heatmap: the grid scrolls inside its own card, so the page never scrolls sideways. */

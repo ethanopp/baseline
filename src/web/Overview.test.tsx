@@ -7,12 +7,14 @@ import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { activity } from '../server/analytics/activity';
 import { cardioEffort } from '../server/analytics/cardio';
+import { muscleMap } from '../server/analytics/muscles';
 import { type KpiSection, kpiTiles } from '../server/analytics/overview';
-import { localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../server/db';
+import { localDate, openDb, replaceWorkoutSets, upsertDailyScores, upsertWorkoutSummary } from '../server/db';
 import { SOURCES, type SourceId, type SourceStatus } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
+import { MuscleMapCard } from './MuscleMap';
 import { Overview } from './Overview';
 
 const dirs: string[] = [];
@@ -72,6 +74,7 @@ function workout(
     program: null,
     exerciseCount: null,
     volumeKg,
+    hrSeries: null,
   });
 }
 
@@ -79,7 +82,7 @@ function workout(
  * Every source's data, written through the real writers whatever is connected: the common records
  * each adapter writes (Peloton has no adapter yet, so its fakes are the records it will write).
  * Only Peloton's rides carry an effort (its Strive Score): Oura's adapter stores none. Only Tonal's
- * workouts carry a volume, and only Tonal stores a strength score.
+ * workouts carry a volume and recorded sets with muscles, and only Tonal stores a strength score.
  */
 function fixtures(db: Database) {
   for (const [daysAgo, grams, fat, sleep] of [
@@ -98,6 +101,7 @@ function fixtures(db: Database) {
   workout(db, 'oura', PREVIOUS);
   workout(db, 'tonal', CURRENT, { workoutType: 'strength', volumeKg: 2400 });
   workout(db, 'tonal', PREVIOUS, { workoutType: 'strength', volumeKg: 2000 });
+  replaceWorkoutSets(db, 'tonal', `tonal-${CURRENT}`, [{ movementId: 'mv-bench', muscles: ['chest', 'triceps'] }]);
   upsertDailyScores(db, { source: 'tonal', day: localDate(noon(PREVIOUS)), strength: 470 });
   upsertDailyScores(db, { source: 'tonal', day: localDate(noon(CURRENT)), strength: 487 });
   workout(db, 'peloton', CURRENT, { workoutType: 'cardio', effort: 300 });
@@ -149,7 +153,7 @@ const render = (
   connected: readonly SourceId[],
   kpis: KpiSection[],
   units: 'lb' | 'kg' = 'kg',
-  slots: { heatmap?: ReactNode; cardio?: ReactNode } = {},
+  slots: { heatmap?: ReactNode; soreness?: ReactNode; cardio?: ReactNode } = {},
 ) => renderToString(<Overview kpis={kpis} sources={statuses(connected)} units={units} now={NOW} {...slots} />);
 
 describe('every combination of sources', () => {
@@ -159,7 +163,9 @@ describe('every combination of sources', () => {
     const heatmap = <Heatmap activity={activity(db, connected, NOW)} />;
     const effort = cardioEffort(db, connected, NOW);
     const cardio = effort && <CardioEffortCard data={effort} />;
-    const html = render(connected, kpiTiles(db, connected, NOW), 'kg', { heatmap, cardio });
+    const muscles = muscleMap(db, connected, NOW);
+    const soreness = muscles && <MuscleMapCard data={muscles} />;
+    const html = render(connected, kpiTiles(db, connected, NOW), 'kg', { heatmap, soreness, cardio });
     const tiles = tilesIn(html);
     const on = (ids: readonly SourceId[]) => ids.some((id) => connected.includes(id));
 
@@ -169,12 +175,17 @@ describe('every combination of sources', () => {
     for (const [label, by] of Object.entries(REPORTED_BY)) {
       expect([label, label in tiles]).toEqual([label, on(by)]);
     }
-    // The cardio card only where a connected source stores effort (Peloton here); the lone half-width card fills the row.
+    // The cardio card only where a connected source stores effort (Peloton here); the muscle card only
+    // where one has workouts with muscles (Tonal's recorded sets here), on the left; a lone card fills the row.
     expect(html.includes('Cardio effort')).toBe(on(['peloton']));
-    if (on(['peloton'])) {
+    expect(html.includes('Muscle load')).toBe(on(['tonal']));
+    const pair = html.split('<div class="overview-pair">')[1]?.split('</section></div>')[0] ?? '';
+    if (on(['tonal'])) expect(pair.startsWith('<section class="card muscles"')).toBe(true);
+    if (on(['peloton']) && !on(['tonal'])) {
       expect(html).toMatch(/<div class="overview-pair"><section class="card cardio"[^]*<\/section><\/div>/);
-      expect(html.split('<div class="overview-pair">')[1]?.split('</section></div>')[0]).not.toContain('</section>');
+      expect(pair).not.toContain('</section>');
     }
+    if (on(['tonal']) && !on(['peloton'])) expect(pair.split('</section>')).toHaveLength(1);
     if (connected.length === 0) {
       expect(html).toContain('Connect a source');
       expect(html).not.toContain('Key figures');

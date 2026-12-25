@@ -8,8 +8,9 @@ import {
   type MuscleScore,
   openDb,
   replaceMuscleScores,
-  replaceWorkoutMovements,
+  replaceStrengthSets,
   upsertDailyScores,
+  upsertMovement,
   upsertWorkoutSummary,
 } from '../db';
 import { SOURCES, type SourceId } from '../sources';
@@ -57,6 +58,7 @@ function workout(
     program: null,
     exerciseCount: null,
     volumeKg,
+    hrSeries: null,
   });
   return vendorId;
 }
@@ -141,14 +143,29 @@ describe('training', () => {
     const db = tempDb();
     const recent = workout(db, 'tonal', 10);
     const old = workout(db, 'tonal', 100);
-    replaceWorkoutMovements(db, 'tonal', recent, [
-      { movementId: 'b', movement: 'Bench Press', muscleGroup: 'Chest', sets: 2, volumeKg: 300 },
-      { movementId: 'r', movement: 'Row', muscleGroup: 'Back', sets: 2, volumeKg: 500 },
-      { movementId: 'f', movement: 'Fly', muscleGroup: 'Chest', sets: 1, volumeKg: 100 },
-      // Sets with no volume add nothing to a volume breakdown.
-      { movementId: 'p', movement: 'Plank', muscleGroup: null, sets: 1, volumeKg: null },
+    const movement = (vendorId: string, name: string, muscleGroups: string[]) =>
+      upsertMovement(db, { source: 'tonal', vendorId, name, muscleGroups, equipment: null });
+    movement('b', 'Bench Press', ['Chest', 'Triceps']);
+    movement('r', 'Row', ['Back']);
+    movement('f', 'Fly', ['Chest']);
+    movement('p', 'Plank', []);
+    const set = (movementId: string, weightKg: number | null, reps: number | null, daysAgo: number) => ({
+      movementId,
+      startedAt: noon(daysAgo).toISOString(),
+      weightKg,
+      reps,
+      oneRepMaxKg: null,
+    });
+    replaceStrengthSets(db, 'tonal', recent, [
+      set('b', 15, 10, 10),
+      set('b', 15, 10, 10),
+      set('r', 50, 10, 10),
+      set('f', 10, 10, 10),
+      // A set with no weight adds nothing to a volume breakdown.
+      set('p', null, 1, 10),
     ]);
-    replaceWorkoutMovements(db, 'tonal', old, [{ movementId: 's', movement: null, muscleGroup: null, sets: 3, volumeKg: 700 }]);
+    // A movement the source never described.
+    replaceStrengthSets(db, 'tonal', old, [set('s', 70, 10, 100)]);
     const page = strengthPage(db, ['tonal'], NOW);
     expect(page.training?.['30d'].volumeBy).toEqual({
       by: 'muscle',

@@ -11,7 +11,7 @@ import {
   openDb,
   recordEvent,
   replaceMuscleScores,
-  replaceWorkoutMovements,
+  replaceWorkoutSets,
   upsertDailyScores,
   upsertRaw,
   weekStart,
@@ -85,12 +85,14 @@ describe('schema', () => {
       'connections',
       'daily_scores',
       'events',
+      'movements',
       'muscle_scores',
       'raw_records',
       'settings',
+      'strength_sets',
       'sync_cursors',
       'sync_runs',
-      'workout_movements',
+      'workout_sets',
       'workout_summaries',
     ]);
     expect(db.query('SELECT source, connected_at FROM connections').all()).toEqual([
@@ -115,11 +117,30 @@ describe('schema', () => {
 
     const db = openDb(dir);
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(workout_summaries)').all().map((c) => c.name);
-    expect(columns.slice(-4)).toEqual(['custom', 'program', 'exercise_count', 'volume_kg']);
-    expect(db.query('SELECT vendor_id, duration_s, custom, program, exercise_count, volume_kg FROM workout_summaries').all()).toEqual([
-      { vendor_id: 'w1', duration_s: 1800, custom: null, program: null, exercise_count: null, volume_kg: null },
+    expect(columns.slice(-5)).toEqual(['custom', 'program', 'exercise_count', 'volume_kg', 'hr_series']);
+    expect(
+      db.query('SELECT vendor_id, duration_s, custom, program, exercise_count, volume_kg, hr_series FROM workout_summaries').all(),
+    ).toEqual([
+      { vendor_id: 'w1', duration_s: 1800, custom: null, program: null, exercise_count: null, volume_kg: null, hr_series: null },
     ]);
     db.close();
+  });
+
+  test("writing a workout's sets replaces them, so writing twice leaves the same rows", () => {
+    const db = openDb(tempDir());
+    const sets = [
+      { movementId: 'mv-bench', muscles: ['chest' as const, 'triceps' as const] },
+      { movementId: null, muscles: [] },
+    ];
+    replaceWorkoutSets(db, 'tonal', 'a1', [{ movementId: 'old', muscles: ['quads'] }, ...sets]);
+    replaceWorkoutSets(db, 'tonal', 'a1', sets);
+    replaceWorkoutSets(db, 'tonal', 'a1', sets);
+    replaceWorkoutSets(db, 'tonal', 'a2', [{ movementId: 'mv-row', muscles: ['lats'] }]);
+    expect(db.query('SELECT * FROM workout_sets ORDER BY vendor_id, idx').all()).toEqual([
+      { source: 'tonal', vendor_id: 'a1', idx: 0, movement_id: 'mv-bench', muscles: '["chest","triceps"]' },
+      { source: 'tonal', vendor_id: 'a1', idx: 1, movement_id: null, muscles: '[]' },
+      { source: 'tonal', vendor_id: 'a2', idx: 0, movement_id: 'mv-row', muscles: '["lats"]' },
+    ]);
   });
 
   test('storing the same raw record twice keeps one row with the latest payload', () => {
@@ -141,22 +162,8 @@ describe('writers', () => {
     ).toEqual([{ sleep_score: 70, strength_score: 480, strength_upper: 512, strength_lower: 445, strength_core: 398 }]);
   });
 
-  test("a workout's movements and a source's muscle scores are replaced whole, so a repeat leaves the same rows", () => {
+  test("a source's muscle scores are replaced whole, so a repeat leaves the same rows", () => {
     const db = openDb(tempDir());
-    const bench = { movementId: 'b', movement: 'Bench', muscleGroup: 'Chest', sets: 2, volumeKg: 500 };
-    const row = { movementId: 'r', movement: null, muscleGroup: null, sets: 1, volumeKg: null };
-    replaceWorkoutMovements(db, 'tonal', 'w1', [bench, row]);
-    replaceWorkoutMovements(db, 'tonal', 'w2', [bench]);
-    replaceWorkoutMovements(db, 'tonal', 'w1', [bench, row]);
-    const movements = () => db.query('SELECT vendor_id, movement_id, sets FROM workout_movements ORDER BY vendor_id, movement_id').all();
-    expect(movements()).toEqual([
-      { vendor_id: 'w1', movement_id: 'b', sets: 2 },
-      { vendor_id: 'w1', movement_id: 'r', sets: 1 },
-      { vendor_id: 'w2', movement_id: 'b', sets: 2 },
-    ]);
-    replaceWorkoutMovements(db, 'tonal', 'w1', [row]);
-    expect(movements()).toHaveLength(2);
-
     const chest = { muscle: 'Chest', region: 'upper' as const, score: 520, updatedAt: null };
     replaceMuscleScores(db, 'tonal', [chest, { muscle: 'Quads', region: 'lower', score: 450, updatedAt: null }]);
     replaceMuscleScores(db, 'tonal', [chest, { muscle: 'Quads', region: 'lower', score: 450, updatedAt: null }]);

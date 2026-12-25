@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { activity } from '../analytics/activity';
+import { movementList } from '../analytics/movements';
 import { workoutHistory } from '../analytics/workouts';
 import { createApp } from '../app';
 import { openDb, readCursor } from '../db';
@@ -60,9 +61,18 @@ const everything = (ctx: SourceContext) => ({
   raw: ctx.db.query("SELECT kind, vendor_id, payload FROM raw_records WHERE source = 'tonal' ORDER BY kind, vendor_id").all(),
   scores: ctx.db.query('SELECT * FROM daily_scores ORDER BY day').all(),
   workouts: ctx.db.query('SELECT * FROM workout_summaries ORDER BY vendor_id').all(),
-  movements: ctx.db.query('SELECT * FROM workout_movements ORDER BY vendor_id, movement_id').all(),
   muscles: ctx.db.query('SELECT * FROM muscle_scores ORDER BY muscle').all(),
+  workoutSets: ctx.db.query('SELECT * FROM workout_sets ORDER BY vendor_id, idx').all(),
+  sets: ctx.db.query('SELECT * FROM strength_sets ORDER BY activity_id, position').all(),
+  movements: ctx.db.query('SELECT * FROM movements ORDER BY vendor_id').all(),
 });
+const setsOf = (ctx: SourceContext, vendorId: string) =>
+  ctx.db
+    .query<{ movement_id: string; muscles: string }, [string]>(
+      "SELECT movement_id, muscles FROM workout_sets WHERE source = 'tonal' AND vendor_id = ? ORDER BY idx",
+    )
+    .all(vendorId)
+    .map((r) => [r.movement_id, JSON.parse(r.muscles)]);
 
 describe('connecting', () => {
   test('the password signs in once; the refresh token and Tonal user id are kept', async () => {
@@ -192,10 +202,11 @@ describe('sync', () => {
     expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 100, complete: false });
   });
 
-  test('movements Tonal does not offer are named, and the run still succeeds', async () => {
+  test('movements Tonal does not offer are named, and the run still succeeds, its sets with no muscles', async () => {
     const { ctx } = await connected({ movements404: true });
     expect(await tonalAdapter.sync(ctx)).toEqual({ message: 'not offered: movements' });
     expect(rawCount(ctx, 'strength_score_current')).toBe(1);
+    expect(setsOf(ctx, 'act-0000').map(([, muscles]) => muscles)).toEqual([[], [], [], []]);
   });
 });
 
@@ -244,6 +255,58 @@ describe('common records', () => {
     ]);
   });
 
+  test("each set is a common set record, its muscles from the movement's muscle groups", async () => {
+    const { ctx } = await connected();
+    await tonalAdapter.sync(ctx);
+    // The fake's movements: Chest/Triceps, Back/Biceps, Quads/Glutes.
+    expect(setsOf(ctx, 'act-0000')).toEqual([
+      ['mv-bench', ['chest', 'triceps']],
+      ['mv-bench', ['chest', 'triceps']],
+      ['mv-row', ['lats', 'biceps']],
+      ['mv-squat', ['quads', 'glutes']],
+    ]);
+    expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(12);
+  });
+
+  test('every set is stored with its weight and one-rep max in kg, and every movement with its groups and equipment', async () => {
+    const { ctx } = await connected();
+    await tonalAdapter.sync(ctx);
+    const sets = ctx.db.query("SELECT * FROM strength_sets WHERE activity_id = 'act-0000' ORDER BY position").all();
+    expect(sets).toEqual(
+      [
+        ['mv-bench', 60, 80],
+        ['mv-bench', 65, 85],
+        ['mv-row', 70, 90],
+        ['mv-squat', 75, 95],
+      ].map(([movementId, weight, oneRepMax], position) => ({
+        source: 'tonal',
+        activity_id: 'act-0000',
+        position,
+        movement_id: movementId,
+        started_at: '2026-06-14T17:00:00.000Z',
+        weight_kg: expect.closeTo((weight as number) / 2.20462262, 6),
+        reps: 10,
+        one_rep_max_kg: expect.closeTo((oneRepMax as number) / 2.20462262, 6),
+      })),
+    );
+    expect(count(ctx, 'SELECT count(*) AS n FROM strength_sets')).toBe(12);
+    expect(ctx.db.query('SELECT * FROM movements ORDER BY vendor_id').all()).toEqual([
+      { source: 'tonal', vendor_id: 'mv-bench', name: 'Bench Press', muscle_groups: '["Chest","Triceps"]', equipment: 'Smart Handles' },
+      { source: 'tonal', vendor_id: 'mv-row', name: 'Bent Over Row', muscle_groups: '["Back","Biceps"]', equipment: 'Smart Bar' },
+      { source: 'tonal', vendor_id: 'mv-squat', name: 'Goblet Squat', muscle_groups: '["Quads","Glutes"]', equipment: 'Smart Handles' },
+    ]);
+  });
+
+  test('without the movements endpoint, sets are still stored and the list shows them unnamed', async () => {
+    const { ctx } = await connected({ movements404: true });
+    await tonalAdapter.sync(ctx);
+    expect(movementList(ctx.db, ['tonal']).map((m) => [m.id, m.name, m.muscleGroups, m.basis])).toEqual([
+      ['mv-bench', null, [], 'tonal-1rm'],
+      ['mv-row', null, [], 'tonal-1rm'],
+      ['mv-squat', null, [], 'tonal-1rm'],
+    ]);
+  });
+
   test("the strength score is each day's last entry", async () => {
     const { ctx } = await connected();
     await tonalAdapter.sync(ctx);
@@ -276,33 +339,6 @@ describe('common records', () => {
       { source: 'tonal', muscle: 'Back', region: 'upper', score: 498.7 },
       { source: 'tonal', muscle: 'Chest', region: 'upper', score: 523.2 },
       { source: 'tonal', muscle: 'Quads', region: 'lower', score: 450.1 },
-    ]);
-  });
-
-  test("each workout's sets are grouped by movement, volume in kg toward the primary muscle group", async () => {
-    const { ctx } = await connected();
-    await tonalAdapter.sync(ctx);
-    expect(
-      ctx.db
-        .query("SELECT movement_id, movement, muscle_group, sets, volume_kg FROM workout_movements WHERE vendor_id = 'act-0000' ORDER BY movement_id")
-        .all(),
-    ).toEqual([
-      { movement_id: 'mv-bench', movement: 'Bench Press', muscle_group: 'Chest', sets: 2, volume_kg: expect.closeTo((60 * 10 + 65 * 10) / 2.20462262, 6) },
-      { movement_id: 'mv-row', movement: 'Bent Over Row', muscle_group: 'Back', sets: 1, volume_kg: expect.closeTo((70 * 10) / 2.20462262, 6) },
-      { movement_id: 'mv-squat', movement: 'Goblet Squat', muscle_group: 'Quads', sets: 1, volume_kg: expect.closeTo((75 * 10) / 2.20462262, 6) },
-    ]);
-    expect(count(ctx, 'SELECT count(*) AS n FROM workout_movements')).toBe(9);
-  });
-
-  test('without the movements endpoint, the movement rows stay with no name or muscle group', async () => {
-    const { ctx } = await connected({ movements404: true });
-    await tonalAdapter.sync(ctx);
-    expect(
-      ctx.db.query("SELECT movement_id, movement, muscle_group, sets FROM workout_movements WHERE vendor_id = 'act-0000' ORDER BY movement_id").all(),
-    ).toEqual([
-      { movement_id: 'mv-bench', movement: null, muscle_group: null, sets: 2 },
-      { movement_id: 'mv-row', movement: null, muscle_group: null, sets: 1 },
-      { movement_id: 'mv-squat', movement: null, muscle_group: null, sets: 1 },
     ]);
   });
 

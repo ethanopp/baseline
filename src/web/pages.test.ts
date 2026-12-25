@@ -46,8 +46,15 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('real page
   const training = connected.some((id) => id === 'oura' || id === 'tonal' || id === 'peloton');
   test('Strength and Workout History have tabs exactly when a training source is connected', () => {
     const tabs = tabsFor(connected);
-    expect(tabs.map((t) => t.id)).toEqual(training ? ['overview', 'strength', 'workouts'] : ['overview']);
+    expect(tabs.some((t) => t.id === 'strength')).toBe(training);
+    expect(tabs.some((t) => t.id === 'workouts')).toBe(training);
     expect(viewFor('#workouts', tabs)).toBe(training ? 'workouts' : 'overview');
     expect(viewFor('#strength', tabs)).toBe(training ? 'strength' : 'overview');
+  });
+
+  test('Movements has a tab exactly when Tonal is connected', () => {
+    const tabs = tabsFor(connected);
+    expect(tabs.some((t) => t.id === 'movements')).toBe(connected.includes('tonal'));
+    expect(viewFor('#movements', tabs)).toBe(connected.includes('tonal') ? 'movements' : 'overview');
   });
 });

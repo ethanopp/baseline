@@ -52,6 +52,7 @@ function workout(db: Database, source: string, daysAgo: number, durationS: numbe
     program: null,
     exerciseCount: null,
     volumeKg: null,
+    hrSeries: null,
   });
 }
 
