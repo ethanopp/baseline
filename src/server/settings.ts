@@ -16,10 +16,18 @@ export type MaxHeartRate = { kind: 'max'; bpm: number } | { kind: 'birthday'; da
  * Everything the person chooses in the app. `measureSources` maps a measure id to source ids,
  * best first; analytics/measures.ts decides which ids count. `maxHeartRate` sets the heart-rate
  * zones the soreness map estimates effort from (analytics/muscles.ts); null when not set.
+ * `excludedKinds` holds the keys (`nameKey` in muscles.ts) of the workout kinds the person has
+ * unticked; analytics/workout-records.ts leaves them out of every computed figure. A deny-list,
+ * so a kind seen for the first time counts.
  */
-export type Settings = { units: Units; measureSources: Record<string, string[]>; maxHeartRate: MaxHeartRate | null };
+export type Settings = {
+  units: Units;
+  measureSources: Record<string, string[]>;
+  maxHeartRate: MaxHeartRate | null;
+  excludedKinds: string[];
+};
 
-export const DEFAULT_SETTINGS: Settings = { units: 'lb', measureSources: {}, maxHeartRate: null };
+export const DEFAULT_SETTINGS: Settings = { units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [] };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -54,6 +62,11 @@ const CHECKS: { [K in keyof Settings]: (value: unknown) => value is Settings[K] 
     !Array.isArray(value) &&
     Object.values(value).every((v) => Array.isArray(v) && v.every((s) => typeof s === 'string')),
   maxHeartRate: isMaxHeartRate,
+  // Distinct kind keys, the shape nameKey gives: lowercase letters and digits only.
+  excludedKinds: (value): value is string[] =>
+    Array.isArray(value) &&
+    new Set(value).size === value.length &&
+    value.every((k) => typeof k === 'string' && /^[a-z0-9]*$/.test(k)),
 };
 
 function isKey(key: string): key is keyof Settings {

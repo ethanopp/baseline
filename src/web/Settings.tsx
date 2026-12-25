@@ -1,9 +1,11 @@
 import type { MeasureId, MeasureSources as Section } from '../server/analytics/measures';
+import type { WorkoutKind } from '../server/analytics/workout-records';
 import { type MaxHeartRate, UNITS, type Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import { ConnectForm } from './ConnectForm';
 import { HeartRateSetting } from './HeartRateSetting';
 import { MeasureSources } from './MeasureSources';
+import { WorkoutTypesSetting } from './WorkoutTypesSetting';
 
 /** A label for every unit; the type makes a new unit name its label here. */
 const UNIT_LABELS: Record<Units, string> = { lb: 'Pounds (lb)', kg: 'Kilograms (kg)' };
@@ -16,6 +18,10 @@ type Props = {
   /** The max heart rate or birthday the server has saved. */
   maxHeartRate: MaxHeartRate | null;
   onSaveMaxHeartRate: (value: MaxHeartRate | null) => void;
+  /** Every workout kind across the connected sources, and the keys the server has saved as unticked. */
+  workoutKinds: WorkoutKind[];
+  excludedKinds: string[];
+  onSaveExcludedKinds: (excludedKinds: string[]) => void;
   measureSources: Section[];
   onReorder: (id: MeasureId, order: SourceId[]) => void;
   sources: SourceStatus[];
@@ -30,6 +36,9 @@ export function SettingsScreen({
   onChoose,
   maxHeartRate,
   onSaveMaxHeartRate,
+  workoutKinds,
+  excludedKinds,
+  onSaveExcludedKinds,
   measureSources,
   onReorder,
   sources,
@@ -63,6 +72,7 @@ export function SettingsScreen({
         </fieldset>
       </section>
       <HeartRateSetting value={maxHeartRate} saving={saving} onSave={onSaveMaxHeartRate} />
+      <WorkoutTypesSetting kinds={workoutKinds} excludedKinds={excludedKinds} saving={saving} onSave={onSaveExcludedKinds} />
       <MeasureSources section={measureSources} saving={saving} onReorder={onReorder} />
     </>
   );

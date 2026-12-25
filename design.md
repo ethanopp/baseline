@@ -42,6 +42,7 @@ The look and feel is inspired by retone.fit (a Tonal analytics dashboard), from 
 
 ## Merged workouts and workout sources
 - A merged workout shows small stacked source labels in the list and, in the detail sheet, a line such as "Recorded by Peloton and Oura". Each figure the sheet shows has a small grey "from Oura" tag, and the other source's own figure is available beside it.
+- Settings has a Workout types card: one checkbox per workout kind the connected sources have recorded, all ticked by default, with a grey note that unticked types are left out of every chart and total. In Workout History a workout of an unticked type stays in the list, muted, with a small outlined "Excluded" chip beside its type.
 - Settings has a Measure sources card: one row per measure that two or more connected sources report (heart rate, calories, duration, distance, output, effort, sleep and so on) with the connected sources as a ranked list, starting from the shipped default order, that can be reordered by dragging or with up and down buttons. Split and merge controls are plain text buttons in the workout sheet.
 
 ## Assistant and chat

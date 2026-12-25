@@ -130,14 +130,21 @@ describe('weeklyEffort', () => {
 });
 
 describe('cardioEffort', () => {
-  function workout(db: Database, source: SourceId, day: string, effort: number | null, workoutType: WorkoutType = 'cardio') {
+  function workout(
+    db: Database,
+    source: SourceId,
+    day: string,
+    effort: number | null,
+    workoutType: WorkoutType = 'cardio',
+    kind = workoutType === 'cardio' ? 'cycling' : 'strength_training',
+  ) {
     const start = noonOf(day);
     upsertWorkoutSummary(db, {
       source,
       vendorId: `${source}-${++seq}`,
       startedAt: start,
       endedAt: new Date(Date.parse(start) + 1_800_000).toISOString(),
-      kind: workoutType === 'cardio' ? 'cycling' : 'strength_training',
+      kind,
       workoutType,
       name: null,
       durationS: 1800,
@@ -189,6 +196,22 @@ describe('cardioEffort', () => {
       ['oura', null],
       ['peloton', 300],
     ]);
+  });
+
+  test('an unticked kind leaves the weekly effort and the list, and comes back when ticked again', () => {
+    const db = tempDb();
+    workout(db, 'oura', weeksAgo(2), 10);
+    workout(db, 'oura', LAST, 20);
+    workout(db, 'oura', LAST, 5, 'cardio', 'Walking');
+    const last = () => {
+      const week = cardioEffort(db, ['oura'], NOW)?.weeks.at(-1);
+      return [week?.effort, week?.workouts.map((w) => w.kind)];
+    };
+    expect(last()).toEqual([25, ['cycling', 'Walking']]);
+    writeSettings(db, { excludedKinds: ['walking'] });
+    expect(last()).toEqual([20, ['cycling']]);
+    writeSettings(db, { excludedKinds: [] });
+    expect(last()).toEqual([25, ['cycling', 'Walking']]);
   });
 
   test('ranking effort switches the whole chart to the other source, with no new sync', () => {

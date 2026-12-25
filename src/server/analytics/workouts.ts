@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { daysBetween, localDate } from '../db';
 import { type SourceId, sourceLabel } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { connectedWorkouts } from './workout-records';
 
 /** How many workouts the list shows first, and how many more each "Show more" adds. */
 export const HISTORY_PAGE = 20;
@@ -28,6 +29,8 @@ export type HistoryWorkout = {
   day: string;
   /** Calendar days from `day` to today; 0 is today. */
   daysAgo: number;
+  /** Its kind is unticked in Settings, so no figure counts it; it is still listed. */
+  excluded: boolean;
 };
 
 /** Newest first; `more` says older workouts exist beyond these. */
@@ -45,11 +48,13 @@ type Row = {
   program: string | null;
   exerciseCount: number | null;
   volumeKg: number | null;
+  excluded: number;
 };
 
 /**
- * The newest `limit` workouts of the connected sources, optionally of one type. Reads only the
- * common workout records and the type stored with them, so every source appears the same way.
+ * The newest `limit` workouts of the connected sources, optionally of one type, each marked when
+ * its kind is excluded (never left out). Reads only the common workout records and the type
+ * stored with them, so every source appears the same way.
  */
 export function workoutHistory(
   db: Database,
@@ -57,16 +62,16 @@ export function workoutHistory(
   now: Date,
   opts: { type: WorkoutType | null; limit: number },
 ): WorkoutHistory {
-  if (connected.length === 0) return { workouts: [], more: false };
-  const params: (string | number)[] = [...connected];
+  const w = connectedWorkouts(db, connected);
+  const params: (string | number)[] = [...w.params];
   if (opts.type) params.push(opts.type);
   params.push(opts.limit + 1);
   const rows = db
     .query<Row, (string | number)[]>(
       `SELECT source, vendor_id AS vendorId, started_at AS startedAt, kind, workout_type AS workoutType, name,
-         duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg
-       FROM workout_summaries
-       WHERE source IN (${connected.map(() => '?').join(', ')})${opts.type ? ' AND workout_type = ?' : ''}
+         duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg, excluded
+       FROM ${w.sql} w
+       ${opts.type ? 'WHERE workout_type = ?' : ''}
        ORDER BY started_at DESC, source, vendor_id
        LIMIT ?`,
     )
@@ -88,6 +93,7 @@ export function workoutHistory(
       startedAt: r.startedAt,
       day,
       daysAgo: daysBetween(day, today),
+      excluded: r.excluded === 1,
     };
   });
   return { workouts, more: rows.length > opts.limit };

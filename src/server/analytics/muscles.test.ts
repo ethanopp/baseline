@@ -289,6 +289,25 @@ describe('muscleMap', () => {
     expect(muscle(muscleMap(db, ['oura'], NOW), 'quads')?.workouts[0]?.basis).toBe('heartRate');
   });
 
+  test("an unticked kind leaves a muscle's sets and its list, recorded sets too; ticking brings it back", () => {
+    const db = tempDb();
+    store(db, 'oura', 0, { kind: 'Walking' });
+    const lift = store(db, 'tonal', 0, { kind: 'Strength training' });
+    replaceWorkoutSets(db, 'tonal', lift.vendorId, [{ movementId: 'mv', muscles: ['quads'] }]);
+    const quads = () => {
+      const m = muscle(muscleMap(db, ['oura', 'tonal'], NOW), 'quads');
+      return [m?.sets, m?.workouts.map((w) => w.source)];
+    };
+    const before = quads();
+    expect(before[1]).toEqual(['oura', 'tonal']);
+    writeSettings(db, { excludedKinds: ['walking'] });
+    expect(quads()).toEqual([1, ['tonal']]);
+    writeSettings(db, { excludedKinds: ['walking', 'strengthtraining'] });
+    expect(quads()).toEqual([0, []]);
+    writeSettings(db, { excludedKinds: [] });
+    expect(quads()).toEqual(before);
+  });
+
   test('every combination of sources, none included: shows only connected sources and is absent without a training source', () => {
     const ids = SOURCES.map((s) => s.id);
     const db = tempDb();

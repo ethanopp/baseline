@@ -13,6 +13,7 @@ import {
   upsertMovement,
   upsertWorkoutSummary,
 } from '../db';
+import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
 import { changeOver, strengthPage } from './strength';
@@ -35,7 +36,12 @@ function workout(
   db: Database,
   source: SourceId,
   daysAgo: number,
-  { durationS = null, volumeKg = null, type = 'strength' }: { durationS?: number | null; volumeKg?: number | null; type?: WorkoutType } = {},
+  {
+    durationS = null,
+    volumeKg = null,
+    type = 'strength',
+    kind = type === 'strength' ? 'Strength training' : 'Running',
+  }: { durationS?: number | null; volumeKg?: number | null; type?: WorkoutType; kind?: string } = {},
 ): string {
   const vendorId = `${source}-${daysAgo}`;
   const start = noon(daysAgo);
@@ -44,7 +50,7 @@ function workout(
     vendorId,
     startedAt: start.toISOString(),
     endedAt: new Date(start.getTime() + 1_800_000).toISOString(),
-    kind: type === 'strength' ? 'Strength training' : 'Running',
+    kind,
     workoutType: type,
     name: null,
     durationS,
@@ -186,6 +192,40 @@ describe('training', () => {
     });
     // A source that is not connected adds no movements.
     expect(strengthPage(db, ['oura'], NOW).training).toBeNull();
+  });
+
+  test('an unticked kind leaves sessions, training time and volume by muscle, sets included; ticking brings it back', () => {
+    const db = tempDb();
+    const bench = workout(db, 'tonal', 3, { durationS: 1800, volumeKg: 300, kind: 'Upper Push' });
+    const legs = workout(db, 'tonal', 4, { durationS: 1200, volumeKg: 1000, kind: 'Leg Day' });
+    upsertMovement(db, { source: 'tonal', vendorId: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
+    upsertMovement(db, { source: 'tonal', vendorId: 's', name: 'Squat', muscleGroups: ['Legs'], equipment: null });
+    const set = (movementId: string, weightKg: number, daysAgo: number) => ({
+      movementId,
+      startedAt: noon(daysAgo).toISOString(),
+      weightKg,
+      reps: 10,
+      oneRepMaxKg: null,
+    });
+    replaceStrengthSets(db, 'tonal', bench, [set('b', 30, 3)]);
+    replaceStrengthSets(db, 'tonal', legs, [set('s', 100, 4)]);
+    const month = () => strengthPage(db, ['tonal'], NOW).training?.['30d'];
+    const before = month();
+    expect(before).toEqual({
+      sessions: 2,
+      trainingS: 3000,
+      volumeKg: 1300,
+      volumeBy: { by: 'muscle', groups: [{ name: 'Legs', volumeKg: 1000 }, { name: 'Chest', volumeKg: 300 }] },
+    });
+    writeSettings(db, { excludedKinds: ['legday'] });
+    expect(month()).toEqual({
+      sessions: 1,
+      trainingS: 1800,
+      volumeKg: 300,
+      volumeBy: { by: 'muscle', groups: [{ name: 'Chest', volumeKg: 300 }] },
+    });
+    writeSettings(db, { excludedKinds: [] });
+    expect(month()).toEqual(before);
   });
 });
 

@@ -7,11 +7,14 @@ const TYPE_LABEL: Record<WorkoutType, string> = { strength: 'Strength', cardio: 
 
 const ago = (days: number) => (days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`);
 
-/** One workout. A field the source does not have renders nothing at all. */
+/**
+ * One workout. A field the source does not have renders nothing at all. A workout of a type
+ * unticked in Settings is muted and marked Excluded: no figure counts it, but it is still here.
+ */
 function Row({ w, units }: { w: HistoryWorkout; units: Units }) {
   const volume = w.volumeKg === null ? null : formatWeight(w.volumeKg, units);
   return (
-    <li className="workout-row">
+    <li className={w.excluded ? 'workout-row excluded' : 'workout-row'}>
       <div className="workout-main">
         <p className="workout-name">
           {w.name}
@@ -20,6 +23,7 @@ function Row({ w, units }: { w: HistoryWorkout; units: Units }) {
         {w.program !== null && <p className="workout-program">{w.program}</p>}
         <p className="workout-facts">
           <span className="chip">{TYPE_LABEL[w.workoutType]}</span>
+          {w.excluded && <span className="chip workout-excluded">Excluded</span>}
           {w.durationS !== null && <span className="workout-duration">{formatMinutes(w.durationS)}</span>}
           {w.exerciseCount !== null && (
             <span className="workout-exercises">{`${w.exerciseCount} exercise${w.exerciseCount === 1 ? '' : 's'}`}</span>

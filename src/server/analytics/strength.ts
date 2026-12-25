@@ -3,6 +3,7 @@ import { localDate, type Region } from '../db';
 import type { SourceId } from '../sources';
 import { percentChange } from './overview';
 import { RANGES, type RangeId, rangeSince } from './ranges';
+import { countedWorkouts } from './workout-records';
 
 /**
  * The source whose strength scores the page shows. Strength is a source-named page; this is the
@@ -98,23 +99,25 @@ const sumOrNull = (vs: (number | null)[]): number | null => {
   return known.length ? known.reduce((a, b) => a + b, 0) : null;
 };
 
-/** Every connected source's strength workouts per range, from the common workout, set and movement records only. */
+/** The connected sources' counted strength workouts per range, from the common workout, set and movement records only. */
 function training(
   db: Database,
   connected: readonly SourceId[],
   ranges: StrengthPage['ranges'],
 ): StrengthPage['training'] {
   if (connected.length === 0) return null;
-  const inSources = `source IN (${connected.map(() => '?').join(', ')})`;
+  const counted = countedWorkouts(db, connected);
   const workouts = db
     .query<{ source: string; vendorId: string; startedAt: string; durationS: number | null; volumeKg: number | null }, string[]>(
       `SELECT source, vendor_id AS vendorId, started_at AS startedAt, duration_s AS durationS, volume_kg AS volumeKg
-       FROM workout_summaries WHERE ${inSources} AND workout_type = 'strength'`,
+       FROM ${counted.sql} w WHERE workout_type = 'strength'`,
     )
-    .all(...connected)
+    .all(...counted.params)
     .map((w) => ({ ...w, day: localDate(new Date(w.startedAt)) }));
   if (workouts.length === 0) return null;
   const dayOf = new Map(workouts.map((w) => [`${w.source}\u0000${w.vendorId}`, w.day]));
+  const inSources = `source IN (${connected.map(() => '?').join(', ')})`;
+  // Only the sets of the counted workouts above (dayOf), so an unticked kind's sets drop out too.
   // Each workout's volume (weight × reps) per movement, counted once, toward the movement's primary
   // (first listed) muscle group, so a breakdown by muscle group adds up to the sets' total.
   const movements = db

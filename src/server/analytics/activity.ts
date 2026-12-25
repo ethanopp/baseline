@@ -3,6 +3,7 @@ import { addDays, localDate, weekStart } from '../db';
 import { type SourceId, sourceLabel } from '../sources';
 import { type ActivityLevel, activityLevel } from './activity-levels';
 import { workoutSources } from './overview';
+import { countedWorkouts } from './workout-records';
 
 /** The heatmap shows this many weeks: the current one and the 51 full weeks before it. */
 export const ACTIVITY_WEEKS = 52;
@@ -90,7 +91,7 @@ export function activityYear(workouts: readonly ActivityWorkout[], now: Date): A
   };
 }
 
-/** The heatmap from every connected source's workout records; null when none of them records workouts. */
+/** The heatmap from the connected sources' counted workouts; null when none of them records workouts. */
 export function activity(db: Database, connected: readonly SourceId[], now: Date): ActivityYear | null {
   if (workoutSources(db, connected).length === 0) return null;
   const { start, yearStart } = bounds(now);
@@ -98,13 +99,12 @@ export function activity(db: Database, connected: readonly SourceId[], now: Date
   // A day early, so a DST shift never drops a row; activityYear's day filter is exact.
   // A date-time with no zone parses as server-local time.
   const fetchFrom = new Date(`${addDays(first, -1)}T00:00`).toISOString();
-  const isConnected = (source: string) => (connected as readonly string[]).includes(source);
+  const w = countedWorkouts(db, connected);
   const rows = db
-    .query<ActivityWorkout, [string]>(
-      `SELECT source, started_at AS startedAt, duration_s AS durationS, name, kind FROM workout_summaries
+    .query<ActivityWorkout, string[]>(
+      `SELECT source, started_at AS startedAt, duration_s AS durationS, name, kind FROM ${w.sql} w
        WHERE started_at >= ?`,
     )
-    .all(fetchFrom)
-    .filter((r) => isConnected(r.source));
+    .all(...w.params, fetchFrom);
   return activityYear(rows, now);
 }
