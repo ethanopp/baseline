@@ -241,9 +241,9 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((atMidnight(to).getTime() - atMidnight(from).getTime()) / 86_400_000);
 }
 
-/** The Monday starting the week that holds `day`: weeks are server-local and start on Monday. */
+/** The Sunday starting the week that holds `day`: weeks are server-local and start on Sunday. */
 export function weekStart(day: string): string {
-  return addDays(day, -((atMidnight(day).getDay() + 6) % 7));
+  return addDays(day, -atMidnight(day).getDay());
 }
 
 /**

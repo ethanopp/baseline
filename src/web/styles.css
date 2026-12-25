@@ -624,33 +624,43 @@ button:disabled {
 }
 
 .heatmap-grid {
-  display: flex;
+  /* Fills the card; scrolls inside it only when the card is narrower than 52 eleven-pixel weeks. */
+  display: grid;
+  grid-template-columns: 14px repeat(52, minmax(11px, 1fr));
+  grid-template-rows: 16px repeat(7, auto);
   gap: 3px;
-  width: max-content;
+  min-width: min-content;
 }
 
+/* Every column shares the grid's row tracks, so each weekday label is exactly as tall as its row. */
 .heatmap-week {
   display: grid;
-  grid-template-rows: 16px repeat(7, 11px);
-  gap: 3px;
-  width: 11px;
-}
-
-.heatmap-weekdays {
-  width: 14px;
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+  /* A month label overflows into the next week instead of widening its own. */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .heatmap-month,
 .day-label {
   font-size: 0.65rem;
-  line-height: 11px;
+  line-height: 1;
   color: var(--muted);
   white-space: nowrap;
 }
 
+.heatmap-month {
+  align-self: end;
+}
+
+.day-label {
+  display: flex;
+  align-items: center;
+}
+
 .heatmap .day {
-  width: 11px;
-  height: 11px;
+  width: 100%;
+  aspect-ratio: 1;
   padding: 0;
   border: 0;
   border-radius: 2px;

@@ -29,9 +29,9 @@ export type EffortWorkout = {
 };
 
 export type EffortWeek = {
-  /** Monday, server-local. */
-  start: string;
   /** Sunday, server-local. */
+  start: string;
+  /** Saturday, server-local. */
   end: string;
   /** The chart source's effort summed over the week's cardio workouts; 0 for a week without any. */
   effort: number;

@@ -276,6 +276,21 @@ describe('the heatmap', () => {
     expect(html).toContain('0 this week · 1 this month · 2 this year');
     expect(html).not.toContain('heatmap-day');
   });
+
+  test('rows run Sunday to Saturday, each labelled', () => {
+    const db = tempDb();
+    fixtures(db);
+    const html = renderToString(<Heatmap activity={activity(db, ['oura'], NOW)} />);
+    const labels = [...html.matchAll(/<span class="day-label">([^<]*)<\/span>/g)].map((m) => m[1]);
+    expect(labels).toEqual(['S', 'M', 'T', 'W', 'T', 'F', 'S']);
+    // Every full week: the labels column is aria-hidden and the newest week is short.
+    const weeks = html.split('<div class="heatmap-week">').slice(1, -1);
+    expect(weeks).toHaveLength(51);
+    for (const week of weeks) {
+      const days = [...week.matchAll(/aria-label="(\w+)/g)].map((m) => m[1]);
+      expect(days).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+    }
+  });
 });
 
 describe('layout', () => {

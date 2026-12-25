@@ -127,11 +127,12 @@ describe('schema', () => {
 });
 
 describe('weeks', () => {
-  test('a week starts on the Monday holding the day', () => {
-    expect(weekStart('2026-06-15')).toBe('2026-06-15'); // Monday
-    expect(weekStart('2026-06-21')).toBe('2026-06-15'); // Sunday
-    expect(weekStart('2026-06-17')).toBe('2026-06-15');
-    expect(weekStart('2026-01-01')).toBe('2025-12-29'); // across a year
+  test('a week starts on the Sunday holding the day', () => {
+    expect(weekStart('2026-06-14')).toBe('2026-06-14'); // Sunday
+    expect(weekStart('2026-06-17')).toBe('2026-06-14');
+    expect(weekStart('2026-06-20')).toBe('2026-06-14'); // Saturday
+    expect(weekStart('2026-06-21')).toBe('2026-06-21'); // the next Sunday starts a new week
+    expect(weekStart('2026-01-01')).toBe('2025-12-28'); // across a year
   });
 
   test('days step by the calendar, across a DST change in the server zone', () => {
@@ -139,12 +140,14 @@ describe('weeks', () => {
     process.env.TZ = 'America/New_York';
     try {
       // Clocks go forward on Sunday 2026-03-08 and back on Sunday 2026-11-01.
-      expect(weekStart('2026-03-08')).toBe('2026-03-02');
-      expect(weekStart('2026-03-09')).toBe('2026-03-09');
+      expect(weekStart('2026-03-07')).toBe('2026-03-01');
+      expect(weekStart('2026-03-08')).toBe('2026-03-08');
+      expect(weekStart('2026-03-14')).toBe('2026-03-08');
       expect(addDays('2026-03-02', 7)).toBe('2026-03-09');
       expect(addDays('2026-03-09', -1)).toBe('2026-03-08'); // 24 hours back would land on the 7th
       expect(addDays('2026-11-02', -7)).toBe('2026-10-26');
-      expect(weekStart('2026-11-01')).toBe('2026-10-26');
+      expect(weekStart('2026-10-31')).toBe('2026-10-25');
+      expect(weekStart('2026-11-01')).toBe('2026-11-01');
       // A 23-hour and a 25-hour day each count as one.
       expect(daysBetween('2026-03-07', '2026-03-09')).toBe(2);
       expect(daysBetween('2026-10-31', '2026-11-02')).toBe(2);
