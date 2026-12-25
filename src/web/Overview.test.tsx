@@ -46,7 +46,11 @@ function workout(
   db: Database,
   source: SourceId,
   daysAgo: number,
-  { workoutType = 'other', effort = null }: { workoutType?: WorkoutType; effort?: number | null } = {},
+  {
+    workoutType = 'other',
+    effort = null,
+    volumeKg = null,
+  }: { workoutType?: WorkoutType; effort?: number | null; volumeKg?: number | null } = {},
 ) {
   const start = noon(daysAgo);
   upsertWorkoutSummary(db, {
@@ -67,14 +71,15 @@ function workout(
     custom: null,
     program: null,
     exerciseCount: null,
-    volumeKg: null,
+    volumeKg,
   });
 }
 
 /**
- * Every source's data, written through the real writers whatever is connected. Tonal and Peloton
- * have no adapter yet, so their fakes are the common workout records they will write. Only
- * Peloton's rides carry an effort (its Strive Score): Oura's adapter stores none.
+ * Every source's data, written through the real writers whatever is connected: the common records
+ * each adapter writes (Peloton has no adapter yet, so its fakes are the records it will write).
+ * Only Peloton's rides carry an effort (its Strive Score): Oura's adapter stores none. Only Tonal's
+ * workouts carry a volume, and only Tonal stores a strength score.
  */
 function fixtures(db: Database) {
   for (const [daysAgo, grams, fat, sleep] of [
@@ -89,10 +94,12 @@ function fixtures(db: Database) {
   upsertDailyScores(db, { source: 'oura', day: localDate(noon(PREVIOUS)), sleep: 60, readiness: 60, activity: 60 });
   upsertDailyScores(db, { source: 'oura', day: localDate(noon(CURRENT + 5)), sleep: 70, readiness: 80, activity: 70 });
   upsertDailyScores(db, { source: 'oura', day: localDate(noon(CURRENT)), sleep: 77, readiness: 72, activity: 70 });
-  for (const source of ['oura', 'tonal'] as const) {
-    workout(db, source, CURRENT);
-    workout(db, source, PREVIOUS);
-  }
+  workout(db, 'oura', CURRENT);
+  workout(db, 'oura', PREVIOUS);
+  workout(db, 'tonal', CURRENT, { workoutType: 'strength', volumeKg: 2400 });
+  workout(db, 'tonal', PREVIOUS, { workoutType: 'strength', volumeKg: 2000 });
+  upsertDailyScores(db, { source: 'tonal', day: localDate(noon(PREVIOUS)), strength: 470 });
+  upsertDailyScores(db, { source: 'tonal', day: localDate(noon(CURRENT)), strength: 487 });
   workout(db, 'peloton', CURRENT, { workoutType: 'cardio', effort: 300 });
   workout(db, 'peloton', PREVIOUS, { workoutType: 'cardio', effort: 250 });
 }
@@ -103,6 +110,7 @@ function statuses(connected: readonly SourceId[]): SourceStatus[] {
     label,
     available: id === 'withings' || id === 'oura',
     missingEnv: [],
+    connect: id === 'withings' || id === 'oura' ? { kind: 'oauth' as const } : null,
     connected: connected.includes(id),
     lastSuccessfulSyncAt: null,
     lastError: null,
@@ -119,7 +127,8 @@ const REPORTED_BY: Record<string, readonly SourceId[]> = {
   'Sleep score': ['oura', 'withings'],
   Readiness: ['oura'],
   'Activity score': ['oura'],
-  'Strength score': [],
+  Volume: ['tonal'],
+  'Strength score': ['tonal'],
 };
 
 /** Each tile's HTML by its label. */
@@ -190,6 +199,11 @@ describe('every combination of sources', () => {
     if (on(['oura', 'tonal', 'peloton'])) {
       const n = connected.filter((id) => id !== 'withings').length;
       expect(tiles['Workouts']).toContain(`>${n}<`);
+    }
+    if (on(['tonal'])) {
+      expect(tiles['Strength score']).toContain('>487<');
+      expect(tiles['Volume']).toContain('>2400.0<');
+      expect(tiles['Volume']).toContain('class="change up"');
     }
   });
 });

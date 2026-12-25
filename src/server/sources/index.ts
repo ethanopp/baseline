@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { isSyncing } from '../sync';
 import { ouraAdapter } from './oura';
+import { tonalAdapter } from './tonal';
 import { withingsAdapter } from './withings';
 
 /** The one list of sources, in the order the app and `bun run stats` show them. */
@@ -28,21 +29,54 @@ export type SourceContext = {
 
 export type SyncOutcome = { message: string | null };
 
+/** What a credentials form sends. It is used for one sign-in and never kept. */
+export type Credentials = { username: string; password: string };
+
 /**
- * One adapter per source. The connect half is OAuth-shaped (Withings, Oura);
- * status is not an adapter method: `sourceStatuses` reads it for every source.
+ * How a source connects: `oauth` sends the person to the vendor and back to the callback
+ * (Withings, Oura); `credentials` signs in once from a form in Settings (Tonal).
+ */
+export type ConnectMethod =
+  | {
+      kind: 'oauth';
+      authorizeUrl(ctx: SourceContext, state: string): string;
+      completeConnect(ctx: SourceContext, params: URLSearchParams): Promise<void>;
+    }
+  | {
+      kind: 'credentials';
+      /** Shown beside the form; an unofficial source says so here. */
+      notice: string;
+      /** Signs in and saves the connection; a thrown message never contains the credentials. */
+      connectWithCredentials(ctx: SourceContext, creds: Credentials): Promise<void>;
+    };
+
+/**
+ * One adapter per source: the variables it needs, how it connects and its sync.
+ * Status is not an adapter method: `sourceStatuses` reads it for every source.
  */
 export interface SourceAdapter {
   id: SourceId;
   /** Variables that must be set for the source to be offered. */
   requiredEnv: readonly string[];
-  authorizeUrl(ctx: SourceContext, state: string): string;
-  completeConnect(ctx: SourceContext, params: URLSearchParams): Promise<void>;
+  connect: ConnectMethod;
   sync(ctx: SourceContext): Promise<SyncOutcome>;
 }
 
 /** Which sources have an adapter. */
-export const ADAPTERS: Partial<Record<SourceId, SourceAdapter>> = { withings: withingsAdapter, oura: ouraAdapter };
+export const ADAPTERS: Partial<Record<SourceId, SourceAdapter>> = {
+  withings: withingsAdapter,
+  oura: ouraAdapter,
+  tonal: tonalAdapter,
+};
+
+/** How a source connects, as the screen needs it; null when the source has no adapter. */
+export type ConnectKind = { kind: 'oauth' } | { kind: 'credentials'; notice: string } | null;
+
+function connectKind(adapter: SourceAdapter | undefined): ConnectKind {
+  if (!adapter) return null;
+  const c = adapter.connect;
+  return c.kind === 'oauth' ? { kind: 'oauth' } : { kind: 'credentials', notice: c.notice };
+}
 
 export type SourceStatus = {
   id: SourceId;
@@ -51,6 +85,8 @@ export type SourceStatus = {
   available: boolean;
   /** Required variables that are unset or empty; `[]` when not available. */
   missingEnv: string[];
+  /** How the source connects: a link to the vendor, or the credentials form in Settings. */
+  connect: ConnectKind;
   connected: boolean;
   /** ISO-8601 finish time of the latest successful sync. */
   lastSuccessfulSyncAt: string | null;
@@ -60,7 +96,7 @@ export type SourceStatus = {
   syncing: boolean;
 };
 
-/** The one place that decides whether a source is offered, connected, fresh, failing or syncing. */
+/** The one place that decides whether a source is offered, how it connects, and whether it is connected, fresh, failing or syncing. */
 export function sourceStatuses(db: Database, env: SourceEnv = process.env): SourceStatus[] {
   const connected = new Set(
     db.query<{ source: string }, []>('SELECT source FROM connections').all().map((r) => r.source),
@@ -86,6 +122,7 @@ export function sourceStatuses(db: Database, env: SourceEnv = process.env): Sour
       label,
       available: adapter !== undefined,
       missingEnv: adapter ? adapter.requiredEnv.filter((name) => !env[name]) : [],
+      connect: connectKind(adapter),
       connected: connected.has(id),
       lastSuccessfulSyncAt: run?.last_ok ?? null,
       lastError: run && !run.ok ? (run.message ?? 'sync failed') : null,

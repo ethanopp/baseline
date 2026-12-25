@@ -1,0 +1,77 @@
+# Tonal field note
+
+**Source of these facts: the fake (`src/server/sources/tonal.fake.ts`) and toneget's code and README sample only. The owner's real sync has not run yet.** Every "present" below means "present in toneget's sample or code"; every "fake only" means a field name Baseline guessed and the fake serves, which a real sync must confirm or correct. Field names are read in one place, the readers at the top of the normalizer in `src/server/sources/tonal.ts`, so a correction lands there.
+
+Tonal has no public API. Baseline signs in the way Tonal's app does (Auth0 password grant against `tonal.auth0.com` with Tonal's public client id and scope `openid profile email offline_access`), as toneget does (https://github.com/curlrequests/toneget, MIT). The password is used once; only the refresh token is stored. API calls carry the id token. toneget never refreshes, so whether Auth0 rotates the refresh token is unknown: Baseline keeps the old one when no new one comes back.
+
+## What is stored
+
+Everything is stored as received in `raw_records` (`source = 'tonal'`). These kind names are stable; later views read them.
+
+| Data | Endpoint | `raw_records.kind` | Keyed by | Source of the shape |
+| --- | --- | --- | --- | --- |
+| User | `/v6/users/userinfo` | `user` | user id | toneget |
+| Profile (totals) | `/v6/users/{userId}/profile` | `profile` | user id | toneget |
+| Workout activities, with every set inline (`workoutSetActivity`) | `/v6/users/{userId}/workout-activities`, paged by `pg-offset`/`pg-limit` headers, `pg-total` in the response | `workout_activity` | activity `id` | toneget |
+| Workout details (title, type) | `/v6/workouts/{workoutId}` | `workout` | workout id | toneget |
+| Movements | `/v6/movements` | `movement` | movement `id` | **guess**: not in toneget. A 403 or 404 is tolerated and the sync log says `not offered: movements` |
+| Strength score history | `/v6/users/{userId}/strength-scores/history?limit=5000&endDate=<today>` | `strength_score_history` | entry `id`, else its date | toneget |
+| Current strength scores (regions, muscles) | `/v6/users/{userId}/strength-scores/current` | `strength_score_current` | user id (one record, the array as received) | toneget |
+
+From those, each sync also rebuilds:
+- `workout_summaries`: one common record per activity, kind `Strength training`, typed `strength`.
+- `daily_scores.strength_score`: the overall score, the last history entry of each server-local day.
+
+The workout list is walked once in full with its offset saved per page in `sync_cursors` (`tonal`, `workout_activity`). After that, each sync walks from the newest and stops at the first page with nothing new. **That assumes the list is newest first**: toneget sorts it itself, so this is unconfirmed.
+
+## The fields
+
+| Field | Status | Where |
+| --- | --- | --- |
+| Movement | present | set `movementId` |
+| Weight (lb) | present | set `weight` |
+| Reps | present | set `repCount` |
+| Estimated one-rep max | present | set `oneRepMax` |
+| Range of motion | present | set `rangeOfMotion` (a fraction, 0.94 in the sample) |
+| Power | fake only | set `avgPower`; toneget trims `velAtMaxConPower` and `weightAtMaxConPower`, so power fields of some name exist |
+| Time under tension | fake only | set `timeUnderTension` |
+| Reps in reserve | fake only | set `repsInReserve` |
+| Muscle group | fake only | movement `muscleGroups`; depends on the guessed movements endpoint |
+| Equipment | fake only | movement `accessory` |
+| Skill level | unknown | not in toneget or the fake |
+| Workout start | present | activity `beginTime` |
+| Workout end / duration | fake only | activity `endTime`, else `beginTime` + `totalDuration` (else `duration`) seconds |
+| Volume (lb) | present | activity `totalVolume` |
+| Custom flag | present (rule) | activity `workoutType`: anything outside `PROGRAM`, `ON_DEMAND`, `QUICK_FIT`, `LIVE`, `MOVEMENT`, `ASSESSMENT` is the person's own (toneget's rule) |
+| Program or category | present | activity `workoutType` (`PROGRAM`, `ON_DEMAND`, …); stored as the common record's `program` for catalogue workouts, null for custom ones. A program's own name is unknown |
+| Workout name | present | workout detail `title` (else `name`) |
+| Number of exercises | derived | distinct `movementId` among the sets |
+| Calories, heart rate | unknown | not read; the common record leaves them null |
+| Strength score: overall, upper, lower, core | present | history entry `overall`, `upper`, `lower`, `core` |
+| Strength score date | fake only | history entry `activityTime` (else `createdAt`) |
+| Strength score per region and muscle | present | current: `strengthBodyRegion` + `score`, each with `familyActivity[]` of `strengthFamily` + `score` (+ `updatedAt`) |
+
+## Is it enough?
+
+- **Strength page** (score tiles, region and muscle scores): yes, if the real data matches toneget. Tiles from `strength_score_history` (`overall`, `upper`, `lower`, `core`), regions and muscles from `strength_score_current`. The history date field is the open question.
+- **Movements page** (best value per movement): yes. Best `oneRepMax` per `movementId` across the stored sets, else the heaviest `weight`. Movement names need the movements endpoint (or another source of names).
+- **Soreness map** (sets per muscle): only if the movements endpoint exists and carries muscle groups: sets give `movementId`, and the muscles come from the movement record. Without it, sets per muscle need a movement-to-muscle table.
+
+## To confirm on the first real sync
+
+Run each against `data/app.db` and fix the readers in `tonal.ts`, the fake and this note to match.
+
+- [ ] Is the workout list newest first?
+  `SELECT vendor_id, json_extract(payload, '$.beginTime') FROM raw_records WHERE source = 'tonal' AND kind = 'workout_activity' ORDER BY rowid LIMIT 5;`
+- [ ] What fields does a set have (power, time under tension, reps in reserve, skill)?
+  `SELECT DISTINCT j.key FROM raw_records, json_each(json_extract(payload, '$.workoutSetActivity[0]')) j WHERE source = 'tonal' AND kind = 'workout_activity';`
+- [ ] What fields does an activity have (end time, duration, calories, heart rate)?
+  `SELECT DISTINCT j.key FROM raw_records, json_each(payload) j WHERE source = 'tonal' AND kind = 'workout_activity';`
+- [ ] Does the movements endpoint exist, and does it carry muscle groups?
+  `SELECT count(*), json_extract(payload, '$.muscleGroups') FROM raw_records WHERE source = 'tonal' AND kind = 'movement' LIMIT 1;`
+  and the last Tonal row of `sync_runs` (`not offered: movements` means it does not).
+- [ ] Which `workoutType` values occur, and where a program's name lives?
+  `SELECT json_extract(payload, '$.workoutType'), count(*) FROM raw_records WHERE source = 'tonal' AND kind = 'workout_activity' GROUP BY 1;`
+- [ ] What fields does a strength-score history entry have (its date field)?
+  `SELECT DISTINCT j.key FROM raw_records, json_each(payload) j WHERE source = 'tonal' AND kind = 'strength_score_history';`
+- [ ] Does a refresh return a new refresh token? Compare `connections.refresh_token` for `tonal` before and after a sync more than a day after connecting.

@@ -9,6 +9,8 @@ import { daysUsed, openDb, upsertDailyScores, upsertWorkoutSummary } from './db'
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
+import { NOTICE } from './sources/tonal';
+import { FAKE_TONAL_PASSWORD, FAKE_TONAL_USERNAME, fakeTonal } from './sources/tonal.fake';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
 
 const dirs: string[] = [];
@@ -129,6 +131,49 @@ describe('app', () => {
   });
 });
 
+describe('connecting Tonal with a password', () => {
+  const post = (app: ReturnType<typeof createApp>, id: string, body: unknown) =>
+    app.request(`/api/sources/${id}/connect`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  test('/api/sources says Tonal connects through a form, with its unofficial notice', async () => {
+    const tonal = await statusOf(createApp(ctxFor(openDb(tempDir()))), 'tonal');
+    expect(tonal).toMatchObject({ available: true, missingEnv: [], connect: { kind: 'credentials', notice: NOTICE } });
+  });
+
+  test('the form connects Tonal, answers with the statuses and starts a sync', async () => {
+    const fake = fakeTonal();
+    const app = createApp({ ...ctxFor(openDb(tempDir())), fetch: fake.fetch });
+    const res = await post(app, 'tonal', { username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD });
+    expect(res.status).toBe(200);
+    const tonal = ((await res.json()) as SourceStatus[]).find((s) => s.id === 'tonal');
+    expect(tonal).toMatchObject({ connected: true, syncing: true });
+    expect(await syncEnded(app, 'tonal')).toMatchObject({ lastError: null, lastSuccessfulSyncAt: NOW.toISOString() });
+  });
+
+  test("a refused sign-in answers 400 with Tonal's error code, and a bad body asks for both fields", async () => {
+    const app = createApp({ ...ctxFor(openDb(tempDir())), fetch: fakeTonal().fetch });
+    const wrong = await post(app, 'tonal', { username: FAKE_TONAL_USERNAME, password: 'wrong' });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toEqual({ error: 'Tonal: invalid_grant (HTTP 403)' });
+    for (const body of [{}, { username: FAKE_TONAL_USERNAME }, { username: '', password: 'x' }, { username: 1, password: 2 }]) {
+      const res = await post(app, 'tonal', body);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Enter your email and password' });
+    }
+    expect((await statusOf(app, 'tonal'))?.connected).toBe(false);
+  });
+
+  test('an OAuth source, or one without an adapter, has no password route', async () => {
+    const app = createApp(ctxFor(openDb(tempDir()), FAKE_WITHINGS_ENV));
+    expect((await post(app, 'withings', { username: 'a', password: 'b' })).status).toBe(404);
+    expect((await post(app, 'peloton', { username: 'a', password: 'b' })).status).toBe(404);
+  });
+});
+
 describe('connecting Withings', () => {
   test('the callback answers HEAD and a bare GET with 200, for the registration check', async () => {
     const app = createApp(ctxFor(openDb(tempDir())));
@@ -146,9 +191,11 @@ describe('connecting Withings', () => {
     });
   });
 
-  test('sources without an adapter have no connect route', async () => {
+  test('sources without an adapter, or that sign in with a password, have no OAuth connect route', async () => {
     const app = createApp(ctxFor(openDb(tempDir()), FAKE_WITHINGS_ENV));
+    expect((await app.request('/api/sources/peloton/connect')).status).toBe(404);
     expect((await app.request('/api/sources/tonal/connect')).status).toBe(404);
+    expect((await app.request('/api/sources/tonal/callback?code=x&state=y')).status).toBe(404);
     expect((await app.request('/api/sources/nope/sync', { method: 'POST' })).status).toBe(404);
   });
 

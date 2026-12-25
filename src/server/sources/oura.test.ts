@@ -28,7 +28,7 @@ function setup(opts: FakeOuraOptions = {}) {
 
 async function connected(opts: FakeOuraOptions = {}) {
   const s = setup(opts);
-  await ouraAdapter.completeConnect(s.ctx, new URLSearchParams({ code: 'good-code', state: 'x' }));
+  await ouraAdapter.connect.completeConnect(s.ctx, new URLSearchParams({ code: 'good-code', state: 'x' }));
   return s;
 }
 
@@ -45,7 +45,7 @@ const everything = (ctx: SourceContext) => ({
 
 describe('connecting', () => {
   test('the approval page asks for every scope and returns to OURA_REDIRECT_URI', () => {
-    const url = new URL(ouraAdapter.authorizeUrl(setup().ctx, 'st4te'));
+    const url = new URL(ouraAdapter.connect.authorizeUrl(setup().ctx, 'st4te'));
     expect(url.origin + url.pathname).toBe('https://cloud.ouraring.com/oauth/authorize');
     expect(url.searchParams.get('scope')).toBe(
       'email personal daily heartrate workout tag session spo2 heart_health stress ring_configuration',
@@ -74,10 +74,10 @@ describe('connecting', () => {
 
   test('a refused approval or a rejected code throws and stores nothing', async () => {
     const { ctx } = setup({ denyCode: 'bad' });
-    await expect(ouraAdapter.completeConnect(ctx, new URLSearchParams({ error: 'access_denied' }))).rejects.toThrow(
+    await expect(ouraAdapter.connect.completeConnect(ctx, new URLSearchParams({ error: 'access_denied' }))).rejects.toThrow(
       'Oura: access was not granted (access_denied)',
     );
-    await expect(ouraAdapter.completeConnect(ctx, new URLSearchParams({ code: 'bad' }))).rejects.toThrow(
+    await expect(ouraAdapter.connect.completeConnect(ctx, new URLSearchParams({ code: 'bad' }))).rejects.toThrow(
       'Oura: invalid_grant (HTTP 400)',
     );
     expect(count(ctx, 'SELECT count(*) AS n FROM connections')).toBe(0);
@@ -148,7 +148,7 @@ describe('tokens', () => {
       messages.push(String(lastRun(ctx).message));
       const denied = setup({ denyCode: 'secret-code' });
       await ouraAdapter
-        .completeConnect(denied.ctx, new URLSearchParams({ code: 'secret-code' }))
+        .connect.completeConnect(denied.ctx, new URLSearchParams({ code: 'secret-code' }))
         .catch((err: Error) => messages.push(err.message));
 
       expect(messages).toEqual([
@@ -257,6 +257,7 @@ describe('sync', () => {
       readiness_score: 70,
       activity_score: 60,
       steps: 8000,
+      strength_score: null,
     });
     expect(count(ctx, 'SELECT count(*) AS n FROM daily_scores')).toBe(40);
 

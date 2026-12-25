@@ -82,7 +82,8 @@ function SourceControls({
       </span>
     );
   }
-  const connectHref = `/api/sources/${s.id}/connect`;
+  // A source that signs in with a password connects from its form in Settings.
+  const connectHref = s.connect?.kind === 'credentials' ? '#settings' : `/api/sources/${s.id}/connect`;
   if (!s.connected) {
     return (
       <span className="controls">
@@ -101,7 +102,7 @@ function SourceControls({
       ) : (
         <span className="note">{freshness(s.lastSuccessfulSyncAt, now)}</span>
       )}
-      {/* Approving again replaces the saved tokens, e.g. after Withings rejects them. */}
+      {/* Connecting again replaces the saved tokens, e.g. after the vendor rejects them. */}
       <a className="link" href={connectHref}>
         Reconnect
       </a>

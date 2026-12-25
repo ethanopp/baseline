@@ -4,7 +4,7 @@ Self-hosted training analytics: one dashboard for your own Oura, Tonal, Peloton 
 
 > **Home network or VPN only.** Baseline has no login, and it will store the tokens for your vendor accounts. Never expose it to the internet.
 
-Today Baseline connects Withings and Oura, stores their full history and shows your latest weight readings; Tonal and Peloton come in later versions.
+Today Baseline connects Withings, Oura and Tonal (unofficially), stores their full history and shows your latest weight readings; Peloton comes in a later version.
 
 ## Run it
 
@@ -68,9 +68,11 @@ Withings' first sync takes your full history: weight and every body measure, act
 
 What each kind of Withings data is and where it is kept is in [docs/withings-field-note.md](docs/withings-field-note.md).
 
-### Tonal and Peloton
+### Connect Tonal (unofficial)
 
-Tonal and Peloton have no public API. When Baseline connects to them (in later versions), it will use unofficial access that may break at any time and may conflict with those services' terms. Use it at your own risk.
+Tonal and Peloton have no public API. Baseline connects to them with unofficial access that may break at any time and may conflict with those services' terms. Use it at your own risk. Peloton comes in a later version.
+
+Tonal needs no variables. Click **Connect** next to Tonal, which opens Settings, and sign in with your Tonal email and password. Baseline uses the password once to sign in, the way Tonal's app does, and never saves it; it keeps only the sign-in token Tonal returns. The first sync takes your full workout history with every set, movements and strength scores, and carries on where it stopped if it is cut short. If Tonal stops accepting the saved sign-in, the Tonal row says so; click **Reconnect** and sign in again. What the Tonal data contains, and what is still unconfirmed, is in [docs/tonal-field-note.md](docs/tonal-field-note.md).
 
 ### Upgrade
 

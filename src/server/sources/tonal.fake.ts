@@ -1,0 +1,215 @@
+/**
+ * A fake Tonal for tests: its Auth0 token endpoint and every API endpoint the adapter calls, in
+ * memory. Shapes follow toneget's README sample (`workoutSetActivity` with `movementId`, `weight`,
+ * `repCount`, `oneRepMax`, `rangeOfMotion`; `totalVolume` in pounds; strength-score regions with
+ * `familyActivity`); the other field names are guesses, listed in docs/tonal-field-note.md.
+ * No test talks to the real one.
+ */
+import { API_BASE, AUTH_URL, CLIENT_ID, PAGE_SIZE, PATHS } from './tonal';
+
+export const FAKE_TONAL_USERNAME = 'owner@example.com';
+export const FAKE_TONAL_PASSWORD = 'correct-horse-battery-staple';
+export const FAKE_TONAL_USER_ID = 'tonal-user-1';
+/** The newest workout starts here; each older one a day before. */
+export const FAKE_TONAL_NEWEST = '2026-06-14T17:00:00.000Z';
+
+export type FakeTonalOptions = {
+  /** Workouts in the history, newest first; more than PAGE_SIZE forces paging. */
+  workouts?: number;
+  /** After this many data calls, every data call answers 500. */
+  failAfter?: number;
+  /** After this many data calls, every data call answers 429. */
+  rateLimitAfter?: number;
+  /** The refresh grant is refused (a revoked sign-in). */
+  refreshRejects?: boolean;
+  /** The movements endpoint answers 404. */
+  movements404?: boolean;
+  /** Every call, sign-in and data, answers 503. */
+  errorsEverything?: boolean;
+};
+
+type Item = Record<string, unknown>;
+export type FakeTonalCall = { path: string; headers: Record<string, string>; query: Record<string, string> };
+
+const MOVEMENTS: Item[] = [
+  { id: 'mv-bench', name: 'Bench Press', muscleGroups: ['Chest', 'Triceps'], accessory: 'Smart Handles' },
+  { id: 'mv-row', name: 'Bent Over Row', muscleGroups: ['Back', 'Biceps'], accessory: 'Smart Bar' },
+  { id: 'mv-squat', name: 'Goblet Squat', muscleGroups: ['Quads', 'Glutes'], accessory: 'Smart Handles' },
+];
+
+/** Templates the activities refer to; the last is the person's own. */
+const TEMPLATES: Item[] = [
+  { id: 'wk-program', title: 'Full Body Strength', type: 'PROGRAM' },
+  { id: 'wk-ondemand', title: 'Upper Body Burn', type: 'ON_DEMAND' },
+  { id: 'wk-custom', title: 'My Push Day', type: 'Custom', userId: FAKE_TONAL_USER_ID },
+];
+
+function set(activityId: string, i: number, movementId: string): Item {
+  const s: Item = {
+    id: `${activityId}-set-${i}`,
+    movementId,
+    weight: 60 + i * 5,
+    repCount: 10,
+    oneRepMax: 80 + i * 5,
+    rangeOfMotion: 0.94,
+    beginTime: FAKE_TONAL_NEWEST,
+  };
+  // Not every set has the effort fields: the stored record keeps whatever came.
+  if (i % 2 === 0) Object.assign(s, { avgPower: 210.5, timeUnderTension: 32.4, repsInReserve: 2 });
+  return s;
+}
+
+function activityAt(i: number): Item {
+  const id = `act-${String(i).padStart(4, '0')}`;
+  const template = TEMPLATES[Math.abs(i) % TEMPLATES.length] as Item;
+  const begin = new Date(Date.parse(FAKE_TONAL_NEWEST) - i * 86_400_000);
+  const sets = [set(id, 0, 'mv-bench'), set(id, 1, 'mv-bench'), set(id, 2, 'mv-row'), set(id, 3, 'mv-squat')];
+  return {
+    id,
+    userId: FAKE_TONAL_USER_ID,
+    workoutId: template.id,
+    workoutType: template.type,
+    beginTime: begin.toISOString(),
+    endTime: new Date(begin.getTime() + 45 * 60_000).toISOString(),
+    totalDuration: 2700,
+    totalVolume: 5000 + i,
+    totalReps: 40,
+    workoutSetActivity: sets,
+  };
+}
+
+export function fakeTonal(opts: FakeTonalOptions = {}) {
+  let issued = 0;
+  const state = {
+    calls: [] as FakeTonalCall[],
+    dataCalls: 0,
+    idToken: '',
+    refreshToken: '',
+    /** Newest first, as the adapter assumes Tonal lists them. */
+    activities: Array.from({ length: opts.workouts ?? 3 }, (_, i) => activityAt(i)),
+    failAfter: opts.failAfter,
+    rateLimitAfter: opts.rateLimitAfter,
+    refreshRejects: opts.refreshRejects ?? false,
+    errorsEverything: opts.errorsEverything ?? false,
+  };
+
+  const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+
+  const issue = (withRefresh: boolean) => {
+    issued++;
+    state.idToken = `tonal-id-${issued}`;
+    if (withRefresh) state.refreshToken = `tonal-refresh-${issued}`;
+    return {
+      access_token: `tonal-access-${issued}`,
+      id_token: state.idToken,
+      // Like Auth0 without rotation, a refresh does not return a new refresh token.
+      ...(withRefresh ? { refresh_token: state.refreshToken } : {}),
+      scope: 'openid profile email offline_access',
+      expires_in: 86_400,
+      token_type: 'Bearer',
+    };
+  };
+
+  const route = (path: string): ((q: Record<string, string>, h: Headers) => Response) | null => {
+    const user = (template: string) => template.replace('{userId}', FAKE_TONAL_USER_ID);
+    if (path === PATHS.userinfo) return () => json(200, { id: FAKE_TONAL_USER_ID, email: FAKE_TONAL_USERNAME, firstName: 'Sam' });
+    if (path === user(PATHS.profile)) return () => json(200, { userId: FAKE_TONAL_USER_ID, totalWorkouts: state.activities.length });
+    if (path === user(PATHS.activities)) {
+      return (_q, h) => {
+        const offset = Number(h.get('pg-offset') ?? 0);
+        const limit = Number(h.get('pg-limit') ?? PAGE_SIZE);
+        return json(200, state.activities.slice(offset, offset + limit), { 'pg-total': String(state.activities.length) });
+      };
+    }
+    const workout = PATHS.workout.replace('{workoutId}', '');
+    if (path.startsWith(workout)) {
+      const template = TEMPLATES.find((t) => t.id === decodeURIComponent(path.slice(workout.length)));
+      return () => (template ? json(200, template) : json(404, { error: 'not found' }));
+    }
+    if (path === PATHS.movements) return () => (opts.movements404 ? json(404, { error: 'not found' }) : json(200, MOVEMENTS));
+    if (path === user(PATHS.scoreHistory)) {
+      return () =>
+        json(200, [
+          // Newest first; two entries on one day, the later of which is the day's score.
+          { id: 'ss-3', userId: FAKE_TONAL_USER_ID, overall: 487.4, upper: 512, lower: 445, core: 398, activityTime: '2026-06-14T18:00:00Z' },
+          { id: 'ss-2', userId: FAKE_TONAL_USER_ID, overall: 480, upper: 505, lower: 440, core: 395, activityTime: '2026-06-14T09:00:00Z' },
+          { id: 'ss-1', userId: FAKE_TONAL_USER_ID, overall: 470, upper: 495, lower: 430, core: 390, activityTime: '2026-05-01T09:00:00Z' },
+        ]);
+    }
+    if (path === user(PATHS.scoreCurrent)) {
+      return () =>
+        json(200, [
+          { strengthBodyRegion: 'Overall', score: 487.4, familyActivity: [] },
+          {
+            strengthBodyRegion: 'Upper',
+            score: 512,
+            familyActivity: [
+              { strengthFamily: 'Chest', score: 523.2, updatedAt: '2026-06-14T18:00:00Z' },
+              { strengthFamily: 'Back', score: 498.7, updatedAt: '2026-06-14T18:00:00Z' },
+            ],
+          },
+          { strengthBodyRegion: 'Lower', score: 445, familyActivity: [{ strengthFamily: 'Quads', score: 450.1 }] },
+          { strengthBodyRegion: 'Core', score: 398, familyActivity: [] },
+        ]);
+    }
+    return null;
+  };
+
+  const fakeFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const headers = new Headers(init?.headers);
+
+    if (url.href === AUTH_URL) {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, string>;
+      state.calls.push({ path: 'oauth/token', headers: {}, query: { grant_type: body.grant_type ?? '' } });
+      if (state.errorsEverything) return json(503, { error: 'temporarily_unavailable' });
+      if (body.client_id !== CLIENT_ID) return json(401, { error: 'invalid_client' });
+      if (body.grant_type === 'password') {
+        if (body.username !== FAKE_TONAL_USERNAME || body.password !== FAKE_TONAL_PASSWORD) {
+          // Auth0's free-text description is never shown; it echoes nothing here either way.
+          return json(403, { error: 'invalid_grant', error_description: 'Wrong email or password.' });
+        }
+        return json(200, issue(true));
+      }
+      if (body.grant_type === 'refresh_token') {
+        if (state.refreshRejects || body.refresh_token !== state.refreshToken) {
+          return json(403, { error: 'invalid_grant', error_description: 'Unknown or invalid refresh token.' });
+        }
+        return json(200, issue(false));
+      }
+      return json(400, { error: 'unsupported_grant_type' });
+    }
+
+    if (url.origin !== API_BASE) throw new Error(`fake Tonal: unexpected ${url}`);
+    state.calls.push({
+      path: url.pathname,
+      headers: Object.fromEntries([...headers].filter(([k]) => k.startsWith('pg-'))),
+      query: Object.fromEntries(url.searchParams),
+    });
+    state.dataCalls++;
+    if (state.errorsEverything) return json(503, { error: 'unavailable' });
+    if (headers.get('authorization') !== `Bearer ${state.idToken}`) return json(401, { error: 'unauthorized' });
+    if (state.rateLimitAfter !== undefined && state.dataCalls > state.rateLimitAfter) return json(429, { error: 'slow down' });
+    if (state.failAfter !== undefined && state.dataCalls > state.failAfter) return json(500, { error: 'boom' });
+    const handler = route(url.pathname);
+    return handler ? handler(Object.fromEntries(url.searchParams), headers) : json(404, { error: 'not found' });
+  };
+
+  return {
+    fetch: fakeFetch as typeof fetch,
+    state,
+    /** Tonal stops accepting the current id token early; the refresh token still works. */
+    expireIdToken(): void {
+      state.idToken = `tonal-revoked-${issued}`;
+    },
+    /** Calls to the workout list, in order. */
+    activityCalls(): FakeTonalCall[] {
+      return state.calls.filter((c) => c.path === PATHS.activities.replace('{userId}', FAKE_TONAL_USER_ID));
+    },
+    /** A new workout arrives at the top of the list. */
+    addWorkout(): void {
+      state.activities.unshift({ ...activityAt(-1), id: `act-new-${state.activities.length}` });
+    },
+  };
+}

@@ -7,6 +7,11 @@ import { resolvedWeights } from './analytics/measures';
 import { ADAPTERS, type SourceAdapter, type SourceContext, type SourceId } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
+import { ouraAdapter } from './sources/oura';
+import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
+import { tonalAdapter } from './sources/tonal';
+import { FAKE_TONAL_PASSWORD, FAKE_TONAL_USERNAME, fakeTonal } from './sources/tonal.fake';
+import { sourceStatuses } from './sources';
 import { isSyncing, startScheduler, syncAll, syncIntervalMs, syncSource } from './sync';
 
 const dirs: string[] = [];
@@ -131,7 +136,7 @@ describe('schedule', () => {
   test('a new Withings reading is stored on schedule, with no manual sync', async () => {
     const fake = fakeWithings();
     const ctx: SourceContext = { ...context(), fetch: fake.fetch };
-    await withingsAdapter.completeConnect(ctx, new URLSearchParams({ code: 'good-code' }));
+    await withingsAdapter.connect.completeConnect(ctx, new URLSearchParams({ code: 'good-code' }));
     const stop = startScheduler(ctx, 50);
     cleanups.push(stop);
 
@@ -139,5 +144,34 @@ describe('schedule', () => {
     expect(runs(ctx)[0]).toMatchObject({ source: 'withings', ok: 1 });
     fake.addMeasure(91_000);
     await waitFor(() => resolvedWeights(ctx.db, 1)[0]?.kg === 91);
+  });
+
+  test('a failing Tonal shows its error while Withings and Oura still sync on schedule', async () => {
+    const fakes = { withings: fakeWithings(), oura: fakeOura(), tonal: fakeTonal() };
+    // One fetch for the three vendors, routed by host, as SourceContext has one fetch.
+    const route = (input: string | URL | Request, init?: RequestInit) => {
+      const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
+      const fake = host.includes('tonal') ? fakes.tonal : host.endsWith('ouraring.com') ? fakes.oura : fakes.withings;
+      return fake.fetch(input, init);
+    };
+    const ctx: SourceContext = { ...context(), env: { ...FAKE_WITHINGS_ENV, ...FAKE_OURA_ENV }, fetch: route as typeof fetch };
+    await withingsAdapter.connect.completeConnect(ctx, new URLSearchParams({ code: 'good-code' }));
+    await ouraAdapter.connect.completeConnect(ctx, new URLSearchParams({ code: 'good-code' }));
+    await tonalAdapter.connect.connectWithCredentials(ctx, { username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD });
+    fakes.tonal.state.errorsEverything = true;
+
+    cleanups.push(startScheduler(ctx, 50));
+    await waitFor(() => runs(ctx).length >= 3);
+    expect(runs(ctx).slice(0, 3)).toEqual([
+      expect.objectContaining({ source: 'withings', ok: 1 }),
+      expect.objectContaining({ source: 'oura', ok: 1 }),
+      { source: 'tonal', ok: 0, message: 'Tonal: HTTP 503 (/v6/users/userinfo)' },
+    ]);
+    expect(sourceStatuses(ctx.db, ctx.env).map((s) => [s.id, s.lastError])).toEqual([
+      ['withings', null],
+      ['oura', null],
+      ['tonal', 'Tonal: HTTP 503 (/v6/users/userinfo)'],
+      ['peloton', null],
+    ]);
   });
 });

@@ -6,17 +6,18 @@ import { Dashboard } from './Dashboard';
 
 const NOW = new Date('2026-06-15T12:00:00Z');
 
-function statuses(withings: Partial<SourceStatus> = {}): SourceStatus[] {
-  return SOURCES.map(({ id, label }) => ({
+function statuses(withings: Partial<SourceStatus> = {}, tonal: Partial<SourceStatus> = {}): SourceStatus[] {
+  return SOURCES.map(({ id, label }): SourceStatus => ({
     id,
     label,
-    available: id === 'withings',
+    available: id === 'withings' || id === 'tonal',
     missingEnv: [],
+    connect: id === 'withings' ? { kind: 'oauth' } : id === 'tonal' ? { kind: 'credentials', notice: 'Unofficial.' } : null,
     connected: false,
     lastSuccessfulSyncAt: null,
     lastError: null,
     syncing: false,
-    ...(id === 'withings' ? withings : {}),
+    ...(id === 'withings' ? withings : id === 'tonal' ? tonal : {}),
   }));
 }
 
@@ -96,6 +97,30 @@ describe('the Withings row', () => {
       />,
     );
     expect(html).toMatch(/<a[^>]*href="\/api\/sources\/withings\/connect"[^>]*>Reconnect<\/a>/);
+  });
+});
+
+describe('a source that signs in with a password (Tonal)', () => {
+  test('its Connect goes to the form in Settings, not to a vendor', () => {
+    const html = renderToString(<Dashboard units="lb" sources={statuses()} now={NOW} />);
+    expect(html).toMatch(/<a[^>]*href="#settings"[^>]*>Connect<\/a>/);
+    expect(html).not.toContain('/api/sources/tonal/connect');
+  });
+
+  test('connected, it says how long ago it synced and Reconnect goes to Settings', () => {
+    const at = new Date(NOW.getTime() - 5 * 3_600_000 - 60_000).toISOString();
+    const html = renderToString(
+      <Dashboard units="lb" sources={statuses({}, { connected: true, lastSuccessfulSyncAt: at })} now={NOW} />,
+    );
+    expect(text(html)).toContain('synced 5 hours ago');
+    expect(html).toMatch(/<a[^>]*href="#settings"[^>]*>Reconnect<\/a>/);
+  });
+
+  test('when Tonal stops accepting the sign-in, the row asks to reconnect beside the Reconnect link', () => {
+    const lastError = 'Tonal no longer accepts the saved sign-in; reconnect Tonal in Settings';
+    const html = renderToString(<Dashboard units="lb" sources={statuses({}, { connected: true, lastError })} now={NOW} />);
+    expect(text(html)).toContain(`${lastError} Reconnect`);
+    expect(html).toMatch(/<a[^>]*href="#settings"[^>]*>Reconnect<\/a>/);
   });
 });
 
