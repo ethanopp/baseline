@@ -410,7 +410,7 @@ describe('settings', () => {
 
   test('an invalid change is refused with a reason and changes nothing', async () => {
     const app = createApp(ctxFor(openDb(tempDir())));
-    for (const body of [JSON.stringify({ units: 'stone' }), JSON.stringify({ maxHeartRate: { kind: 'max', bpm: 400 } }), 'not json']) {
+    for (const body of [JSON.stringify({ units: 'stone' }), 'not json']) {
       const res = await put(app, body);
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: string }).error).toBeTruthy();

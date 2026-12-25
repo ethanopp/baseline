@@ -148,8 +148,8 @@ function workoutLoad(w: LoadRow, input: LoadInput): { basis: MuscleBasis; sets: 
     basis = 'default';
     points = MODERATE_POINTS;
   }
-  // The whole estimate lands on each muscle the activity loads, as a set counts for each muscle it works.
-  for (const m of loads) sets.set(m, points / POINTS_PER_SET);
+  // The estimate is spread in equal shares over the muscles the activity loads.
+  for (const m of loads) sets.set(m, points / POINTS_PER_SET / loads.length);
   return { basis, sets };
 }
 

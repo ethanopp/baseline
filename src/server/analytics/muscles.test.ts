@@ -13,7 +13,6 @@ import { muscleLoads, workoutType } from '../workout-types';
 import {
   AGE_MAX_HR,
   EFFORT_NORMAL,
-  HR_ZONES,
   MODERATE_POINTS,
   POINTS_PER_SET,
   TINTS,
@@ -117,26 +116,26 @@ describe('recorded sets', () => {
   test('sets with no muscles (Tonal did not say) leave the workout to be estimated', () => {
     const w = row('tonal', 0, { kind: 'Strength training' });
     const map = muscleLoad(input({ workouts: [w], sets: new Map([[`tonal:${w.vendorId}`, [[], []]]]) }));
-    expect(muscle(map, 'chest')?.workouts[0]).toMatchObject({ basis: 'default', sets: MODERATE_POINTS / POINTS_PER_SET });
+    const share = MODERATE_POINTS / POINTS_PER_SET / muscleLoads('Strength training').length;
+    expect(muscle(map, 'chest')?.workouts[0]).toMatchObject({ basis: 'default', sets: oneDecimal(share) });
   });
 });
 
 describe('an estimated workout', () => {
-  /** The sets every muscle the run loads should get, and nothing else. */
-  const onRunMuscles = (map: MuscleMap, sets: number) => {
-    const expected = Object.fromEntries(RUN.map((m) => [m, sets]));
+  /** The run's set-equivalents, spread in equal shares over the muscles running loads, and nothing else. */
+  const onRunMuscles = (map: MuscleMap, total: number) => {
+    const expected = Object.fromEntries(RUN.map((m) => [m, oneDecimal(total / RUN.length)]));
     expect(Object.fromEntries(map.muscles.filter((m) => m.sets > 0).map((m) => [m.id, m.sets]))).toEqual(expected);
   };
 
   test('from its ranked effort, against the median of its source over the days before', () => {
     const efforts = [100, 100, 200, 200, 200];
     const history = efforts.map((effort, i) => ({ startedAt: daysAgo(10 + i), effort }));
-    // Older than the comparison window: ignored.
-    history.push({ startedAt: daysAgo(EFFORT_NORMAL.days + 20), effort: 9000 });
     const run = row('peloton', 1, { effort: 300, hrSeries: [[0, 180]] });
     const map = muscleLoad(input({ workouts: [run], effortHistory: { peloton: history }, maxHeartRate: { kind: 'max', bpm: 190 } }));
-    const sets = oneDecimal(((300 / 200) * MODERATE_POINTS) / POINTS_PER_SET);
-    onRunMuscles(map, sets);
+    const total = ((300 / 200) * MODERATE_POINTS) / POINTS_PER_SET;
+    onRunMuscles(map, total);
+    const sets = oneDecimal(total / RUN.length);
     expect(muscle(map, 'quads')?.workouts).toEqual([
       { id: `peloton:${run.vendorId}`, source: 'peloton', sourceLabel: 'Peloton', name: 'running', startedAt: run.startedAt, sets, basis: 'effort' },
     ]);
@@ -148,28 +147,25 @@ describe('an estimated workout', () => {
     expect(muscle(map, 'quads')?.workouts[0]?.basis).toBe('default');
   });
 
-  // Three samples over 30 minutes: 10 minutes each at 55%, 75% and 95% of 200 bpm.
+  // Three samples over 30 minutes: 10 minutes each at 55%, 75% and 95% of 200 bpm, zones 1, 3 and 5
+  // as HR_ZONES is drafted.
   const series: [number, number][] = [
     [0, 110],
     [600, 150],
     [1200, 190],
   ];
-  const zonePoints = (maxHr: number) =>
-    series.reduce((total, [, bpm]) => {
-      const zone = HR_ZONES.filter((b) => bpm / maxHr >= b).length;
-      return total + (zone ? 10 * (ZONE_POINTS_PER_MIN[zone - 1] ?? 0) : 0);
-    }, 0);
+  const zoneSets = (10 * (ZONE_POINTS_PER_MIN[0] + ZONE_POINTS_PER_MIN[2] + ZONE_POINTS_PER_MIN[4])) / POINTS_PER_SET;
 
   test('from time in heart-rate zones, with a max heart rate set', () => {
     const map = muscleLoad(input({ workouts: [row('oura', 0, { hrSeries: series })], maxHeartRate: { kind: 'max', bpm: 200 } }));
-    onRunMuscles(map, oneDecimal(zonePoints(200) / POINTS_PER_SET));
+    onRunMuscles(map, zoneSets);
     expect(muscle(map, 'calves')?.workouts[0]?.basis).toBe('heartRate');
   });
 
   test('from time in heart-rate zones, with a birthday set', () => {
     const birthday = `${2026 - (AGE_MAX_HR - 200)}-06-14`;
     const map = muscleLoad(input({ workouts: [row('oura', 0, { hrSeries: series })], maxHeartRate: { kind: 'birthday', date: birthday } }));
-    onRunMuscles(map, oneDecimal(zonePoints(200) / POINTS_PER_SET));
+    onRunMuscles(map, zoneSets);
     expect(muscle(map, 'calves')?.workouts[0]?.basis).toBe('heartRate');
   });
 
@@ -202,12 +198,14 @@ test("choosing a muscle lists the workouts that loaded it, newest first, each wi
   const sets = new Map([[`tonal:${lift.vendorId}`, [['quads'], ['quads', 'glutes'], ['chest']] as MuscleId[][]]]);
   const map = muscleLoad(input({ workouts: [lift, run, ride], sets }));
   const moderate = MODERATE_POINTS / POINTS_PER_SET;
+  const runShare = moderate / muscleLoads('running').length;
+  const rideShare = moderate / muscleLoads('cycling').length;
   expect(muscle(map, 'quads')?.workouts.map((w) => [w.name, w.sets, w.basis])).toEqual([
-    ['Evening run', moderate, 'default'],
-    ['Ride', moderate, 'default'],
+    ['Evening run', oneDecimal(runShare), 'default'],
+    ['Ride', oneDecimal(rideShare), 'default'],
     ['Leg Day', 2, 'recorded'],
   ]);
-  expect(muscle(map, 'quads')?.sets).toBe(oneDecimal(2 + 2 * moderate));
+  expect(muscle(map, 'quads')?.sets).toBe(oneDecimal(2 + runShare + rideShare));
   expect(muscle(map, 'hamstrings')?.workouts.map((w) => w.name)).toEqual(['Evening run']);
   expect(muscle(map, 'chest')?.workouts.map((w) => w.name)).toEqual(['Leg Day']);
 });

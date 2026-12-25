@@ -5,6 +5,7 @@ import { MODERATE_POINTS, POINTS_PER_SET, TINTS } from '../server/analytics/musc
 import { type LoadRow, muscleLoad } from '../server/analytics/muscles';
 import { addDays } from '../server/db';
 import { MUSCLES, type MuscleId } from '../server/muscles';
+import { muscleLoads } from '../server/workout-types';
 import { MuscleMapCard } from './MuscleMap';
 
 const TODAY = '2026-06-14';
@@ -22,8 +23,8 @@ const workout = (vendorId: string, n: number, kind: string, name: string): LoadR
 const times = (n: number, muscles: MuscleId[]) => Array.from({ length: n }, () => muscles);
 
 /**
- * Fixed fixtures through the real pure function: 4 chest, 7 quads and 12 lats recorded on Tonal,
- * and an Oura run with nothing to go on, estimated as a moderate session on the muscles running loads.
+ * Fixed fixtures through the real pure function: 4 chest, 7 lats and 11 quads recorded on Tonal,
+ * and an Oura run with nothing to go on, a moderate session spread over the muscles running loads.
  */
 const data = muscleLoad({
   workouts: [
@@ -32,14 +33,17 @@ const data = muscleLoad({
     workout('o1', 1, 'running', 'Easy run'),
   ],
   sets: new Map([
-    ['tonal:t1', [...times(4, ['chest']), ...times(8, ['lats'])]],
-    ['tonal:t2', [...times(7, ['quads']), ...times(4, ['lats'])]],
+    ['tonal:t1', [...times(4, ['chest']), ...times(7, ['lats'])]],
+    ['tonal:t2', times(11, ['quads'])],
   ]),
   effortHistory: {},
   effortOrder: ['oura', 'tonal'],
   maxHeartRate: null,
   today: TODAY,
 });
+
+/** The run's share on each muscle running loads, as the card shows it. */
+const run = Math.round((MODERATE_POINTS / POINTS_PER_SET / muscleLoads('running').length) * 10) / 10;
 
 const html = renderToString(<MuscleMapCard data={data} />);
 const text = (h: string) => h.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -48,16 +52,16 @@ const regions = [...html.matchAll(/<g class="muscle (\w+)"[^>]*aria-label="([^"]
 
 describe('the muscle load card', () => {
   test('each muscle is tinted as the server says, with its set count in its label', () => {
-    const run = MODERATE_POINTS / POINTS_PER_SET;
     // The fixtures sit either side of the thresholds, whatever they are tuned to.
     expect(4).toBeLessThanOrEqual(TINTS.light);
-    expect(run).toBeGreaterThan(TINTS.light);
-    expect(run).toBeLessThanOrEqual(TINTS.strong);
-    expect(12).toBeGreaterThan(TINTS.strong);
+    expect(7).toBeGreaterThan(TINTS.light);
+    expect(7).toBeLessThanOrEqual(TINTS.strong);
+    expect(11).toBeGreaterThan(TINTS.strong);
+    expect(run).toBeLessThanOrEqual(TINTS.light);
     expect(regions).toContainEqual(['Chest: 4 sets, fresh', 'none']);
-    expect(regions).toContainEqual(['Lats: 12 sets, strong', 'strong']);
-    expect(regions).toContainEqual([`Quads: ${7 + run} sets, strong`, 'strong']);
-    expect(regions).toContainEqual([`Calves: ${run} sets, light`, 'light']);
+    expect(regions).toContainEqual(['Lats: 7 sets, light', 'light']);
+    expect(regions).toContainEqual([`Quads: ${11 + run} sets, strong`, 'strong']);
+    expect(regions).toContainEqual([`Calves: ${run} sets, fresh`, 'none']);
     expect(regions).toContainEqual(['Biceps: 0 sets, fresh', 'none']);
   });
 
@@ -74,12 +78,11 @@ describe('the muscle load card', () => {
   });
 
   test('the chosen muscle (the most loaded at first) lists the workouts that loaded it, with sets and basis', () => {
-    const run = MODERATE_POINTS / POINTS_PER_SET;
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
     expect(html).toMatch(/aria-pressed="true" aria-label="Quads: /);
     const detail = text(html.split('class="muscle-detail"')[1] ?? '');
-    expect(detail).toContain(`Quads ${7 + run} sets`);
-    expect(detail).toContain(`Easy run Jun 13 · Oura · estimated ${run} Full body Jun 12 · Tonal · recorded sets 7`);
+    expect(detail).toContain(`Quads ${11 + run} sets`);
+    expect(detail).toContain(`Easy run Jun 13 · Oura · estimated ${run} Full body Jun 12 · Tonal · recorded sets 11`);
     expect(detail).not.toContain('Upper body');
   });
 

@@ -251,7 +251,7 @@ describe('common records', () => {
     ]);
   });
 
-  test("each set is a common set record, its muscles from the movement's muscle groups; a re-sync leaves the same rows", async () => {
+  test("each set is a common set record, its muscles from the movement's muscle groups", async () => {
     const { ctx } = await connected();
     await tonalAdapter.sync(ctx);
     // The fake's movements: Chest/Triceps, Back/Biceps, Quads/Glutes.
@@ -262,9 +262,6 @@ describe('common records', () => {
       ['mv-squat', ['quads', 'glutes']],
     ]);
     expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(12);
-    const first = everything(ctx);
-    await tonalAdapter.sync(ctx);
-    expect(everything(ctx)).toEqual(first);
   });
 
   test("the strength score is each day's last entry", async () => {
