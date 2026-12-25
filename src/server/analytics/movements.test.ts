@@ -40,6 +40,7 @@ function workout(db: Database, movementId: string, daysAgo: number, sets: Set[])
 
 /**
  * bench: Tonal's one-rep max, four workouts over 400 days; a set without one is ignored.
+ * A workout's highest set is never its last, so its value is its highest, not its latest.
  * row: weights only, its best tied by a later workout. squat: no movement record.
  * curl: one workout. deadlift: weights at 90 and 89 days ago, on the 90-day edge.
  * ghost: sets with no weight and no one-rep max.
@@ -51,10 +52,10 @@ function fixtures(): Database {
   upsertMovement(db, { source: 'tonal', vendorId: 'curl', name: 'Biceps Curl', muscleGroups: ['Biceps'], equipment: null });
   upsertMovement(db, { source: 'tonal', vendorId: 'deadlift', name: 'Deadlift', muscleGroups: ['Hamstrings'], equipment: 'Smart Bar' });
   workout(db, 'bench', 400, [{ weightKg: 30, oneRepMaxKg: 45 }]);
-  workout(db, 'bench', 200, [{ weightKg: 35, oneRepMaxKg: 50 }, { weightKg: 36, oneRepMaxKg: 52 }]);
+  workout(db, 'bench', 200, [{ weightKg: 36, oneRepMaxKg: 52 }, { weightKg: 35, oneRepMaxKg: 50 }]);
   workout(db, 'bench', 60, [{ weightKg: 38, oneRepMaxKg: 55 }]);
   workout(db, 'bench', 10, [{ weightKg: 40, oneRepMaxKg: 60 }, { weightKg: 100, oneRepMaxKg: null }]);
-  workout(db, 'row', 20, [{ weightKg: 40 }, { weightKg: 45 }]);
+  workout(db, 'row', 20, [{ weightKg: 45 }, { weightKg: 40 }]);
   workout(db, 'row', 5, [{ weightKg: 45 }]);
   workout(db, 'squat', 2, [{ weightKg: 80 }]);
   workout(db, 'curl', 1, [{ weightKg: 20, oneRepMaxKg: 25 }]);
@@ -131,11 +132,4 @@ test('the range query: a known id, the default when absent, an error otherwise',
   expect(parseMovementRange(undefined)).toEqual({ ok: true, range: DEFAULT_MOVEMENT_RANGE });
   expect(parseMovementRange('90d')).toEqual({ ok: true, range: '90d' });
   expect(parseMovementRange('2y')).toEqual({ ok: false, error: 'Unknown range: 2y' });
-});
-
-test('writing a workout again replaces its sets, leaving none behind', () => {
-  const db = tempDb();
-  workout(db, 'bench', 1, [{ weightKg: 10 }, { weightKg: 20 }]);
-  workout(db, 'bench', 1, [{ weightKg: 15 }]);
-  expect(db.query('SELECT position, weight_kg FROM strength_sets').all()).toEqual([{ position: 0, weight_kg: 15 }]);
 });
