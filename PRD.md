@@ -144,6 +144,15 @@ Phases go to the factory one at a time, each sliced into a few work items. Each 
   - [ ] The Strength, Movements, Workout History and soreness map views are covered by tests that build them from fixed fixture data and check the displayed numbers; they work at 390 px wide.
 - **Before Phase 5 is filed:** Phase 4 is merged and the owner's real Tonal workouts, strength scores and movements appear on the Strength and Movements pages, and the soreness map shows recent training.
 
+### Workout type filter (after Phase 4)
+
+A small item of its own, filed once Phase 4 is merged. Later phases follow its rule.
+
+- [ ] Settings has a Workout types list: every distinct workout type found across connected sources, all ticked by default; a type seen for the first time starts ticked.
+- [ ] An unticked type is left out of every chart and total the app computes (heatmap and its counts, workout count, training time, volume, cardio effort, soreness map, strength and weekly views). Scores a vendor calculates itself do not change.
+- [ ] Nothing is deleted: ticking the type again brings it back without a new sync, and the choice is remembered.
+- [ ] Workout History still lists workouts of an unticked type, marked as excluded.
+
 ### Phase 5: Peloton, cardio analytics and the weekly view (unofficial)
 
 - **Proves:** the last source fits, and the four sources together answer "how is my performance trending".
