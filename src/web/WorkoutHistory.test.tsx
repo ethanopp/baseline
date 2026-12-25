@@ -107,11 +107,14 @@ describe('Workout History', () => {
   });
 
   test('a field the record lacks leaves nothing in its place', () => {
-    const [full, bare] = rows(render({ workouts: [FULL, base], more: false }));
+    const programWorkout = { ...FULL, id: 'tonal:d', custom: false };
+    const [full, bare, notCustom] = rows(render({ workouts: [FULL, base, programWorkout], more: false }));
     for (const cls of ['workout-custom', 'workout-program', 'workout-exercises', 'workout-volume']) {
       expect(full).toContain(`class="${cls}"`);
       expect(bare).not.toContain(`class="${cls}"`);
     }
+    // A program workout (custom false) carries no Custom tag either.
+    expect(notCustom).not.toContain('class="workout-custom"');
     // No duration either: no element, no dash.
     const [noDuration] = rows(render({ workouts: [OTHER], more: false }));
     expect(noDuration).not.toContain('workout-duration');

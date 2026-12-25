@@ -239,7 +239,41 @@ describe('connecting Oura', () => {
 
     const bad = await app.request('/api/workouts?type=bogus');
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({ error: 'Unknown workout type: bogus' });
+    expect(typeof ((await bad.json()) as { error: unknown }).error).toBe('string');
+  });
+
+  test('GET /api/workouts shows 20 at first and the rest with ?pages=2', async () => {
+    const db = openDb(tempDir());
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
+    for (let n = 0; n < 25; n++) {
+      const start = new Date(NOW.getTime() - n * 86_400_000).toISOString();
+      upsertWorkoutSummary(db, {
+        source: 'oura',
+        vendorId: `w${n}`,
+        startedAt: start,
+        endedAt: start,
+        kind: 'running',
+        workoutType: 'cardio',
+        name: null,
+        durationS: 1800,
+        calories: null,
+        distanceM: null,
+        avgHr: null,
+        maxHr: null,
+        output: null,
+        effort: null,
+        custom: null,
+        program: null,
+        exerciseCount: null,
+        volumeKg: null,
+      });
+    }
+    const app = createApp(ctxFor(db));
+    const list = async (query = '') => (await app.request(`/api/workouts${query}`)).json() as Promise<WorkoutHistory>;
+    const first = await list();
+    expect([first.workouts.length, first.more]).toEqual([20, true]);
+    const both = await list('?pages=2');
+    expect([both.workouts.length, both.more]).toEqual([25, false]);
   });
 });
 

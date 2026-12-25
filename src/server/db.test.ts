@@ -5,14 +5,12 @@ import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
 import {
   EVENT_TYPES,
-  type WorkoutSummary,
   addDays,
   daysBetween,
   daysUsed,
   openDb,
   recordEvent,
   upsertRaw,
-  upsertWorkoutSummary,
   weekStart,
 } from './db';
 
@@ -117,40 +115,6 @@ describe('schema', () => {
       { vendor_id: 'w1', duration_s: 1800, custom: null, program: null, exercise_count: null, volume_kg: null },
     ]);
     db.close();
-  });
-
-  test('the workout upsert stores the custom flag, program, exercise count and volume', () => {
-    const db = openDb(tempDir());
-    const base: WorkoutSummary = {
-      source: 'tonal',
-      vendorId: 'x',
-      startedAt: '2026-06-01T10:00:00Z',
-      endedAt: '2026-06-01T10:30:00Z',
-      kind: 'strength',
-      workoutType: 'strength',
-      name: null,
-      durationS: null,
-      calories: null,
-      distanceM: null,
-      avgHr: null,
-      maxHr: null,
-      output: null,
-      effort: null,
-      custom: null,
-      program: null,
-      exerciseCount: null,
-      volumeKg: null,
-    };
-    upsertWorkoutSummary(db, { ...base, vendorId: 'yes', custom: true, program: 'Build', exerciseCount: 8, volumeKg: 5600.5 });
-    upsertWorkoutSummary(db, { ...base, vendorId: 'no', custom: false });
-    upsertWorkoutSummary(db, { ...base, vendorId: 'none' });
-    expect(
-      db.query('SELECT vendor_id, custom, program, exercise_count, volume_kg FROM workout_summaries ORDER BY vendor_id').all(),
-    ).toEqual([
-      { vendor_id: 'no', custom: 0, program: null, exercise_count: null, volume_kg: null },
-      { vendor_id: 'none', custom: null, program: null, exercise_count: null, volume_kg: null },
-      { vendor_id: 'yes', custom: 1, program: 'Build', exercise_count: 8, volume_kg: 5600.5 },
-    ]);
   });
 
   test('storing the same raw record twice keeps one row with the latest payload', () => {

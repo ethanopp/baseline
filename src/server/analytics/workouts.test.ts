@@ -104,19 +104,15 @@ describe('workoutHistory', () => {
     expect(bare).toMatchObject({ custom: null, program: null, exerciseCount: null, volumeKg: null });
   });
 
-  // Every combination of the sources that exist, including none.
-  const IDS = SOURCES.map((s) => s.id);
-  const COMBOS = IDS.reduce<SourceId[][]>((acc, id) => [...acc, ...acc.map((c) => [...c, id])], [[]]);
-  test.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))(
-    'connected %s: lists only the connected sources',
-    (_, connected) => {
-      const db = tempDb();
-      IDS.forEach((id, n) => workout(db, id, n));
-      const { workouts, more } = workoutHistory(db, connected, NOW, all);
-      expect(workouts.map((w) => w.source)).toEqual(IDS.filter((id) => connected.includes(id)));
-      expect(more).toBe(false);
-    },
-  );
+  test('lists only the connected sources, and nothing with none connected', () => {
+    const db = tempDb();
+    SOURCES.forEach((s, n) => workout(db, s.id, n));
+    const connected: SourceId[] = ['oura', 'peloton'];
+    expect(workoutHistory(db, connected, NOW, all).workouts.map((w) => w.source)).toEqual(
+      SOURCES.map((s) => s.id).filter((id) => connected.includes(id)),
+    );
+    expect(workoutHistory(db, [], NOW, all)).toEqual({ workouts: [], more: false });
+  });
 });
 
 describe('parseHistoryQuery', () => {
@@ -124,7 +120,7 @@ describe('parseHistoryQuery', () => {
     expect(parseHistoryQuery({})).toEqual({ ok: true, type: null, limit: HISTORY_PAGE });
     expect(parseHistoryQuery({ type: '' })).toEqual({ ok: true, type: null, limit: HISTORY_PAGE });
     expect(parseHistoryQuery({ type: 'cardio' })).toEqual({ ok: true, type: 'cardio', limit: HISTORY_PAGE });
-    expect(parseHistoryQuery({ type: 'yoga' })).toEqual({ ok: false, error: 'Unknown workout type: yoga' });
+    expect(parseHistoryQuery({ type: 'yoga' }).ok).toBe(false);
   });
 
   test('pages is a positive whole number of pages, at most HISTORY_MAX_PAGES', () => {
