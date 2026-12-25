@@ -3,9 +3,9 @@ import { renderToString } from 'react-dom/server';
 import type { CardioEffort, EffortWeek } from '../server/analytics/cardio';
 import { CardioEffortCard } from './CardioEffort';
 
-/** Server-local date `n` days after 2026-01-05 (a Monday). */
+/** Server-local date `n` days after 2026-01-04 (a Sunday). */
 const day = (n: number) => {
-  const d = new Date(2026, 0, 5 + n);
+  const d = new Date(2026, 0, 4 + n);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
@@ -59,7 +59,7 @@ describe('the cardio effort card', () => {
 
   test("the latest week's value and dates, the usual range and the word", () => {
     expect(html).toContain('>412<');
-    expect(html).toContain('Jun 29 – Jul 5');
+    expect(html).toContain('Jun 28 – Jul 4');
     expect(html).toContain('Usual 210–340');
     expect(html).toContain('Above your usual range');
     expect(html).not.toContain('class="tag"');

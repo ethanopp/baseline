@@ -19,12 +19,12 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A Monday, server-local noon. */
-const NOW = new Date(2026, 5, 15, 12);
-const TODAY = '2026-06-15';
+/** A Sunday, server-local noon. */
+const NOW = new Date(2026, 5, 14, 12);
+const TODAY = '2026-06-14';
 /** Server-local noon on a day, as stored. */
 const noonOf = (day: string) => new Date(`${day}T12:00:00`).toISOString();
-/** The Monday n weeks before this one. */
+/** The Sunday n weeks before this one. */
 const weeksAgo = (n: number) => addDays(TODAY, -7 * n);
 
 let seq = 0;
@@ -72,23 +72,23 @@ describe('weeklyEffort', () => {
     const out: CardioRow[] = [row('oura', weeksAgo(20), 500)];
     for (let n = 17; n >= 14; n--) out.push(row('peloton', addDays(weeksAgo(n), 1), 1000));
     for (let k = 0; k < 12; k++) {
-      const monday = weeksAgo(13 - k);
+      const sunday = weeksAgo(13 - k);
       if (k === 7) continue;
-      if (k === 5) out.push(row('peloton', monday, 30), row('peloton', addDays(monday, 6), 30));
-      else out.push(row('peloton', addDays(monday, 2), (k + 1) * 10));
+      if (k === 5) out.push(row('peloton', sunday, 30), row('peloton', addDays(sunday, 6), 30));
+      else out.push(row('peloton', addDays(sunday, 2), (k + 1) * 10));
     }
     out.push(row('oura', addDays(LAST, 1), 999, { name: 'Evening walk', kind: 'walking', avgHr: null }));
     out.push(row('peloton', LAST, 150, { name: '45 min Ride' }));
     out.push(row('peloton', TODAY, 400, { name: 'Ride in progress' }));
     return out;
   }
-  /** Seen on a Thursday, three days into the week in progress. */
-  const weeks = () => weeklyEffort(rows(), 'peloton', addDays(TODAY, 3), weeksAgo(17));
+  /** Seen on a Thursday, four days into the week in progress. */
+  const weeks = () => weeklyEffort(rows(), 'peloton', addDays(TODAY, 4), weeksAgo(17));
 
-  test('weeks run from the first effort to the last complete week, Monday to Sunday', () => {
+  test('weeks run from the first effort to the last complete week, Sunday to Saturday', () => {
     const w = weeks();
     expect(w.map((x) => x.start)).toEqual(Array.from({ length: 17 }, (_, i) => weeksAgo(17 - i)));
-    expect(w.at(-1)).toMatchObject({ start: '2026-06-08', end: '2026-06-14' });
+    expect(w.at(-1)).toMatchObject({ start: '2026-06-07', end: '2026-06-13' });
     expect(w.flatMap((x) => x.workouts).map((x) => x.name)).not.toContain('Ride in progress');
   });
 
@@ -118,7 +118,7 @@ describe('weeklyEffort', () => {
     expect(weeks()[11]).toMatchObject({ range: null, status: null });
   });
 
-  test('on a Monday the chart ends with the week just finished, not an empty new one', () => {
+  test('on a Sunday the chart ends with the week just finished, not an empty new one', () => {
     expect(weeklyEffort(rows(), 'peloton', TODAY, weeksAgo(17)).at(-1)).toMatchObject({ start: LAST, effort: 150 });
   });
 

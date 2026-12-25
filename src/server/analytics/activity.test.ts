@@ -27,12 +27,12 @@ function w(source: string, daysAgo: number, minutes: number | null, opts: Partia
 }
 
 describe('activityYear', () => {
-  test('51 full weeks and this one, from a Monday to today', () => {
+  test('51 full weeks and this one, from a Sunday to today', () => {
     expect(NOW.getDay()).toBe(3);
     const { days } = activityYear([], NOW);
-    expect(days.length).toBe(357 + 3);
-    expect(days[0]?.day).toBe(day(2 + 357));
-    expect(new Date(`${days[0]?.day}T12:00`).getDay()).toBe(1);
+    expect(days.length).toBe(357 + 4);
+    expect(days[0]?.day).toBe(day(3 + 357));
+    expect(new Date(`${days[0]?.day}T12:00`).getDay()).toBe(0);
     expect(days.at(-1)?.day).toBe(localDate(NOW));
     expect(new Set(days.map((d) => d.day)).size).toBe(days.length);
     expect(days.every((d) => d.minutes === 0 && d.level === 0 && d.workouts.length === 0)).toBe(true);
@@ -67,12 +67,12 @@ describe('activityYear', () => {
     expect(days.find((d) => d.day === day(2))?.level).toBe(1);
   });
 
-  test('counts this week from Monday, this month and this year to today; the future is ignored', () => {
+  test('counts this week from Sunday, this month and this year to today; the future is ignored', () => {
     const { days, counts } = activityYear(
       [
         w('oura', 0, 30), // today
-        w('oura', 2, 30), // Monday
-        w('oura', 3, 30), // last Sunday
+        w('oura', 3, 30), // Sunday, this week
+        w('oura', 4, 30), // the Saturday before, last week
         w('tonal', 10, 30), // earlier this month
         w('tonal', 60, 30), // earlier this year
         w('peloton', 180, 30), // last December, on the grid
