@@ -51,6 +51,7 @@ describe('bun run stats', () => {
       label: 'Tonal',
       available: false,
       missingEnv: [],
+      connect: { kind: 'credentials', notice: 'Unofficial.' },
       connected: true,
       lastSuccessfulSyncAt: '2026-06-15T06:30:00Z',
       lastError: null,

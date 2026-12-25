@@ -72,7 +72,7 @@ export function openDb(dir: string): Database {
     PRIMARY KEY (source, group_id, type)
   )`);
   db.run('CREATE INDEX IF NOT EXISTS body_measures_type_measured ON body_measures (type, measured_at)');
-  // A source's daily measures (sleep, readiness and activity scores, steps), built from its raw records.
+  // A source's daily measures (sleep, readiness, activity and strength scores, steps), built from its raw records.
   db.run(`CREATE TABLE IF NOT EXISTS daily_scores (
     source TEXT NOT NULL,
     day TEXT NOT NULL,
@@ -82,6 +82,8 @@ export function openDb(dir: string): Database {
     PRIMARY KEY (source, day)
   )`);
   addColumnIfMissing(db, 'daily_scores', 'steps', 'INTEGER');
+  // Tonal's overall strength score; REAL because Tonal's scores can be fractional.
+  addColumnIfMissing(db, 'daily_scores', 'strength_score', 'REAL');
   // One common summary per training workout, whatever the source (see WorkoutSummary).
   db.run(`CREATE TABLE IF NOT EXISTS workout_summaries (
     source TEXT NOT NULL,
@@ -138,7 +140,7 @@ export function upsertRaw(
 }
 
 /**
- * The common workout record every source writes (Oura now, Tonal and Peloton later), so shared
+ * The common workout record every source writes (Oura and Tonal now, Peloton later), so shared
  * views read one place. Times are ISO-8601 UTC; a field the source does not report is null.
  */
 export type WorkoutSummary = {
@@ -186,9 +188,16 @@ export function upsertDailyScores(
     readiness?: number | null;
     activity?: number | null;
     steps?: number | null;
+    strength?: number | null;
   },
 ): void {
-  const columns = { sleep_score: s.sleep, readiness_score: s.readiness, activity_score: s.activity, steps: s.steps };
+  const columns = {
+    sleep_score: s.sleep,
+    readiness_score: s.readiness,
+    activity_score: s.activity,
+    steps: s.steps,
+    strength_score: s.strength,
+  };
   const given = Object.entries(columns).filter(([, v]) => v !== undefined);
   const names = given.map(([k]) => k);
   db.query(

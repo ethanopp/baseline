@@ -32,24 +32,29 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
 
   app.get('/api/sources', (c) => c.json(sourceStatuses(db, env)));
 
+  const oauth = (id: SourceId | undefined) => {
+    const connect = id && ADAPTERS[id]?.connect;
+    return connect && connect.kind === 'oauth' ? connect : undefined;
+  };
+
   // Start connecting: remember a random state in a cookie and send the person to the vendor.
   app.get('/api/sources/:id/connect', (c) => {
     const id = sourceId(c.req.param('id'));
-    const adapter = id && ADAPTERS[id];
-    if (!id || !adapter) return c.notFound();
+    const connect = oauth(id);
+    if (!id || !connect) return c.notFound();
     const missingEnv = sourceStatuses(db, env).find((s) => s.id === id)?.missingEnv ?? [];
     if (missingEnv.length > 0) return c.json({ missingEnv }, 400);
     const state = crypto.randomUUID();
     setCookie(c, STATE_COOKIE, state, { httpOnly: true, sameSite: 'Lax', path: '/api/sources', maxAge: 600 });
-    return c.redirect(adapter.authorizeUrl(ctx, state), 302);
+    return c.redirect(connect.authorizeUrl(ctx, state), 302);
   });
 
   // The vendor sends the person back here. A bare request (no code, error or state) answers
   // 200; Hono answers HEAD from this handler, which is what a vendor's address check sends.
   app.get('/api/sources/:id/callback', async (c) => {
     const id = sourceId(c.req.param('id'));
-    const adapter = id && ADAPTERS[id];
-    if (!id || !adapter) return c.notFound();
+    const connect = oauth(id);
+    if (!id || !connect) return c.notFound();
     const params = new URL(c.req.url).searchParams;
     if (!params.has('code') && !params.has('error') && !params.has('state')) return c.text('ok');
     const expected = getCookie(c, STATE_COOKIE);
@@ -59,13 +64,35 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
       return failed('The connection could not be confirmed; click Connect again');
     }
     try {
-      await adapter.completeConnect(ctx, params);
+      await connect.completeConnect(ctx, params);
     } catch (err) {
       return failed(err instanceof Error ? err.message : String(err));
     }
     // Fill the screen without a click; Sync joins this run if pressed meanwhile.
     void syncSource(ctx, id);
     return c.redirect('/', 302);
+  });
+
+  // Connect a source that signs in with a password (Tonal). The password is used for this one
+  // sign-in, inside the request because it cannot be kept for later, and is never stored,
+  // logged or echoed. The sync then runs in the background, as after an OAuth callback.
+  app.post('/api/sources/:id/connect', async (c) => {
+    const id = sourceId(c.req.param('id'));
+    const connect = id && ADAPTERS[id]?.connect;
+    if (!id || !connect || connect.kind !== 'credentials') return c.notFound();
+    const body = (await c.req.json().catch(() => null)) as { username?: unknown; password?: unknown } | null;
+    const { username, password } = body ?? {};
+    if (typeof username !== 'string' || !username || typeof password !== 'string' || !password) {
+      return c.json({ error: 'Enter your email and password' }, 400);
+    }
+    try {
+      await connect.connectWithCredentials(ctx, { username, password });
+    } catch (err) {
+      // Adapters build these messages from status fields only, never the credentials.
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+    void syncSource(ctx, id);
+    return c.json(sourceStatuses(db, env));
   });
 
   // Start a sync, or join the one under way, and answer at once. The run continues in the

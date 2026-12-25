@@ -30,7 +30,7 @@ function setup(opts: FakeWithingsOptions = {}) {
 
 async function connected(opts: FakeWithingsOptions = {}) {
   const s = setup(opts);
-  await withingsAdapter.completeConnect(s.ctx, new URLSearchParams({ code: 'good-code', state: 'x' }));
+  await withingsAdapter.connect.completeConnect(s.ctx, new URLSearchParams({ code: 'good-code', state: 'x' }));
   return s;
 }
 
@@ -40,7 +40,7 @@ const lastRun = (ctx: SourceContext) =>
 
 describe('connecting', () => {
   test('the approval page asks for every scope and returns to WITHINGS_REDIRECT_URI', () => {
-    const url = new URL(withingsAdapter.authorizeUrl(setup().ctx, 'st4te'));
+    const url = new URL(withingsAdapter.connect.authorizeUrl(setup().ctx, 'st4te'));
     expect(url.searchParams.get('scope')).toBe('user.info,user.metrics,user.activity,user.sleepevents');
     expect(SCOPES.split(',')).toHaveLength(4);
     expect(url.searchParams.get('redirect_uri')).toBe(FAKE_WITHINGS_ENV.WITHINGS_REDIRECT_URI);
@@ -65,9 +65,9 @@ describe('connecting', () => {
   test('a refused approval or a rejected code throws and stores nothing', async () => {
     const { ctx } = setup({ denyCode: 'bad' });
     await expect(
-      withingsAdapter.completeConnect(ctx, new URLSearchParams({ error: 'access_denied' })),
+      withingsAdapter.connect.completeConnect(ctx, new URLSearchParams({ error: 'access_denied' })),
     ).rejects.toThrow('Withings: access was not granted (access_denied)');
-    await expect(withingsAdapter.completeConnect(ctx, new URLSearchParams({ code: 'bad' }))).rejects.toThrow(
+    await expect(withingsAdapter.connect.completeConnect(ctx, new URLSearchParams({ code: 'bad' }))).rejects.toThrow(
       'Withings: invalid code (status 503)',
     );
     expect(count(ctx, 'SELECT count(*) AS n FROM connections')).toBe(0);

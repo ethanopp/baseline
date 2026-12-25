@@ -1,0 +1,315 @@
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { activity } from '../analytics/activity';
+import { workoutHistory } from '../analytics/workouts';
+import { createApp } from '../app';
+import { openDb, readCursor } from '../db';
+import { syncSource } from '../sync';
+import { type SourceContext, sourceStatuses } from './index';
+import { PAGE_SIZE, tonalAdapter } from './tonal';
+import {
+  FAKE_TONAL_PASSWORD,
+  FAKE_TONAL_USER_ID,
+  FAKE_TONAL_USERNAME,
+  type FakeTonalOptions,
+  fakeTonal,
+} from './tonal.fake';
+
+const dirs: string[] = [];
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'baseline-tonal-'));
+  dirs.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const NOW = new Date('2026-06-15T12:00:00Z');
+const CREDS = { username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD };
+
+function setup(opts: FakeTonalOptions = {}) {
+  const fake = fakeTonal(opts);
+  const ctx: SourceContext = { db: openDb(tempDir()), env: {}, fetch: fake.fetch, now: () => NOW };
+  return { ctx, fake };
+}
+
+async function connected(opts: FakeTonalOptions = {}) {
+  const s = setup(opts);
+  await tonalAdapter.connect.connectWithCredentials(s.ctx, CREDS);
+  return s;
+}
+
+const count = (ctx: SourceContext, sql: string) => (ctx.db.query(sql).get() as { n: number }).n;
+const rawCount = (ctx: SourceContext, kind: string) =>
+  count(ctx, `SELECT count(*) AS n FROM raw_records WHERE source = 'tonal' AND kind = '${kind}'`);
+const raw = (ctx: SourceContext, kind: string, id: string) =>
+  JSON.parse(
+    (
+      ctx.db
+        .query("SELECT payload FROM raw_records WHERE source = 'tonal' AND kind = ? AND vendor_id = ?")
+        .get(kind, id) as { payload: string }
+    ).payload,
+  );
+const lastRun = (ctx: SourceContext) =>
+  ctx.db.query('SELECT ok, message FROM sync_runs ORDER BY id DESC LIMIT 1').get() as { ok: number; message: string | null };
+/** Every stored Tonal row, so two databases can be compared whole. */
+const everything = (ctx: SourceContext) => ({
+  raw: ctx.db.query("SELECT kind, vendor_id, payload FROM raw_records WHERE source = 'tonal' ORDER BY kind, vendor_id").all(),
+  scores: ctx.db.query('SELECT * FROM daily_scores ORDER BY day').all(),
+  workouts: ctx.db.query('SELECT * FROM workout_summaries ORDER BY vendor_id').all(),
+});
+
+describe('connecting', () => {
+  test('the password signs in once; the refresh token and Tonal user id are kept', async () => {
+    const { ctx, fake } = await connected();
+    expect(ctx.db.query('SELECT * FROM connections').get()).toEqual({
+      source: 'tonal',
+      connected_at: NOW.toISOString(),
+      access_token: 'tonal-id-1',
+      refresh_token: 'tonal-refresh-1',
+      expires_at: '2026-06-16T12:00:00.000Z',
+      vendor_user_id: FAKE_TONAL_USER_ID,
+      scope: null,
+    });
+    expect(fake.state.calls.map((c) => c.query.grant_type ?? c.path)).toEqual(['password', '/v6/users/userinfo']);
+  });
+
+  test('a wrong password says so in plain words, never echoing what Tonal sent, and stores nothing', async () => {
+    const { ctx } = setup();
+    const err = await tonalAdapter.connect
+      .connectWithCredentials(ctx, { username: FAKE_TONAL_USERNAME, password: 'hunter2-wrong' })
+      .catch((e: Error) => e);
+    expect((err as Error).message).toBe("Tonal didn't accept that email and password; check them and try again");
+    expect(count(ctx, 'SELECT count(*) AS n FROM connections')).toBe(0);
+  });
+
+  test('a network failure gives a fixed message, never the error it caught', async () => {
+    const { ctx } = setup();
+    ctx.fetch = (async () => {
+      throw new Error(`could not send ${JSON.stringify(CREDS)}`);
+    }) as unknown as typeof fetch;
+    await expect(tonalAdapter.connect.connectWithCredentials(ctx, CREDS)).rejects.toThrow(/^Tonal could not be reached$/);
+  });
+
+  test('Tonal is offered with no variables, through a credentials form with an unofficial notice', () => {
+    const tonal = sourceStatuses(setup().ctx.db, {}).find((s) => s.id === 'tonal');
+    expect(tonal).toMatchObject({ available: true, missingEnv: [], connect: { kind: 'credentials' } });
+    expect(tonal?.connect?.kind === 'credentials' && tonal.connect.notice).toContain('unofficial');
+  });
+});
+
+describe('sync', () => {
+  test('stores every kind as received, with each set inline and every set field kept', async () => {
+    const { ctx, fake } = await connected();
+    expect(await tonalAdapter.sync(ctx)).toEqual({ message: null });
+    expect({
+      user: rawCount(ctx, 'user'),
+      profile: rawCount(ctx, 'profile'),
+      workout_activity: rawCount(ctx, 'workout_activity'),
+      workout: rawCount(ctx, 'workout'),
+      movement: rawCount(ctx, 'movement'),
+      strength_score_history: rawCount(ctx, 'strength_score_history'),
+      strength_score_current: rawCount(ctx, 'strength_score_current'),
+    }).toEqual({
+      user: 1,
+      profile: 1,
+      workout_activity: 3,
+      workout: 3,
+      movement: 3,
+      strength_score_history: 3,
+      strength_score_current: 1,
+    });
+    // Byte for byte what the fake served, effort fields and all.
+    expect(raw(ctx, 'workout_activity', 'act-0000')).toEqual(fake.state.activities[0] as object);
+    expect(raw(ctx, 'workout_activity', 'act-0000').workoutSetActivity[0]).toMatchObject({
+      movementId: 'mv-bench',
+      weight: 60,
+      repCount: 10,
+      oneRepMax: 80,
+      rangeOfMotion: 0.94,
+      avgPower: 210.5,
+      timeUnderTension: 32.4,
+      repsInReserve: 2,
+    });
+    expect(raw(ctx, 'movement', 'mv-bench')).toMatchObject({ muscleGroups: ['Chest', 'Triceps'] });
+    expect(raw(ctx, 'strength_score_current', FAKE_TONAL_USER_ID)[1]).toMatchObject({
+      strengthBodyRegion: 'Upper',
+      familyActivity: [{ strengthFamily: 'Chest' }, { strengthFamily: 'Back' }],
+    });
+  });
+
+  test('pages through a long history, and a second sync leaves the same rows', async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE * 2 + 5 });
+    await tonalAdapter.sync(ctx);
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['0', '100', '200']);
+    expect(rawCount(ctx, 'workout_activity')).toBe(205);
+    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 0, complete: true });
+    const first = everything(ctx);
+
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(everything(ctx)).toEqual(first);
+    // Nothing new on the newest page, so the walk stops there; no details are fetched again.
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['0']);
+    expect(fake.state.calls.filter((c) => c.path.startsWith('/v6/workouts/'))).toEqual([]);
+  });
+
+  test('a new workout is picked up from the newest page', async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    fake.addWorkout();
+    await tonalAdapter.sync(ctx);
+    expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 6);
+  });
+
+  test('an interrupted first sync resumes from its checkpoint, without starting over or duplicating', async () => {
+    // Connect's userinfo, then userinfo, profile and two pages of workouts before Tonal fails.
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE * 3 + 7, failAfter: 5 });
+    await expect(tonalAdapter.sync(ctx)).rejects.toThrow('Tonal: HTTP 500 (/v6/users/{userId}/workout-activities)');
+    const cursor = readCursor<{ offset: number; complete: boolean }>(ctx.db, 'tonal', 'workout_activity');
+    expect(cursor).toEqual({ offset: 200, complete: false });
+    expect(rawCount(ctx, 'workout_activity')).toBe(200);
+
+    fake.state.failAfter = undefined;
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(fake.activityCalls()[0]?.headers['pg-offset']).toBe('200');
+
+    const clean = await connected({ workouts: PAGE_SIZE * 3 + 7 });
+    await tonalAdapter.sync(clean.ctx);
+    expect(everything(ctx)).toEqual(everything(clean.ctx));
+  });
+
+  test('a rate limit fails the run with a resume message and keeps the checkpoint', async () => {
+    const { ctx } = await connected({ workouts: PAGE_SIZE + 1, rateLimitAfter: 4 });
+    await syncSource(ctx, 'tonal');
+    expect(lastRun(ctx)).toEqual({ ok: 0, message: 'Tonal rate limit reached; the sync resumes where it stopped next time' });
+    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 100, complete: false });
+  });
+
+  test('movements Tonal does not offer are named, and the run still succeeds', async () => {
+    const { ctx } = await connected({ movements404: true });
+    expect(await tonalAdapter.sync(ctx)).toEqual({ message: 'not offered: movements' });
+    expect(rawCount(ctx, 'strength_score_current')).toBe(1);
+  });
+});
+
+describe('tokens', () => {
+  test('a token Tonal stops accepting is refreshed once; the refresh token it did not rotate is kept', async () => {
+    const { ctx, fake } = await connected();
+    fake.expireIdToken();
+    expect(await tonalAdapter.sync(ctx)).toEqual({ message: null });
+    expect(ctx.db.query('SELECT access_token, refresh_token FROM connections').get()).toEqual({
+      access_token: 'tonal-id-2',
+      refresh_token: 'tonal-refresh-1',
+    });
+  });
+
+  test('when refresh fails, the status asks to reconnect and the connection stays', async () => {
+    const { ctx, fake } = await connected({ refreshRejects: true });
+    fake.expireIdToken();
+    await syncSource(ctx, 'tonal');
+    const message = 'Tonal no longer accepts the saved sign-in; reconnect Tonal in Settings';
+    expect(lastRun(ctx)).toEqual({ ok: 0, message });
+    expect(sourceStatuses(ctx.db, {}).find((s) => s.id === 'tonal')).toMatchObject({ connected: true, lastError: message });
+  });
+});
+
+describe('common records', () => {
+  test('each workout writes one strength summary with custom, program, exercises and volume in kg', async () => {
+    const { ctx } = await connected();
+    await tonalAdapter.sync(ctx);
+    expect(ctx.db.query('SELECT * FROM workout_summaries ORDER BY vendor_id').all()).toEqual([
+      expect.objectContaining({
+        source: 'tonal',
+        vendor_id: 'act-0000',
+        started_at: '2026-06-14T17:00:00.000Z',
+        ended_at: '2026-06-14T17:45:00.000Z',
+        kind: 'Strength training',
+        workout_type: 'strength',
+        name: 'Full Body Strength',
+        duration_s: 2700,
+        custom: 0,
+        program: 'Program',
+        exercise_count: 3,
+        volume_kg: expect.closeTo(5000 / 2.20462262, 6),
+      }),
+      expect.objectContaining({ vendor_id: 'act-0001', name: 'Upper Body Burn', custom: 0, program: 'On demand' }),
+      expect.objectContaining({ vendor_id: 'act-0002', name: 'My Push Day', custom: 1, program: null }),
+    ]);
+  });
+
+  test("the strength score is each day's last entry", async () => {
+    const { ctx } = await connected();
+    await tonalAdapter.sync(ctx);
+    expect(ctx.db.query("SELECT day, strength_score FROM daily_scores WHERE source = 'tonal' ORDER BY day").all()).toEqual([
+      { day: '2026-05-01', strength_score: 470 },
+      { day: '2026-06-14', strength_score: 487.4 },
+    ]);
+  });
+
+  test('Tonal workouts reach Workout History as strength and shade the heatmap, with no Tonal code there', async () => {
+    const { ctx } = await connected();
+    await tonalAdapter.sync(ctx);
+    const history = workoutHistory(ctx.db, ['tonal'], NOW, { type: 'strength', limit: 20 });
+    expect(history.workouts.map((w) => [w.name, w.workoutType, w.custom, w.program, w.exerciseCount])).toEqual([
+      ['Full Body Strength', 'strength', false, 'Program', 3],
+      ['Upper Body Burn', 'strength', false, 'On demand', 3],
+      ['My Push Day', 'strength', true, null, 3],
+    ]);
+    const days = activity(ctx.db, ['tonal'], NOW)?.days ?? [];
+    expect(days.find((d) => d.day === '2026-06-14')).toMatchObject({ minutes: 45 });
+    expect(days.find((d) => d.day === '2026-06-14')?.level).not.toBe(0);
+  });
+});
+
+describe('the password', () => {
+  test('is in no table, sync log, message or console output after connecting, syncing and failing', async () => {
+    const logged: unknown[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) =>
+      spyOn(console, m).mockImplementation((...args: unknown[]) => void logged.push(...args)),
+    );
+    try {
+      const fake = fakeTonal();
+      const db = openDb(tempDir());
+      const ctx: SourceContext = { db, env: {}, fetch: fake.fetch, now: () => NOW };
+      const app = createApp(ctx);
+      const post = (password: string) =>
+        app.request('/api/sources/tonal/connect', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ username: FAKE_TONAL_USERNAME, password }),
+        });
+      const bodies: string[] = [];
+
+      const ok = await post(FAKE_TONAL_PASSWORD);
+      expect(ok.status).toBe(200);
+      bodies.push(await ok.text());
+      await syncSource(ctx, 'tonal');
+      expect(lastRun(ctx).ok).toBe(1);
+
+      // A failed sign-in (the password used is the wrong one, which must not leak either)…
+      const wrong = await post(`${FAKE_TONAL_PASSWORD}-typo`);
+      expect(wrong.status).toBe(400);
+      bodies.push(await wrong.text());
+      // …and a failed sync.
+      fake.state.errorsEverything = true;
+      await syncSource(ctx, 'tonal');
+      expect(lastRun(ctx).ok).toBe(0);
+      bodies.push(await (await app.request('/api/sources')).text());
+
+      const tables = db
+        .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((t) => t.name);
+      expect(tables).toContain('sync_runs');
+      const dump = JSON.stringify(tables.map((t) => db.query(`SELECT * FROM ${t}`).all()));
+      for (const text of [dump, ...bodies, JSON.stringify(logged)]) expect(text).not.toContain(FAKE_TONAL_PASSWORD);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+});

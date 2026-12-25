@@ -23,7 +23,7 @@ describe('registry', () => {
     for (const id of ['weight', 'bodyFat', 'sleepScore', 'readiness', 'activityScore', 'heartRate', 'calories']) {
       expect(ids).toContain(id);
     }
-    for (const id of ['duration', 'distance', 'output', 'effort', 'strengthScore']) expect(ids).toContain(id);
+    for (const id of ['duration', 'distance', 'output', 'effort', 'volume', 'strengthScore']) expect(ids).toContain(id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 });

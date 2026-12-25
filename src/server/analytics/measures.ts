@@ -3,15 +3,17 @@ import { localDate } from '../db';
 import { readSettings } from '../settings';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
 
-/** Where a measure's values are stored; null for a measure no source writes yet. */
+/** Where a measure's values are stored. */
 export type Storage =
   | { table: 'body_measures'; type: number }
-  | { table: 'daily_scores'; column: 'sleep_score' | 'readiness_score' | 'activity_score' | 'steps' }
+  | {
+      table: 'daily_scores';
+      column: 'sleep_score' | 'readiness_score' | 'activity_score' | 'steps' | 'strength_score';
+    }
   | {
       table: 'workout_summaries';
-      column: 'avg_hr' | 'calories' | 'duration_s' | 'distance_m' | 'output' | 'effort';
-    }
-  | null;
+      column: 'avg_hr' | 'calories' | 'duration_s' | 'distance_m' | 'output' | 'effort' | 'volume_kg';
+    };
 
 type Measure = { id: string; label: string; storage: Storage; order: readonly SourceId[] };
 
@@ -57,7 +59,13 @@ export const MEASURES = [
   { id: 'distance', label: 'Distance', storage: { table: 'workout_summaries', column: 'distance_m' }, order: TRAINING },
   { id: 'output', label: 'Output', storage: { table: 'workout_summaries', column: 'output' }, order: TRAINING },
   { id: 'effort', label: 'Effort', storage: { table: 'workout_summaries', column: 'effort' }, order: ['oura', 'peloton'] },
-  { id: 'strengthScore', label: 'Strength score', storage: null, order: ['tonal'] },
+  { id: 'volume', label: 'Volume', storage: { table: 'workout_summaries', column: 'volume_kg' }, order: TRAINING },
+  {
+    id: 'strengthScore',
+    label: 'Strength score',
+    storage: { table: 'daily_scores', column: 'strength_score' },
+    order: ['tonal'],
+  },
 ] as const satisfies readonly Measure[];
 
 export type MeasureId = (typeof MEASURES)[number]['id'];
@@ -129,7 +137,7 @@ export function latestDaily(db: Database): Record<DailyMeasureId, DailyValue | n
   const overrides = overridesIn(db);
   const out = {} as Record<DailyMeasureId, DailyValue | null>;
   for (const m of MEASURES) {
-    if (m.storage?.table !== 'daily_scores') continue;
+    if (m.storage.table !== 'daily_scores') continue;
     const c = m.storage.column;
     const rows = db
       .query<{ day: string; source: string; value: number }, []>(
@@ -144,7 +152,7 @@ export function latestDaily(db: Database): Record<DailyMeasureId, DailyValue | n
 }
 
 /** The sources that have at least one stored value for a measure. */
-function sourcesWithValues(db: Database, storage: NonNullable<Storage>): string[] {
+function sourcesWithValues(db: Database, storage: Storage): string[] {
   const query =
     storage.table === 'body_measures'
       ? db.query<{ source: string }, []>(`SELECT DISTINCT source FROM body_measures WHERE type = ${storage.type}`)
@@ -155,8 +163,7 @@ function sourcesWithValues(db: Database, storage: NonNullable<Storage>): string[
 }
 
 /**
- * The connected sources that have stored values for a measure, best first. None for a measure
- * no source stores yet.
+ * The connected sources that have stored values for a measure, best first.
  */
 export function reportingSources(
   db: Database,

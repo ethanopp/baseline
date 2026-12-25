@@ -1,6 +1,7 @@
 import type { MeasureId, MeasureSources as Section } from '../server/analytics/measures';
 import { UNITS, type Units } from '../server/settings';
-import type { SourceId } from '../server/sources';
+import type { Credentials, SourceId, SourceStatus } from '../server/sources';
+import { ConnectForm } from './ConnectForm';
 import { MeasureSources } from './MeasureSources';
 
 /** A label for every unit; the type makes a new unit name its label here. */
@@ -13,12 +14,36 @@ type Props = {
   onChoose: (units: Units) => void;
   measureSources: Section[];
   onReorder: (id: MeasureId, order: SourceId[]) => void;
+  sources: SourceStatus[];
+  connecting: boolean;
+  onConnect: (id: SourceId, creds: Credentials) => Promise<unknown>;
 };
 
 /** The person's choices. A choice shows once the server has saved it. */
-export function SettingsScreen({ units, saving, onChoose, measureSources, onReorder }: Props) {
+export function SettingsScreen({
+  units,
+  saving,
+  onChoose,
+  measureSources,
+  onReorder,
+  sources,
+  connecting,
+  onConnect,
+}: Props) {
   return (
     <>
+      {/* Sources that sign in with a password connect here; OAuth sources connect from the Overview. */}
+      {sources.map((s) =>
+        s.connect?.kind === 'credentials' && s.missingEnv.length === 0 ? (
+          <ConnectForm
+            key={s.id}
+            source={s}
+            notice={s.connect.notice}
+            connecting={connecting}
+            onConnect={(creds) => onConnect(s.id, creds)}
+          />
+        ) : null,
+      )}
       <section className="card">
         <h2 className="label">Units</h2>
         <fieldset className="choices" disabled={saving}>

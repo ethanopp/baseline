@@ -122,32 +122,36 @@ const WINDOW_STREAMS = [
 type PagedCursor = { since: number; offset?: number; pendingSince?: number };
 type WindowCursor = { next: string };
 
-export const withingsAdapter: SourceAdapter = {
+export const withingsAdapter = {
   id: SOURCE,
   requiredEnv: Object.values(ENV),
 
-  authorizeUrl(ctx, state) {
-    const q = new URLSearchParams({
-      response_type: 'code',
-      client_id: env(ctx, ENV.clientId),
-      scope: SCOPES,
-      redirect_uri: env(ctx, ENV.redirectUri),
-      state,
-    });
-    return `${AUTH_URL}?${q}`;
-  },
+  connect: {
+    kind: 'oauth',
 
-  async completeConnect(ctx, params) {
-    const error = params.get('error');
-    if (error) throw new Error(`Withings: access was not granted (${error})`);
-    const { status, body, error: reason } = await requestToken(ctx, {
-      grant_type: 'authorization_code',
-      code: params.get('code') ?? '',
-      redirect_uri: env(ctx, ENV.redirectUri),
-    });
-    // Messages carry Withings' status and error text only, never the code or tokens.
-    if (status !== STATUS_OK) throw new Error(`Withings: ${reason ?? 'token request failed'} (status ${status})`);
-    saveConnection(ctx.db, SOURCE, tokenSet(body), ctx.now());
+    authorizeUrl(ctx, state) {
+      const q = new URLSearchParams({
+        response_type: 'code',
+        client_id: env(ctx, ENV.clientId),
+        scope: SCOPES,
+        redirect_uri: env(ctx, ENV.redirectUri),
+        state,
+      });
+      return `${AUTH_URL}?${q}`;
+    },
+
+    async completeConnect(ctx, params) {
+      const error = params.get('error');
+      if (error) throw new Error(`Withings: access was not granted (${error})`);
+      const { status, body, error: reason } = await requestToken(ctx, {
+        grant_type: 'authorization_code',
+        code: params.get('code') ?? '',
+        redirect_uri: env(ctx, ENV.redirectUri),
+      });
+      // Messages carry Withings' status and error text only, never the code or tokens.
+      if (status !== STATUS_OK) throw new Error(`Withings: ${reason ?? 'token request failed'} (status ${status})`);
+      saveConnection(ctx.db, SOURCE, tokenSet(body), ctx.now());
+    },
   },
 
   async sync(ctx) {
@@ -162,7 +166,7 @@ export const withingsAdapter: SourceAdapter = {
       normalizeDaily(ctx.db);
     }
   },
-};
+} satisfies SourceAdapter;
 
 function env(ctx: SourceContext, name: string): string {
   return ctx.env[name] ?? '';

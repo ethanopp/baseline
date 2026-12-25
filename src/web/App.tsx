@@ -5,7 +5,7 @@ import type { MeasureId, MeasureSources, WeightReading } from '../server/analyti
 import type { KpiSection } from '../server/analytics/overview';
 import type { WorkoutHistory } from '../server/analytics/workouts';
 import type { Settings, Units } from '../server/settings';
-import type { SourceId, SourceStatus } from '../server/sources';
+import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
@@ -52,6 +52,16 @@ export function saveMeasureOrder(
   return getJson<MeasureSources[]>(`/api/measure-sources/${id}`, init, fetchImpl);
 }
 
+/** Connect a source with a password; resolves to every source's status as the server now has it. */
+export function connectWithCredentials(
+  id: SourceId,
+  creds: Credentials,
+  fetchImpl: typeof fetch = fetch,
+): Promise<SourceStatus[]> {
+  const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(creds) };
+  return getJson<SourceStatus[]>(`/api/sources/${id}/connect`, init, fetchImpl);
+}
+
 /** What Workout History asks for: one type or all, and how many pages of the newest. */
 type HistoryQuery = { type: WorkoutType | null; pages: number };
 
@@ -80,6 +90,7 @@ export function App() {
   const historyQueryRef = useRef(historyQuery);
   const historyRequest = useRef(0);
   const [saving, setSaving] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   // Counts saves started, so a read that began before a save never overwrites what it returned.
   const saveCount = useRef(0);
@@ -212,6 +223,21 @@ export function App() {
     void load();
   };
 
+  // The sync starts in the background; the statuses returned say so, and the timer follows it.
+  const connect = async (id: SourceId, creds: Credentials) => {
+    setConnecting(true);
+    try {
+      setSources(await connectWithCredentials(id, creds));
+      setError(null);
+    } catch (err) {
+      setError({ title: 'Could not connect', message: String(err) });
+      return;
+    } finally {
+      setConnecting(false);
+    }
+    void load();
+  };
+
   const tabs = tabsFor(sources?.filter((s) => s.connected).map((s) => s.id) ?? []);
   const view = viewFor(hash, tabs);
 
@@ -238,6 +264,9 @@ export function App() {
               onChoose={chooseUnits}
               measureSources={measureSources}
               onReorder={reorder}
+              sources={sources ?? []}
+              connecting={connecting}
+              onConnect={connect}
             />
           ) : (
             sources && (

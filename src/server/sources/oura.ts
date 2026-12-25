@@ -74,32 +74,36 @@ const SCORE_KINDS = { daily_sleep: 'sleep', daily_readiness: 'readiness', daily_
 type RangeCursor = { since: string | null; nextToken?: string; pendingSince?: string };
 type SeriesCursor = { next: string };
 
-export const ouraAdapter: SourceAdapter = {
+export const ouraAdapter = {
   id: SOURCE,
   requiredEnv: Object.values(ENV),
 
-  authorizeUrl(ctx, state) {
-    const q = new URLSearchParams({
-      response_type: 'code',
-      client_id: env(ctx, ENV.clientId),
-      redirect_uri: env(ctx, ENV.redirectUri),
-      scope: SCOPES,
-      state,
-    });
-    return `${AUTH_URL}?${q}`;
-  },
+  connect: {
+    kind: 'oauth',
 
-  async completeConnect(ctx, params) {
-    const error = params.get('error');
-    if (error) throw new Error(`Oura: access was not granted (${error})`);
-    const res = await requestToken(ctx, {
-      grant_type: 'authorization_code',
-      code: params.get('code') ?? '',
-      redirect_uri: env(ctx, ENV.redirectUri),
-    });
-    // Messages carry the HTTP status and Oura's error code only, never the code or tokens.
-    if (!res.ok) throw new Error(`Oura: ${await errorCode(res)} (HTTP ${res.status})`);
-    saveConnection(ctx.db, SOURCE, tokenSet((await res.json()) as Body), ctx.now());
+    authorizeUrl(ctx, state) {
+      const q = new URLSearchParams({
+        response_type: 'code',
+        client_id: env(ctx, ENV.clientId),
+        redirect_uri: env(ctx, ENV.redirectUri),
+        scope: SCOPES,
+        state,
+      });
+      return `${AUTH_URL}?${q}`;
+    },
+
+    async completeConnect(ctx, params) {
+      const error = params.get('error');
+      if (error) throw new Error(`Oura: access was not granted (${error})`);
+      const res = await requestToken(ctx, {
+        grant_type: 'authorization_code',
+        code: params.get('code') ?? '',
+        redirect_uri: env(ctx, ENV.redirectUri),
+      });
+      // Messages carry the HTTP status and Oura's error code only, never the code or tokens.
+      if (!res.ok) throw new Error(`Oura: ${await errorCode(res)} (HTTP ${res.status})`);
+      saveConnection(ctx.db, SOURCE, tokenSet((await res.json()) as Body), ctx.now());
+    },
   },
 
   async sync(ctx) {
@@ -110,7 +114,7 @@ export const ouraAdapter: SourceAdapter = {
       normalize(ctx.db);
     }
   },
-};
+} satisfies SourceAdapter;
 
 function env(ctx: SourceContext, name: string): string {
   return ctx.env[name] ?? '';

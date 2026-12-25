@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { MeasureSources } from '../server/analytics/measures';
 import type { Settings } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
-import { refreshMs, saveMeasureOrder, saveSettings } from './App';
+import { connectWithCredentials, refreshMs, saveMeasureOrder, saveSettings } from './App';
 
 const statuses = (syncing: string[]): SourceStatus[] =>
   SOURCES.map(({ id, label }) => ({
@@ -10,6 +10,7 @@ const statuses = (syncing: string[]): SourceStatus[] =>
     label,
     available: true,
     missingEnv: [],
+    connect: { kind: 'oauth' as const },
     connected: true,
     lastSuccessfulSyncAt: null,
     lastError: null,
@@ -54,4 +55,23 @@ test('a measure order is PUT to its measure, and resolves to the section the ser
   await expect(saveMeasureOrder('sleepScore', ['oura'], answering(400, { error: 'Unknown source' }))).rejects.toThrow(
     'Unknown source',
   );
+});
+
+test('connecting with a password POSTs the form and resolves to the statuses; a refusal carries the reason', async () => {
+  const seen: { url: string; init?: RequestInit }[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    seen.push({ url, init });
+    return Response.json(statuses([]));
+  }) as unknown as typeof fetch;
+  const creds = { username: 'owner@example.com', password: 'pw' };
+  expect(await connectWithCredentials('tonal', creds, fetchImpl)).toEqual(statuses([]));
+  expect(seen).toEqual([
+    {
+      url: '/api/sources/tonal/connect',
+      init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(creds) },
+    },
+  ]);
+  await expect(
+    connectWithCredentials('tonal', creds, answering(400, { error: 'Tonal: invalid_grant (HTTP 403)' })),
+  ).rejects.toThrow('Tonal: invalid_grant (HTTP 403)');
 });

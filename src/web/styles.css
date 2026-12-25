@@ -311,6 +311,8 @@ button:disabled {
   font-size: 1.8rem;
   font-weight: 700;
   line-height: 1.15;
+  /* A figure and its unit never break apart; large totals are compact so they fit. */
+  white-space: nowrap;
 }
 
 .tag {
@@ -711,4 +713,34 @@ button:disabled {
 
 .heatmap-workout {
   overflow-wrap: anywhere;
+}
+
+/* A credentials form: labels above full-width fields, so it fits 390 px. */
+.credentials {
+  margin-top: 12px;
+  display: grid;
+  gap: 6px;
+  max-width: 360px;
+}
+
+.credentials label {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.credentials input {
+  font: inherit;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 10px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.credentials button {
+  justify-self: start;
+  margin-top: 8px;
+  min-height: 44px;
 }

@@ -1,0 +1,362 @@
+/**
+ * Tonal: UNOFFICIAL. Tonal has no public API; this adapter signs in and reads data the way
+ * Tonal's own app does, and may stop working whenever Tonal changes it. It is isolated here,
+ * and a failure shows only on Tonal's status line.
+ *
+ * The sign-in (Auth0 password grant with Tonal's public client id), the bearer (the id token),
+ * the endpoints and their paging are adapted from toneget, https://github.com/curlrequests/toneget
+ * (MIT License, "Copyright (c) 2025"; the license text is in that repository).
+ *
+ * The password is used for one sign-in and never kept: only the refresh token is stored.
+ * Messages carry HTTP statuses, Auth0 error codes and endpoint templates only, never the
+ * password, a token, a response body or a caught error's text.
+ */
+import type { Database } from 'bun:sqlite';
+import { localDate, readCursor, upsertDailyScores, upsertRaw, upsertWorkoutSummary, writeCursor } from '../db';
+import { workoutType } from '../workout-types';
+import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
+import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
+
+// ---- Constants (unofficial; from toneget's sync_workouts.py) ----------------------
+export const AUTH_URL = 'https://tonal.auth0.com/oauth/token';
+/** Tonal's public Auth0 client id, the one its mobile app uses. */
+export const CLIENT_ID = 'ERCyexW-xoVG_Yy3RDe-eV4xsOnRHP6L';
+const SCOPE = 'openid profile email offline_access';
+export const API_BASE = 'https://api.tonal.com';
+/** Endpoint templates; `{userId}` and `{workoutId}` are filled in per call. */
+export const PATHS = {
+  userinfo: '/v6/users/userinfo',
+  profile: '/v6/users/{userId}/profile',
+  /** Paged with `pg-offset`/`pg-limit` request headers; `pg-total` comes back in the response. */
+  activities: '/v6/users/{userId}/workout-activities',
+  workout: '/v6/workouts/{workoutId}',
+  /** Not in toneget: a guess, so a refusal here is tolerated. */
+  movements: '/v6/movements',
+  scoreHistory: '/v6/users/{userId}/strength-scores/history',
+  scoreCurrent: '/v6/users/{userId}/strength-scores/current',
+} as const;
+export const PAGE_SIZE = 100;
+/** Strength-score history entries asked for at once (toneget's value). */
+const HISTORY_LIMIT = 5000;
+/** Every Tonal workout's kind; workout-types.ts maps it to strength. */
+const KIND = 'Strength training';
+/**
+ * Tonal's catalogue workout types and the category shown for each; any other type is the
+ * person's own workout (toneget's rule). The raw code stays in raw_records.
+ */
+const CATALOGUE_TYPES: Readonly<Record<string, string>> = {
+  PROGRAM: 'Program',
+  ON_DEMAND: 'On demand',
+  QUICK_FIT: 'Quick fit',
+  LIVE: 'Live',
+  MOVEMENT: 'Movement',
+  ASSESSMENT: 'Assessment',
+};
+/** Shown when Tonal refuses a password sign-in; built from the status, never from Tonal's text. */
+const WRONG_SIGN_IN = "Tonal didn't accept that email and password; check them and try again";
+/** Tonal reports weight and volume in pounds. */
+const LB_PER_KG = 2.20462262;
+const SOURCE = 'tonal';
+const LABEL = 'Tonal';
+export const NOTICE =
+  "Tonal has no public API. Baseline signs in the way Tonal's app does; this is unofficial and may stop working. " +
+  'Your password is used once to sign in and is never saved.';
+// ---------------------------------------------------------------------------------
+
+type Item = Record<string, unknown>;
+
+/** Where the workout list stands: mid-walk at `offset`, or `complete` once it reached the end once. */
+type ActivityCursor = { offset: number; complete: boolean };
+
+export const tonalAdapter = {
+  id: SOURCE,
+  requiredEnv: [],
+
+  connect: {
+    kind: 'credentials',
+    notice: NOTICE,
+
+    async connectWithCredentials(ctx: SourceContext, creds: Credentials) {
+      const res = await tokenRequest(ctx, {
+        grant_type: 'password',
+        username: creds.username,
+        password: creds.password,
+        scope: SCOPE,
+      });
+      if (!res.ok) {
+        const code = await errorCode(res, 'sign-in failed');
+        if (code === 'invalid_grant' || res.status === 401 || res.status === 403) throw new Error(WRONG_SIGN_IN);
+        throw new Error(`Tonal: ${code} (HTTP ${res.status})`);
+      }
+      const body = (await res.json()) as Item;
+      if (typeof body.refresh_token !== 'string') throw new Error('Tonal did not allow staying signed in');
+      const tokens = tokenSet(body, body.refresh_token);
+      const info = await send(ctx, `${API_BASE}${PATHS.userinfo}`, {
+        headers: { Authorization: `Bearer ${tokens.accessToken}` },
+      });
+      if (!info.ok) throw new TonalHttpError(info.status, PATHS.userinfo);
+      const user = (await info.json()) as Item;
+      saveConnection(ctx.db, SOURCE, { ...tokens, vendorUserId: String(user.id) }, ctx.now());
+    },
+  },
+
+  async sync(ctx: SourceContext): Promise<SyncOutcome> {
+    try {
+      return await new Run(ctx).streams();
+    } finally {
+      // From local raw records only, so a run stopped part way still shows what it got.
+      normalize(ctx.db);
+    }
+  },
+} satisfies SourceAdapter;
+
+/** A vendor call; a network failure becomes a fixed message, since its text may echo the request. */
+async function send(ctx: SourceContext, url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await ctx.fetch(url, init);
+  } catch {
+    throw new Error('Tonal could not be reached');
+  }
+}
+
+function tokenRequest(ctx: SourceContext, body: Record<string, string>): Promise<Response> {
+  return send(ctx, AUTH_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_id: CLIENT_ID, ...body }),
+  });
+}
+
+/** Auth0's error code only; its `error_description` is free text and is never used. */
+async function errorCode(res: Response, fallback: string): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+  return typeof body.error === 'string' ? body.error : fallback;
+}
+
+/** API calls carry the id token, as in toneget. */
+function tokenSet(body: Item, refreshToken: string): TokenSet {
+  return { accessToken: String(body.id_token), refreshToken, expiresInS: Number(body.expires_in) };
+}
+
+/** Saved cursors and stored records keep the progress, so the next run carries on from here. */
+function rateLimited(): Error {
+  return new Error('Tonal rate limit reached; the sync resumes where it stopped next time');
+}
+
+class TonalHttpError extends Error {
+  constructor(
+    readonly status: number,
+    template: string,
+  ) {
+    super(`Tonal: HTTP ${status} (${template})`);
+  }
+}
+
+const fill = (template: string, vars: Record<string, string>) =>
+  template.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(vars[name] ?? ''));
+
+/** One sync run: the token and the streams. */
+class Run {
+  private readonly tokens: TokenKeeper;
+  /** The token was refreshed in this run, so a 401 now is a refusal, not expiry. */
+  private refreshed = false;
+
+  constructor(private readonly ctx: SourceContext) {
+    this.tokens = new TokenKeeper(ctx, SOURCE, LABEL, async (refreshToken) => {
+      const res = await tokenRequest(ctx, { grant_type: 'refresh_token', refresh_token: refreshToken });
+      if (res.status === 429) throw rateLimited();
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        throw new Error('Tonal no longer accepts the saved sign-in; reconnect Tonal in Settings');
+      }
+      if (!res.ok) throw new TonalHttpError(res.status, 'oauth/token');
+      const body = (await res.json()) as Item;
+      // Auth0 may not rotate the refresh token; then the saved one stays in use.
+      return tokenSet(body, typeof body.refresh_token === 'string' ? body.refresh_token : refreshToken);
+    });
+  }
+
+  private get db(): Database {
+    return this.ctx.db;
+  }
+
+  async streams(): Promise<SyncOutcome> {
+    const user = await this.json(PATHS.userinfo, {});
+    const userId = String((user as Item).id);
+    this.store('user', [user], () => userId);
+    const vars = { userId };
+    this.store('profile', [await this.json(PATHS.profile, vars)], () => userId);
+    await this.activities(vars);
+    await this.workoutDetails();
+    const notOffered: string[] = [];
+    try {
+      this.store('movement', await this.json(PATHS.movements, {}), (m) => String(m.id));
+    } catch (err) {
+      if (!(err instanceof TonalHttpError && (err.status === 403 || err.status === 404))) throw err;
+      notOffered.push('movements');
+    }
+    const history = await this.json(PATHS.scoreHistory, vars, {
+      limit: String(HISTORY_LIMIT),
+      endDate: localDate(this.ctx.now()),
+    });
+    this.store('strength_score_history', history, (e) => String(e.id ?? historyEntry(e).at));
+    this.store('strength_score_current', [await this.json(PATHS.scoreCurrent, vars)], () => userId);
+    return { message: notOffered.length ? `not offered: ${notOffered.join(', ')}` : null };
+  }
+
+  /** One data call; the first 401 of a run refreshes the token and retries the call. */
+  private async call(
+    template: string,
+    vars: Record<string, string>,
+    query: Record<string, string> = {},
+    headers: Record<string, string> = {},
+  ): Promise<Response> {
+    const q = new URLSearchParams(query).toString();
+    const url = `${API_BASE}${fill(template, vars)}${q ? `?${q}` : ''}`;
+    const get = async (token: string) => send(this.ctx, url, { headers: { ...headers, Authorization: `Bearer ${token}` } });
+    let res = await get(await this.tokens.get());
+    if (res.status === 401 && !this.refreshed) {
+      this.refreshed = true;
+      res = await get(await this.tokens.get(true));
+    }
+    if (res.status === 429) throw rateLimited();
+    if (!res.ok) throw new TonalHttpError(res.status, template);
+    return res;
+  }
+
+  private async json(template: string, vars: Record<string, string>, query: Record<string, string> = {}) {
+    return (await (await this.call(template, vars, query)).json()) as unknown;
+  }
+
+  private store(kind: string, docs: unknown, idOf: (doc: Item) => string): void {
+    const fetchedAt = this.ctx.now();
+    for (const doc of Array.isArray(docs) ? (docs as Item[]) : []) {
+      upsertRaw(this.db, { source: SOURCE, kind, vendorId: idOf(doc), payload: doc, fetchedAt });
+    }
+  }
+
+  /**
+   * Every workout, newest first, a page at a time with the cursor saved per page. Until the walk
+   * has reached the end once, a run resumes at the saved offset. After that each run walks from
+   * the newest and stops at the first page with nothing new. Workouts that arrive mid-walk only
+   * push older ones later, so some are fetched twice and none are skipped.
+   */
+  private async activities(vars: Record<string, string>): Promise<void> {
+    const saved = readCursor<ActivityCursor>(this.db, SOURCE, 'workout_activity') ?? { offset: 0, complete: false };
+    const known = this.db.query<{ n: number }, [string]>(
+      "SELECT count(*) AS n FROM raw_records WHERE source = 'tonal' AND kind = 'workout_activity' AND vendor_id = ?",
+    );
+    let offset = saved.complete ? 0 : saved.offset;
+    for (;;) {
+      const res = await this.call(PATHS.activities, vars, {}, { 'pg-offset': String(offset), 'pg-limit': String(PAGE_SIZE) });
+      const total = Number(res.headers.get('pg-total') ?? 0);
+      const items = (await res.json()) as unknown;
+      const page = Array.isArray(items) ? (items as Item[]) : [];
+      const nothingNew = page.every((a) => (known.get(String(a.id))?.n ?? 0) > 0);
+      const next = offset + page.length;
+      const done = page.length === 0 || next >= total || (saved.complete && nothingNew);
+      this.db.transaction(() => {
+        this.store('workout_activity', page, (a) => String(a.id));
+        writeCursor(this.db, SOURCE, 'workout_activity', done ? { offset: 0, complete: true } : { offset: next, complete: false });
+      })();
+      if (done) return;
+      offset = next;
+    }
+  }
+
+  /** Each workout's details, fetched once: the stored records say which are still missing. */
+  private async workoutDetails(): Promise<void> {
+    const missing = this.db
+      .query<{ id: string }, []>(
+        `SELECT DISTINCT json_extract(a.payload, '$.workoutId') AS id FROM raw_records a
+         WHERE a.source = 'tonal' AND a.kind = 'workout_activity' AND json_extract(a.payload, '$.workoutId') IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM raw_records w WHERE w.source = 'tonal' AND w.kind = 'workout'
+                           AND w.vendor_id = json_extract(a.payload, '$.workoutId'))`,
+      )
+      .all();
+    for (const { id } of missing) {
+      try {
+        this.store('workout', [await this.json(PATHS.workout, { workoutId: id })], () => id);
+      } catch (err) {
+        // A workout Tonal no longer serves (a deleted custom one, say) leaves the activity unnamed.
+        if (!(err instanceof TonalHttpError && (err.status === 403 || err.status === 404))) throw err;
+      }
+    }
+  }
+}
+
+// ---- Readers: every Tonal field name the normalizer uses (see docs/tonal-field-note.md) ----
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+function activity(a: Item) {
+  const start = Date.parse(String(a.beginTime));
+  const duration = num(a.totalDuration) ?? num(a.duration);
+  const ended = Date.parse(String(a.endTime));
+  const end = Number.isNaN(ended) ? start + (duration ?? 0) * 1000 : ended;
+  const sets = Array.isArray(a.workoutSetActivity) ? (a.workoutSetActivity as Item[]) : [];
+  const type = str(a.workoutType);
+  return {
+    id: String(a.id),
+    workoutId: str(a.workoutId),
+    start,
+    end,
+    volumeLb: num(a.totalVolume),
+    movements: new Set(sets.map((s) => str(s.movementId)).filter((m) => m !== null)).size,
+    type,
+    custom: type === null ? null : !(type in CATALOGUE_TYPES),
+    category: type === null ? null : (CATALOGUE_TYPES[type] ?? null),
+  };
+}
+
+function workout(w: Item | undefined) {
+  return { title: w ? (str(w.title) ?? str(w.name)) : null };
+}
+
+function historyEntry(e: Item) {
+  return { at: str(e.activityTime) ?? str(e.createdAt), overall: num(e.overall) };
+}
+// ---------------------------------------------------------------------------------
+
+/** Rebuild Tonal's workout summaries and daily strength scores from its raw records; idempotent. */
+function normalize(db: Database): void {
+  const raw = (kind: string) =>
+    db
+      .query<{ vendor_id: string; payload: string }, [string, string]>(
+        'SELECT vendor_id, payload FROM raw_records WHERE source = ? AND kind = ?',
+      )
+      .all(SOURCE, kind);
+  const workouts = new Map(raw('workout').map((r) => [r.vendor_id, JSON.parse(r.payload) as Item]));
+  db.transaction(() => {
+    for (const r of raw('workout_activity')) {
+      const a = activity(JSON.parse(r.payload) as Item);
+      if (Number.isNaN(a.start)) continue;
+      upsertWorkoutSummary(db, {
+        source: SOURCE,
+        vendorId: a.id,
+        startedAt: new Date(a.start).toISOString(),
+        endedAt: new Date(a.end).toISOString(),
+        kind: KIND,
+        workoutType: workoutType(KIND),
+        name: workout(a.workoutId ? workouts.get(a.workoutId) : undefined).title,
+        durationS: a.end > a.start ? (a.end - a.start) / 1000 : null,
+        // Tonal's calorie and heart-rate fields are unconfirmed (field note); it reports no distance, output or effort.
+        calories: null,
+        distanceM: null,
+        avgHr: null,
+        maxHr: null,
+        output: null,
+        effort: null,
+        custom: a.custom,
+        program: a.category,
+        exerciseCount: a.movements || null,
+        volumeKg: a.volumeLb === null ? null : a.volumeLb / LB_PER_KG,
+      });
+    }
+    // Oldest first, so a day's last entry is the one kept.
+    const entries = raw('strength_score_history')
+      .map((r) => historyEntry(JSON.parse(r.payload) as Item))
+      .filter((e): e is { at: string; overall: number } => e.at !== null && e.overall !== null)
+      .sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+    for (const e of entries) upsertDailyScores(db, { source: SOURCE, day: localDate(new Date(e.at)), strength: e.overall });
+  })();
+}

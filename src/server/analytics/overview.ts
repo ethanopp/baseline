@@ -29,7 +29,7 @@ type Figure =
   /** Workout records from every connected source, counted as they are (merging is Phase 6). */
   | { kind: 'workouts'; agg: 'count' }
   /** One workout measure summed over every connected source's records. */
-  | { kind: 'workouts'; agg: 'sum'; measure: 'duration' }
+  | { kind: 'workouts'; agg: 'sum'; measure: 'duration' | 'volume' }
   /** One measure's newest reading in the current window, from the winning source. */
   | { kind: 'measure'; measure: MeasureId; agg: 'latest' };
 
@@ -47,8 +47,7 @@ type TileSpec = {
 
 /**
  * The KPI bar's tiles, in display order within their section. A tile appears only when a connected
- * source reports what it reads, so strength score (stored by no source yet) appears once Tonal's
- * sync stores it.
+ * source reports what it reads.
  */
 const KPI_TILES = [
   {
@@ -110,6 +109,14 @@ const KPI_TILES = [
     unit: 'seconds',
     against: 'previous',
   },
+  {
+    id: 'volume',
+    section: 'last30',
+    label: 'Volume',
+    figure: { kind: 'workouts', agg: 'sum', measure: 'volume' },
+    unit: 'kg',
+    against: 'previous',
+  },
 ] as const satisfies readonly TileSpec[];
 
 export type KpiTile = {
@@ -146,7 +153,7 @@ function windowOf(day: string, w: Windows): 'current' | 'previous' | null {
 }
 
 /** Every stored reading of a measure in either window, oldest first. */
-function measureReadings(db: Database, storage: NonNullable<Storage>, w: Windows): Reading[] {
+function measureReadings(db: Database, storage: Storage, w: Windows): Reading[] {
   if (storage.table === 'daily_scores') {
     return db
       .query<Reading, [string, string]>(
