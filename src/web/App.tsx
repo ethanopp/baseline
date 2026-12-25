@@ -6,10 +6,11 @@ import type { MuscleMap } from '../server/analytics/muscles';
 import {
   DEFAULT_MOVEMENT_RANGE,
   type MovementProgress,
-  type MovementRangeId,
   type MovementRow,
 } from '../server/analytics/movements';
+import type { RangeId } from '../server/analytics/ranges';
 import type { KpiSection } from '../server/analytics/overview';
+import type { StrengthPage } from '../server/analytics/strength';
 import type { WorkoutHistory } from '../server/analytics/workouts';
 import type { MaxHeartRate, Settings, Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
@@ -22,6 +23,7 @@ import { Overview } from './Overview';
 import { type PageId, tabsFor, viewFor } from './pages';
 import { SettingsScreen } from './Settings';
 import { Shell } from './Shell';
+import { Strength } from './Strength';
 import { WorkoutHistoryCard } from './WorkoutHistory';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
@@ -82,7 +84,7 @@ function historyPath({ type, pages }: HistoryQuery): string {
 }
 
 /** What the Movements page asks for: the chosen movement (null is the most recently trained) and the range. */
-type MovementQuery = { id: string | null; range: MovementRangeId };
+type MovementQuery = { id: string | null; range: RangeId };
 
 /** The movement shown: the one chosen while it is in the list, else the most recently trained. */
 function shownMovement(chosen: string | null, list: readonly MovementRow[]): string | null {
@@ -98,6 +100,7 @@ export function App() {
   const [kpis, setKpis] = useState<KpiSection[]>([]);
   const [effort, setEffort] = useState<CardioEffort | null>(null);
   const [activity, setActivity] = useState<ActivityYear | null>(null);
+  const [strength, setStrength] = useState<StrengthPage | null>(null);
   const [muscles, setMuscles] = useState<MuscleMap | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
@@ -167,6 +170,7 @@ export function App() {
       const k = await getJson<KpiSection[]>('/api/kpis');
       const e = await getJson<CardioEffort | null>('/api/cardio-effort');
       const a = await getJson<ActivityYear | null>('/api/activity');
+      const sp = await getJson<StrengthPage>('/api/strength');
       const m = await getJson<MuscleMap | null>('/api/muscles');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
@@ -179,6 +183,7 @@ export function App() {
       setKpis(k);
       setEffort(e);
       setActivity(a);
+      setStrength(sp);
       setMuscles(m);
       if (saveCount.current === savesBefore) {
         setSettings(st);
@@ -347,6 +352,7 @@ export function App() {
                 kpis={kpis}
                 effort={effort}
                 activity={activity}
+                strength={strength}
                 muscles={muscles}
                 weights={weights}
                 units={settings.units}
@@ -387,6 +393,7 @@ function PageView({
   kpis,
   effort,
   activity,
+  strength,
   muscles,
   weights,
   units,
@@ -399,6 +406,7 @@ function PageView({
   kpis: KpiSection[];
   effort: CardioEffort | null;
   activity: ActivityYear | null;
+  strength: StrengthPage | null;
   muscles: MuscleMap | null;
   weights: WeightReading[];
   units: Units;
@@ -420,6 +428,8 @@ function PageView({
           cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
         />
       );
+    case 'strength':
+      return strength && <Strength data={strength} units={units} />;
     case 'movements':
       return movements;
     case 'workouts':

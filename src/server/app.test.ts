@@ -121,6 +121,20 @@ describe('app', () => {
     expect((await get())?.counts.week).toBe(1);
   });
 
+  test('GET /api/strength reads stored data: scores are null while Tonal is not connected', async () => {
+    const db = openDb(tempDir());
+    const app = createApp(ctxFor(db));
+    upsertDailyScores(db, { source: 'tonal', day: '2026-06-14', strength: 487.4 });
+    const get = async () =>
+      (await app.request('/api/strength')).json() as Promise<{ ranges: { id: string }[]; training: unknown; scores: unknown }>;
+    const before = await get();
+    expect(before.ranges.map((r) => r.id)).toEqual(['30d', '90d', '1y', 'all']);
+    expect(before.training).toBeNull();
+    expect(before.scores).toBeNull();
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('tonal', NOW.toISOString());
+    expect((await get()).scores).toMatchObject({ tiles: [{ region: 'overall', current: 487.4 }] });
+  });
+
   test('unknown /api routes are 404, not the UI', async () => {
     const dir = tempDir();
     await Bun.write(join(dir, 'index.html'), '<html>ui</html>');

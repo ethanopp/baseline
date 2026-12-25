@@ -1,16 +1,10 @@
 import type { Database } from 'bun:sqlite';
-import { addDays, localDate } from '../db';
+import { localDate } from '../db';
 import type { SourceId } from '../sources';
+import { RANGES, type RangeId, rangeSince } from './ranges';
 
-/** The Movements page's range choices (design.md's card ranges); `days` null is every workout. */
-export const MOVEMENT_RANGES = [
-  { id: '30d', label: '30 days', days: 30 },
-  { id: '90d', label: '90 days', days: 90 },
-  { id: '1y', label: '1 year', days: 365 },
-  { id: 'all', label: 'All time', days: null },
-] as const;
-export type MovementRangeId = (typeof MOVEMENT_RANGES)[number]['id'];
-export const DEFAULT_MOVEMENT_RANGE: MovementRangeId = '1y';
+/** The Movements page's range when none is asked for; the choices are RANGES (ranges.ts). */
+export const DEFAULT_MOVEMENT_RANGE: RangeId = '1y';
 
 /** What a movement's value is: Tonal's own estimated one-rep max, else the heaviest weight lifted. */
 export type ValueBasis = 'tonal-1rm' | 'heaviest';
@@ -38,7 +32,7 @@ export type MovementProgress = {
   id: string;
   name: string | null;
   basis: ValueBasis;
-  range: MovementRangeId;
+  range: RangeId;
   points: MovementPoint[];
   sessions: number;
   lowKg: number | null;
@@ -139,15 +133,15 @@ export function movementProgress(
   connected: readonly SourceId[],
   id: string,
   now: Date,
-  range: MovementRangeId,
+  range: RangeId,
 ): MovementProgress | null {
   if (!connected.includes('tonal')) return null;
   const sets = setsOf(db, id);
   const basis = basisOf(sets);
   const all = workoutValues(sets, basis);
   if (all.length === 0) return null;
-  const days = MOVEMENT_RANGES.find((r) => r.id === range)?.days ?? null;
-  const from = days === null ? null : addDays(localDate(now), -(days - 1));
+  const r = RANGES.find((x) => x.id === range);
+  const from = r ? rangeSince(localDate(now), r) : null;
   const points = from === null ? all : all.filter((p) => p.day >= from);
   const values = points.map((p) => p.valueKg);
   const first = points[0];
@@ -165,11 +159,11 @@ export function movementProgress(
   };
 }
 
-export type MovementRangeQuery = { ok: true; range: MovementRangeId } | { ok: false; error: string };
+export type MovementRangeQuery = { ok: true; range: RangeId } | { ok: false; error: string };
 
-/** The `range` query: one of MOVEMENT_RANGES' ids, DEFAULT_MOVEMENT_RANGE when absent. */
+/** The `range` query: one of RANGES' ids, DEFAULT_MOVEMENT_RANGE when absent. */
 export function parseMovementRange(q?: string): MovementRangeQuery {
   if (!q) return { ok: true, range: DEFAULT_MOVEMENT_RANGE };
-  const r = MOVEMENT_RANGES.find((x) => x.id === q);
+  const r = RANGES.find((x) => x.id === q);
   return r ? { ok: true, range: r.id } : { ok: false, error: `Unknown range: ${q}` };
 }

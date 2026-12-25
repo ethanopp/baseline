@@ -85,6 +85,19 @@ export function openDb(dir: string): Database {
   addColumnIfMissing(db, 'daily_scores', 'steps', 'INTEGER');
   // Tonal's overall strength score; REAL because Tonal's scores can be fractional.
   addColumnIfMissing(db, 'daily_scores', 'strength_score', 'REAL');
+  // Tonal's regional strength scores, beside the overall one.
+  addColumnIfMissing(db, 'daily_scores', 'strength_upper', 'REAL');
+  addColumnIfMissing(db, 'daily_scores', 'strength_lower', 'REAL');
+  addColumnIfMissing(db, 'daily_scores', 'strength_core', 'REAL');
+  // A source's current strength score per muscle: a snapshot, replaced whole on each sync.
+  db.run(`CREATE TABLE IF NOT EXISTS muscle_scores (
+    source TEXT NOT NULL,
+    muscle TEXT NOT NULL,
+    region TEXT NOT NULL CHECK (region IN ('upper', 'lower', 'core')),
+    score REAL NOT NULL,
+    updated_at TEXT,
+    PRIMARY KEY (source, muscle)
+  )`);
   // One common summary per training workout, whatever the source (see WorkoutSummary).
   db.run(`CREATE TABLE IF NOT EXISTS workout_summaries (
     source TEXT NOT NULL,
@@ -273,6 +286,23 @@ export function upsertMovement(db: Database, m: MovementInfo): void {
   ).run({ ...m, muscleGroups: JSON.stringify(m.muscleGroups) });
 }
 
+export type Region = 'upper' | 'lower' | 'core';
+
+/** A source's current strength score for one muscle. */
+export type MuscleScore = { muscle: string; region: Region; score: number; updatedAt: string | null };
+
+/** The one writer of muscle_scores: a source's snapshot replaces its previous one whole. */
+export function replaceMuscleScores(db: Database, source: string, rows: MuscleScore[]): void {
+  db.transaction(() => {
+    db.query('DELETE FROM muscle_scores WHERE source = ?').run(source);
+    const insert = db.query(
+      `INSERT INTO muscle_scores (source, muscle, region, score, updated_at)
+       VALUES ($source, $muscle, $region, $score, $updatedAt)`,
+    );
+    for (const r of rows) insert.run({ source, ...r });
+  })();
+}
+
 /** Upsert a day's measures, changing only the ones given. */
 export function upsertDailyScores(
   db: Database,
@@ -284,6 +314,9 @@ export function upsertDailyScores(
     activity?: number | null;
     steps?: number | null;
     strength?: number | null;
+    strengthUpper?: number | null;
+    strengthLower?: number | null;
+    strengthCore?: number | null;
   },
 ): void {
   const columns = {
@@ -292,6 +325,9 @@ export function upsertDailyScores(
     activity_score: s.activity,
     steps: s.steps,
     strength_score: s.strength,
+    strength_upper: s.strengthUpper,
+    strength_lower: s.strengthLower,
+    strength_core: s.strengthCore,
   };
   const given = Object.entries(columns).filter(([, v]) => v !== undefined);
   const names = given.map(([k]) => k);

@@ -26,6 +26,11 @@ export function formatWeightCompact(kg: number, units: Units): { value: string; 
   return { value: `${value}${suffix}`, unit: units };
 }
 
+/** A training-time total in hours to one decimal ("12.5 h"). */
+export function formatHours(seconds: number): { value: string; unit: 'h' } {
+  return { value: (seconds / 3600).toFixed(1), unit: 'h' };
+}
+
 /** A duration in whole minutes ("45 min"), or a dash when there is none. The one duration formatter. */
 export function formatMinutes(seconds: number | null): string {
   return seconds === null ? '—' : `${Math.round(seconds / 60)} min`;

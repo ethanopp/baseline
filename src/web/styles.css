@@ -1011,3 +1011,230 @@ button:disabled {
   margin-top: 8px;
   min-height: 44px;
 }
+
+/* The Strength page: rows wrap and every part shrinks to its card, so nothing scrolls sideways at 390 px. */
+.strength-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.strength-card p {
+  margin: 0;
+}
+
+.strength-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.strength-head select {
+  font: inherit;
+  font-size: 0.85rem;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* Tiles to a row as they fit, at least two on a phone. */
+.strength-tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  min-width: 0;
+}
+
+.strength-tiles .kpi {
+  flex: 1 1 8em;
+  min-width: 0;
+}
+
+.strength-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.strength-pills button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.8rem;
+}
+
+.strength-pills button[aria-pressed='true'] {
+  color: #fff;
+  background: var(--border);
+}
+
+.strength-pills button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.strength-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* Scales with its card up to a cap, so on a wide screen the axis text and line stay small. */
+.strength-chart {
+  display: block;
+  height: auto;
+  max-height: 180px;
+  min-width: 0;
+  color: var(--accent);
+}
+
+.strength-chart .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.strength-chart .axis {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.strength-chart stop {
+  stop-color: currentColor;
+}
+
+.strength-chart .line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.strength-chart .dot {
+  fill: currentColor;
+}
+
+/* The three region charts side by side, stacked on a phone. */
+.strength-regions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (max-width: 600px) {
+  .strength-regions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.strength-lists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  min-width: 0;
+}
+
+.strength-list {
+  flex: 1 1 10em;
+  min-width: 0;
+}
+
+.strength-list ol {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.strength-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+
+.strength-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.strength-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Name, then the bar taking what is left, then the figure; the bar drops to its own line when the name is long. */
+.strength-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.strength-name {
+  flex: 0 1 8em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.strength-bar {
+  flex: 1 1 6em;
+  min-width: 0;
+  height: 8px;
+}
+
+.strength-bar .track {
+  fill: var(--border);
+}
+
+.strength-bar .fill {
+  fill: var(--accent);
+}
+
+.strength-value {
+  min-width: 0;
+  font-weight: 600;
+}
+
+.strength-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: var(--border);
+}

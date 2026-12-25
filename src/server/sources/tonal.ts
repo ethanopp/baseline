@@ -13,8 +13,11 @@
  */
 import type { Database } from 'bun:sqlite';
 import {
+  type MuscleScore,
+  type Region,
   localDate,
   readCursor,
+  replaceMuscleScores,
   replaceStrengthSets,
   replaceWorkoutSets,
   upsertDailyScores,
@@ -68,6 +71,8 @@ const WRONG_SIGN_IN = "Tonal didn't accept that email and password; check them a
 /** Tonal reports weight, volume and estimated one-rep max in pounds. */
 const LB_PER_KG = 2.20462262;
 const SOURCE = 'tonal';
+/** Tonal's body region names (compared lower-cased) and the region each is stored as. */
+const REGION_NAMES: Readonly<Record<string, Region>> = { upper: 'upper', lower: 'lower', core: 'core' };
 const LABEL = 'Tonal';
 export const NOTICE =
   "Tonal has no public API. Baseline signs in the way Tonal's app does; this is unofficial and may stop working. " +
@@ -339,14 +344,35 @@ function workout(w: Item | undefined) {
 }
 
 function historyEntry(e: Item) {
-  return { at: str(e.activityTime) ?? str(e.createdAt), overall: num(e.overall) };
+  return {
+    at: str(e.activityTime) ?? str(e.createdAt),
+    overall: num(e.overall),
+    upper: num(e.upper),
+    lower: num(e.lower),
+    core: num(e.core),
+  };
+}
+
+/** Each muscle's current score, from the regions upper, lower and core; any other region is skipped. */
+function currentScores(doc: unknown): MuscleScore[] {
+  const regions = Array.isArray(doc) ? (doc as Item[]) : [];
+  return regions.flatMap((r) => {
+    const region = REGION_NAMES[(str(r.strengthBodyRegion) ?? '').toLowerCase()];
+    const muscles = Array.isArray(r.familyActivity) ? (r.familyActivity as Item[]) : [];
+    if (!region) return [];
+    return muscles.flatMap((f) => {
+      const muscle = str(f.strengthFamily);
+      const score = num(f.score);
+      return muscle === null || score === null ? [] : [{ muscle, region, score, updatedAt: str(f.updatedAt) }];
+    });
+  });
 }
 // ---------------------------------------------------------------------------------
 
 /** Pounds as kg; Tonal's 0 (or less) means no value, as no set lifts nothing. */
 const kg = (lb: number | null): number | null => (lb === null || lb <= 0 ? null : lb / LB_PER_KG);
 
-/** Rebuild Tonal's workout summaries, sets, movements and daily strength scores from its raw records; idempotent. */
+/** Rebuild Tonal's workout summaries, sets, movements, daily strength scores and muscle scores from its raw records; idempotent. */
 function normalize(db: Database): void {
   const raw = (kind: string) =>
     db
@@ -410,11 +436,23 @@ function normalize(db: Database): void {
     for (const r of raw('movement')) {
       upsertMovement(db, { source: SOURCE, vendorId: r.vendor_id, ...movement(JSON.parse(r.payload) as Item) });
     }
-    // Oldest first, so a day's last entry is the one kept.
+    // Oldest first, so a day's last entry is the one kept, for the overall score and every region.
     const entries = raw('strength_score_history')
       .map((r) => historyEntry(JSON.parse(r.payload) as Item))
-      .filter((e): e is { at: string; overall: number } => e.at !== null && e.overall !== null)
+      .filter((e): e is ReturnType<typeof historyEntry> & { at: string; overall: number } => e.at !== null && e.overall !== null)
       .sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
-    for (const e of entries) upsertDailyScores(db, { source: SOURCE, day: localDate(new Date(e.at)), strength: e.overall });
+    for (const e of entries) {
+      upsertDailyScores(db, {
+        source: SOURCE,
+        day: localDate(new Date(e.at)),
+        strength: e.overall,
+        strengthUpper: e.upper,
+        strengthLower: e.lower,
+        strengthCore: e.core,
+      });
+    }
+    // No current record yet leaves the muscles as they were.
+    const current = raw('strength_score_current')[0];
+    if (current) replaceMuscleScores(db, SOURCE, currentScores(JSON.parse(current.payload)));
   })();
 }

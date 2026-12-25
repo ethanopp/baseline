@@ -201,6 +201,11 @@ export function workoutSources(db: Database, connected: readonly SourceId[]): So
   return connected.filter((s) => recorded.has(s));
 }
 
+/** Whole percent from `baseline` to `value`; null when either is missing or the baseline is zero. */
+export function percentChange(value: number | null, baseline: number | null): number | null {
+  return value === null || baseline === null || baseline === 0 ? null : Math.round(((value - baseline) / baseline) * 100);
+}
+
 const sum = (vs: number[]) => vs.reduce((a, b) => a + b, 0);
 const AGGREGATE = {
   mean: (vs: number[]) => sum(vs) / vs.length,
@@ -283,10 +288,7 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
         unit: spec.unit,
         value,
         source,
-        change:
-          value === null || baseline === null || baseline === 0
-            ? null
-            : Math.round(((value - baseline) / baseline) * 100),
+        change: percentChange(value, baseline),
         against: spec.against,
         neutral: 'neutral' in spec && spec.neutral,
       },

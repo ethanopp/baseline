@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import {
-  MOVEMENT_RANGES,
   type MovementProgress,
-  type MovementRangeId,
   type MovementRow,
   type ValueBasis,
 } from '../server/analytics/movements';
+import { RANGES, type RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
 import { niceStep, smoothPath } from './chart';
 import { formatDay, formatWeight, toUnits } from './units';
@@ -196,8 +195,8 @@ export function MovementProgressCard({
   units,
 }: {
   progress: MovementProgress;
-  range: MovementRangeId;
-  onRange: (r: MovementRangeId) => void;
+  range: RangeId;
+  onRange: (r: RangeId) => void;
   units: Units;
 }) {
   const { lowKg, highKg, changeKg } = progress;
@@ -206,7 +205,7 @@ export function MovementProgressCard({
       <h2 className="label">{movementName(progress)}</h2>
       <p className="movement-basis">{BASIS[progress.basis]}</p>
       <div className="segmented" role="group" aria-label="Range">
-        {MOVEMENT_RANGES.map((r) => (
+        {RANGES.map((r) => (
           <button key={r.id} type="button" aria-pressed={r.id === range} onClick={() => onRange(r.id)}>
             {r.label}
           </button>
@@ -253,9 +252,9 @@ export function MovementsPage({
   movements: readonly MovementRow[];
   progress: MovementProgress | null;
   selected: string | null;
-  range: MovementRangeId;
+  range: RangeId;
   onSelect: (id: string) => void;
-  onRange: (r: MovementRangeId) => void;
+  onRange: (r: RangeId) => void;
   units: Units;
 }) {
   const [filter, setFilter] = useState<MovementFilter>(ALL);
