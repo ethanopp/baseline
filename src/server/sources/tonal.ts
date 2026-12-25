@@ -330,12 +330,19 @@ function set(s: Item) {
   return { movementId: str(s.movementId), weightLb: num(s.weight), reps: num(s.repCount), oneRepMaxLb: num(s.oneRepMax) };
 }
 
-/** A movement record; its id is the raw record's key. */
+/**
+ * A movement record; its id is the raw record's key. Equipment follows ts-tonal-client's movement type:
+ * on the machine (`onMachine`), the attachment `onMachineInfo.accessory`, else 'Machine'; then any
+ * `offMachineAccessory` (a bench, say), joined with ', '. Off the machine with no accessory, none.
+ */
 function movement(m: Item) {
+  const info = m.onMachineInfo && typeof m.onMachineInfo === 'object' ? (m.onMachineInfo as Item) : {};
+  const onMachine = m.onMachine === true ? (str(info.accessory) ?? 'Machine') : null;
+  const equipment = [...new Set([onMachine, str(m.offMachineAccessory)].filter((e) => e !== null))];
   return {
     name: str(m.name),
     muscleGroups: Array.isArray(m.muscleGroups) ? m.muscleGroups.filter((g): g is string => typeof g === 'string' && g !== '') : [],
-    equipment: str(m.accessory),
+    equipment: equipment.length ? equipment.join(', ') : null,
   };
 }
 
