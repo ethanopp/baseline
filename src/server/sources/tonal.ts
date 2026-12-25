@@ -16,12 +16,14 @@ import {
   localDate,
   readCursor,
   replaceStrengthSets,
+  replaceWorkoutSets,
   upsertDailyScores,
   upsertMovement,
   upsertRaw,
   upsertWorkoutSummary,
   writeCursor,
 } from '../db';
+import { type MuscleId, muscleOf } from '../muscles';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
@@ -353,6 +355,13 @@ function normalize(db: Database): void {
       )
       .all(SOURCE, kind);
   const workouts = new Map(raw('workout').map((r) => [r.vendor_id, JSON.parse(r.payload) as Item]));
+  // A movement Tonal did not serve (or no movements at all) gives its sets no muscles.
+  const muscles = new Map<string, MuscleId[]>(
+    raw('movement').map((r) => {
+      const groups = movement(JSON.parse(r.payload) as Item).muscleGroups;
+      return [r.vendor_id, [...new Set(groups.map(muscleOf).filter((m) => m !== null))]];
+    }),
+  );
   db.transaction(() => {
     for (const r of raw('workout_activity')) {
       const a = activity(JSON.parse(r.payload) as Item);
@@ -389,7 +398,14 @@ function normalize(db: Database): void {
         program: a.category,
         exerciseCount: a.movements || null,
         volumeKg: a.volumeLb === null ? null : a.volumeLb / LB_PER_KG,
+        hrSeries: null,
       });
+      replaceWorkoutSets(
+        db,
+        SOURCE,
+        a.id,
+        a.sets.map((s) => ({ movementId: s.movementId, muscles: (s.movementId && muscles.get(s.movementId)) || [] })),
+      );
     }
     for (const r of raw('movement')) {
       upsertMovement(db, { source: SOURCE, vendorId: r.vendor_id, ...movement(JSON.parse(r.payload) as Item) });

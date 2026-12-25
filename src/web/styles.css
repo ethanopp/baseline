@@ -7,6 +7,11 @@
   --accent: #5b84b1;
   --increase: #5fa877;
   --decrease: #e08a3c;
+  /* The muscle map: a dark grey body, muscles in two strengths of muted green. */
+  --body: #2a2d33;
+  --muscle-fresh: #353941;
+  --muscle-light: #4f6b58;
+  --muscle-strong: #6f9d7c;
   color-scheme: dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
@@ -489,6 +494,83 @@ button:disabled {
 .chip.empty {
   background: none;
   color: var(--muted);
+}
+
+/* The muscle load card: two figures side by side that scale by their viewBox to the card. */
+.muscles {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.muscles p {
+  margin: 0;
+}
+
+.muscle-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.muscle-figure {
+  display: block;
+  height: auto;
+  max-height: 320px;
+}
+
+.muscle-figure .body {
+  fill: var(--body);
+}
+
+.muscle path {
+  fill: var(--muscle-fresh);
+  stroke: var(--card);
+  stroke-width: 0.6;
+}
+
+.muscle.light path {
+  fill: var(--muscle-light);
+}
+
+.muscle.strong path {
+  fill: var(--muscle-strong);
+}
+
+.muscle {
+  cursor: pointer;
+}
+
+.muscle[aria-pressed='true'] path {
+  stroke: var(--text);
+}
+
+.muscle:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.muscle-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.muscle-workouts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.muscle-workouts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
 }
 
 /* Workout History: rows wrap rather than widen, so nothing scrolls sideways at 390 px. */

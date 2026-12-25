@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import type { CardioEffort } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
+import type { MuscleMap } from '../server/analytics/muscles';
 import {
   DEFAULT_MOVEMENT_RANGE,
   type MovementProgress,
@@ -10,11 +11,12 @@ import {
 } from '../server/analytics/movements';
 import type { KpiSection } from '../server/analytics/overview';
 import type { WorkoutHistory } from '../server/analytics/workouts';
-import type { Settings, Units } from '../server/settings';
+import type { MaxHeartRate, Settings, Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
+import { MuscleMapCard } from './MuscleMap';
 import { MovementsPage } from './Movements';
 import { Overview } from './Overview';
 import { type PageId, tabsFor, viewFor } from './pages';
@@ -96,6 +98,7 @@ export function App() {
   const [kpis, setKpis] = useState<KpiSection[]>([]);
   const [effort, setEffort] = useState<CardioEffort | null>(null);
   const [activity, setActivity] = useState<ActivityYear | null>(null);
+  const [muscles, setMuscles] = useState<MuscleMap | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
   const [historyQuery, setHistoryQuery] = useState<HistoryQuery>({ type: null, pages: 1 });
@@ -164,6 +167,7 @@ export function App() {
       const k = await getJson<KpiSection[]>('/api/kpis');
       const e = await getJson<CardioEffort | null>('/api/cardio-effort');
       const a = await getJson<ActivityYear | null>('/api/activity');
+      const m = await getJson<MuscleMap | null>('/api/muscles');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
       const mv = await getJson<MovementRow[]>('/api/movements');
@@ -175,6 +179,7 @@ export function App() {
       setKpis(k);
       setEffort(e);
       setActivity(a);
+      setMuscles(m);
       if (saveCount.current === savesBefore) {
         setSettings(st);
         setMeasureSources(ms);
@@ -255,6 +260,22 @@ export function App() {
     }
   };
 
+  // The muscle map reads the setting on request, so re-reading once it is saved is all it takes.
+  const saveMaxHeartRate = async (maxHeartRate: MaxHeartRate | null) => {
+    saveCount.current++;
+    setSaving(true);
+    try {
+      setSettings(await saveSettings({ maxHeartRate }));
+      setError(null);
+    } catch (err) {
+      setError({ title: 'Could not save', message: `Your heart rate was not saved: ${String(err)}` });
+      return;
+    } finally {
+      setSaving(false);
+    }
+    void load();
+  };
+
   // Every figure resolves on read, so re-reading once the order is saved is all it takes.
   const reorder = async (id: MeasureId, order: SourceId[]) => {
     saveCount.current++;
@@ -310,6 +331,8 @@ export function App() {
               units={settings.units}
               saving={saving}
               onChoose={chooseUnits}
+              maxHeartRate={settings.maxHeartRate}
+              onSaveMaxHeartRate={saveMaxHeartRate}
               measureSources={measureSources}
               onReorder={reorder}
               sources={sources ?? []}
@@ -324,6 +347,7 @@ export function App() {
                 kpis={kpis}
                 effort={effort}
                 activity={activity}
+                muscles={muscles}
                 weights={weights}
                 units={settings.units}
                 onSync={sync}
@@ -363,6 +387,7 @@ function PageView({
   kpis,
   effort,
   activity,
+  muscles,
   weights,
   units,
   onSync,
@@ -374,6 +399,7 @@ function PageView({
   kpis: KpiSection[];
   effort: CardioEffort | null;
   activity: ActivityYear | null;
+  muscles: MuscleMap | null;
   weights: WeightReading[];
   units: Units;
   onSync: (id: SourceId) => void;
@@ -390,6 +416,7 @@ function PageView({
           weights={weights}
           units={units}
           onSync={onSync}
+          soreness={muscles && <MuscleMapCard data={muscles} />}
           cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
         />
       );

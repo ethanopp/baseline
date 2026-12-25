@@ -1,7 +1,8 @@
 import type { MeasureId, MeasureSources as Section } from '../server/analytics/measures';
-import { UNITS, type Units } from '../server/settings';
+import { type MaxHeartRate, UNITS, type Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import { ConnectForm } from './ConnectForm';
+import { HeartRateSetting } from './HeartRateSetting';
 import { MeasureSources } from './MeasureSources';
 
 /** A label for every unit; the type makes a new unit name its label here. */
@@ -12,6 +13,9 @@ type Props = {
   units: Units;
   saving: boolean;
   onChoose: (units: Units) => void;
+  /** The max heart rate or birthday the server has saved. */
+  maxHeartRate: MaxHeartRate | null;
+  onSaveMaxHeartRate: (value: MaxHeartRate | null) => void;
   measureSources: Section[];
   onReorder: (id: MeasureId, order: SourceId[]) => void;
   sources: SourceStatus[];
@@ -24,6 +28,8 @@ export function SettingsScreen({
   units,
   saving,
   onChoose,
+  maxHeartRate,
+  onSaveMaxHeartRate,
   measureSources,
   onReorder,
   sources,
@@ -56,6 +62,7 @@ export function SettingsScreen({
           ))}
         </fieldset>
       </section>
+      <HeartRateSetting value={maxHeartRate} saving={saving} onSave={onSaveMaxHeartRate} />
       <MeasureSources section={measureSources} saving={saving} onReorder={onReorder} />
     </>
   );

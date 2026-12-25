@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './db';
-import { parseSettingsPatch, readSettings } from './settings';
+import { type MaxHeartRate, parseSettingsPatch, readSettings } from './settings';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -19,7 +19,7 @@ describe('settings', () => {
   test('a stored value that fails its check, or a key nobody knows, reads as the default', () => {
     const db = openDb(tempDir());
     db.run(`INSERT INTO settings (key, value) VALUES ('units', '"stone"'), ('later', '1')`);
-    expect(readSettings(db)).toEqual({ units: 'lb', measureSources: {} });
+    expect(readSettings(db)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null });
   });
 
   test('measure sources are kept as stored when shaped as lists of names, ignored otherwise', () => {
@@ -28,6 +28,42 @@ describe('settings', () => {
     expect(readSettings(db).measureSources).toEqual({ sleepScore: ['withings', 'oura'] });
     db.run(`UPDATE settings SET value = '{"sleepScore":"withings"}' WHERE key = 'measureSources'`);
     expect(readSettings(db).measureSources).toEqual({});
+  });
+
+  test('max heart rate is a whole bpm from 100 to 230, or a real birthday from 1900 to today, or null', () => {
+    const accepted: (MaxHeartRate | null)[] = [
+      { kind: 'max', bpm: 100 },
+      { kind: 'max', bpm: 230 },
+      { kind: 'birthday', date: '1985-02-28' },
+      { kind: 'birthday', date: '1900-01-01' },
+      null,
+    ];
+    for (const ok of accepted) {
+      expect(parseSettingsPatch({ maxHeartRate: ok })).toEqual({ ok: true, patch: { maxHeartRate: ok } });
+    }
+    for (const bad of [
+      { kind: 'max', bpm: 99 },
+      { kind: 'max', bpm: 231 },
+      { kind: 'max', bpm: 180.5 },
+      { kind: 'max', bpm: '180' },
+      { kind: 'max', bpm: 180, extra: 1 },
+      { kind: 'birthday', date: '1985-02-30' },
+      { kind: 'birthday', date: '1899-12-31' },
+      { kind: 'birthday', date: '2999-01-01' },
+      { kind: 'birthday', date: '85-02-28' },
+      { kind: 'age', years: 40 },
+      180,
+    ]) {
+      expect(parseSettingsPatch({ maxHeartRate: bad }).ok).toBe(false);
+    }
+  });
+
+  test('a stored max heart rate reads back; a broken one reads as not set', () => {
+    const db = openDb(tempDir());
+    db.run(`INSERT INTO settings (key, value) VALUES ('maxHeartRate', '{"kind":"max","bpm":185}')`);
+    expect(readSettings(db).maxHeartRate).toEqual({ kind: 'max', bpm: 185 });
+    db.run(`UPDATE settings SET value = '{"kind":"max","bpm":500}' WHERE key = 'maxHeartRate'`);
+    expect(readSettings(db).maxHeartRate).toBeNull();
   });
 
   test('a change must name known settings with valid values', () => {

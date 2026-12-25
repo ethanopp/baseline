@@ -114,6 +114,7 @@ describe('app', () => {
       program: null,
       exerciseCount: null,
       volumeKg: null,
+      hrSeries: null,
     });
     expect(await get()).toBeNull();
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
@@ -308,6 +309,7 @@ describe('connecting Oura', () => {
         program: null,
         exerciseCount: null,
         volumeKg: null,
+        hrSeries: null,
       });
     }
     const app = createApp(ctxFor(db));
@@ -423,16 +425,26 @@ describe('settings', () => {
     const dir = tempDir();
     const db = openDb(dir);
     const app = createApp(ctxFor(db));
-    expect(await get(app)).toEqual({ units: 'lb', measureSources: {} });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null });
     const res = await put(app, JSON.stringify({ units: 'kg' }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ units: 'kg', measureSources: {} });
-    expect(await get(app)).toEqual({ units: 'kg', measureSources: {} });
+    expect(await res.json()).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null });
+    expect(await get(app)).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null });
     db.close();
 
     const again = openDb(dir);
     cleanups.push(() => again.close());
-    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg', measureSources: {} });
+    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null });
+  });
+
+  test('a max heart rate or a birthday is saved and read back, and clearing it sets it back to none', async () => {
+    const app = createApp(ctxFor(openDb(tempDir())));
+    for (const maxHeartRate of [{ kind: 'max', bpm: 186 }, { kind: 'birthday', date: '1985-02-28' }, null]) {
+      const res = await put(app, JSON.stringify({ maxHeartRate }));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ maxHeartRate });
+      expect(await get(app)).toMatchObject({ maxHeartRate });
+    }
   });
 
   test('an invalid change is refused with a reason and changes nothing', async () => {
@@ -442,7 +454,7 @@ describe('settings', () => {
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: string }).error).toBeTruthy();
     }
-    expect(await get(app)).toEqual({ units: 'lb', measureSources: {} });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null });
   });
 });
 
@@ -559,6 +571,7 @@ describe('measure sources', () => {
         program: null,
         exerciseCount: null,
         volumeKg: null,
+        hrSeries: null,
       });
     }
     const app = createApp(ctxFor(db));

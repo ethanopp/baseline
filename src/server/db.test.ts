@@ -10,6 +10,7 @@ import {
   daysUsed,
   openDb,
   recordEvent,
+  replaceWorkoutSets,
   upsertRaw,
   weekStart,
 } from './db';
@@ -88,6 +89,7 @@ describe('schema', () => {
       'strength_sets',
       'sync_cursors',
       'sync_runs',
+      'workout_sets',
       'workout_summaries',
     ]);
     expect(db.query('SELECT source, connected_at FROM connections').all()).toEqual([
@@ -112,11 +114,30 @@ describe('schema', () => {
 
     const db = openDb(dir);
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(workout_summaries)').all().map((c) => c.name);
-    expect(columns.slice(-4)).toEqual(['custom', 'program', 'exercise_count', 'volume_kg']);
-    expect(db.query('SELECT vendor_id, duration_s, custom, program, exercise_count, volume_kg FROM workout_summaries').all()).toEqual([
-      { vendor_id: 'w1', duration_s: 1800, custom: null, program: null, exercise_count: null, volume_kg: null },
+    expect(columns.slice(-5)).toEqual(['custom', 'program', 'exercise_count', 'volume_kg', 'hr_series']);
+    expect(
+      db.query('SELECT vendor_id, duration_s, custom, program, exercise_count, volume_kg, hr_series FROM workout_summaries').all(),
+    ).toEqual([
+      { vendor_id: 'w1', duration_s: 1800, custom: null, program: null, exercise_count: null, volume_kg: null, hr_series: null },
     ]);
     db.close();
+  });
+
+  test("writing a workout's sets replaces them, so writing twice leaves the same rows", () => {
+    const db = openDb(tempDir());
+    const sets = [
+      { movementId: 'mv-bench', muscles: ['chest' as const, 'triceps' as const] },
+      { movementId: null, muscles: [] },
+    ];
+    replaceWorkoutSets(db, 'tonal', 'a1', [{ movementId: 'old', muscles: ['quads'] }, ...sets]);
+    replaceWorkoutSets(db, 'tonal', 'a1', sets);
+    replaceWorkoutSets(db, 'tonal', 'a1', sets);
+    replaceWorkoutSets(db, 'tonal', 'a2', [{ movementId: 'mv-row', muscles: ['lats'] }]);
+    expect(db.query('SELECT * FROM workout_sets ORDER BY vendor_id, idx').all()).toEqual([
+      { source: 'tonal', vendor_id: 'a1', idx: 0, movement_id: 'mv-bench', muscles: '["chest","triceps"]' },
+      { source: 'tonal', vendor_id: 'a1', idx: 1, movement_id: null, muscles: '[]' },
+      { source: 'tonal', vendor_id: 'a2', idx: 0, movement_id: 'mv-row', muscles: '["lats"]' },
+    ]);
   });
 
   test('storing the same raw record twice keeps one row with the latest payload', () => {

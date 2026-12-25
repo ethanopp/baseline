@@ -6,13 +6,43 @@ import type { Database } from 'bun:sqlite';
 export const UNITS = ['lb', 'kg'] as const;
 export type Units = (typeof UNITS)[number];
 
+/** The max heart rates the person can enter, in bpm. */
+export const MAX_HR_BPM = { min: 100, max: 230 } as const;
+
+/** The person's max heart rate, or the birthday (`YYYY-MM-DD`) it is worked out from. */
+export type MaxHeartRate = { kind: 'max'; bpm: number } | { kind: 'birthday'; date: string };
+
 /**
  * Everything the person chooses in the app. `measureSources` maps a measure id to source ids,
- * best first; analytics/measures.ts decides which ids count.
+ * best first; analytics/measures.ts decides which ids count. `maxHeartRate` sets the heart-rate
+ * zones the soreness map estimates effort from (analytics/muscles.ts); null when not set.
  */
-export type Settings = { units: Units; measureSources: Record<string, string[]> };
+export type Settings = { units: Units; measureSources: Record<string, string[]>; maxHeartRate: MaxHeartRate | null };
 
-export const DEFAULT_SETTINGS: Settings = { units: 'lb', measureSources: {} };
+export const DEFAULT_SETTINGS: Settings = { units: 'lb', measureSources: {}, maxHeartRate: null };
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** A real calendar date from 1900-01-01 to today (the machine's own date). */
+function isBirthday(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y = 0, m = 0, d = 0] = value.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return false;
+  const now = new Date();
+  return value >= '1900-01-01' && value <= `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function isMaxHeartRate(value: unknown): value is MaxHeartRate | null {
+  if (value === null) return true;
+  if (typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  const keys = Object.keys(v).sort().join(',');
+  if (v.kind === 'max') {
+    return keys === 'bpm,kind' && Number.isInteger(v.bpm) && (v.bpm as number) >= MAX_HR_BPM.min && (v.bpm as number) <= MAX_HR_BPM.max;
+  }
+  return v.kind === 'birthday' && keys === 'date,kind' && isBirthday(v.date);
+}
 
 /** How each setting's value is checked, whether it comes from a request or from the table. */
 const CHECKS: { [K in keyof Settings]: (value: unknown) => value is Settings[K] } = {
@@ -23,6 +53,7 @@ const CHECKS: { [K in keyof Settings]: (value: unknown) => value is Settings[K] 
     value !== null &&
     !Array.isArray(value) &&
     Object.values(value).every((v) => Array.isArray(v) && v.every((s) => typeof s === 'string')),
+  maxHeartRate: isMaxHeartRate,
 };
 
 function isKey(key: string): key is keyof Settings {

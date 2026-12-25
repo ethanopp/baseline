@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
+import type { MaxHeartRate } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import { SettingsScreen } from './Settings';
 
@@ -26,12 +27,14 @@ const statuses = (tonal: Partial<SourceStatus> = {}): SourceStatus[] =>
     ...(id === 'tonal' ? tonal : {}),
   }));
 
-const screen = (units: 'lb' | 'kg', sources: SourceStatus[] = []) =>
+const screen = (units: 'lb' | 'kg', sources: SourceStatus[] = [], maxHeartRate: MaxHeartRate | null = null) =>
   renderToString(
     <SettingsScreen
       units={units}
       saving={false}
       onChoose={() => {}}
+      maxHeartRate={maxHeartRate}
+      onSaveMaxHeartRate={() => {}}
       measureSources={[]}
       onReorder={() => {}}
       sources={sources}
@@ -44,8 +47,8 @@ test('the units radios show the saved choice, and both are offered', () => {
   const lb = screen('lb');
   expect(lb).toContain('Pounds (lb)');
   expect(lb).toContain('Kilograms (kg)');
-  expect(checked(lb)).toEqual(['lb']);
-  expect(checked(screen('kg'))).toEqual(['kg']);
+  expect(checked(lb)).toEqual(['lb', 'max']);
+  expect(checked(screen('kg'))).toEqual(['kg', 'max']);
 });
 
 test('a source that signs in with a password gets a form with its notice; OAuth sources get none', () => {
@@ -59,4 +62,22 @@ test('a source that signs in with a password gets a form with its notice; OAuth 
 
 test('once connected the form offers to reconnect', () => {
   expect(text(screen('lb', statuses({ connected: true })))).toContain('Reconnect Tonal');
+});
+
+test('the heart rate card offers a max heart rate or a birthday and shows what the server saved', () => {
+  const unset = screen('lb');
+  expect(text(unset)).toContain('Used to estimate effort from heart-rate zones when a workout has no effort score.');
+  expect(text(unset)).toContain('Not set');
+  expect(unset).toMatch(/<input[^>]*type="number"[^>]*min="100"[^>]*max="230"/);
+  expect(unset).toMatch(/<button[^>]*disabled=""[^>]*>Clear/);
+
+  const bpm = screen('lb', [], { kind: 'max', bpm: 182 });
+  expect(text(bpm)).toContain('Max heart rate 182 bpm');
+  expect(bpm).toMatch(/<input[^>]*type="number"[^>]*value="182"/);
+
+  const birthday = screen('lb', [], { kind: 'birthday', date: '1985-03-02' });
+  expect(text(birthday)).toContain('Birthday 1985-03-02');
+  expect(checked(birthday)).toEqual(['lb', 'birthday']);
+  expect(birthday).toMatch(/<input[^>]*type="date"[^>]*value="1985-03-02"/);
+  expect(birthday).not.toMatch(/<button[^>]*disabled=""[^>]*>Clear/);
 });
