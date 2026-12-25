@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { activity } from '../analytics/activity';
+import { movementList } from '../analytics/movements';
 import { workoutHistory } from '../analytics/workouts';
 import { createApp } from '../app';
 import { openDb, readCursor } from '../db';
@@ -60,7 +61,9 @@ const everything = (ctx: SourceContext) => ({
   raw: ctx.db.query("SELECT kind, vendor_id, payload FROM raw_records WHERE source = 'tonal' ORDER BY kind, vendor_id").all(),
   scores: ctx.db.query('SELECT * FROM daily_scores ORDER BY day').all(),
   workouts: ctx.db.query('SELECT * FROM workout_summaries ORDER BY vendor_id').all(),
-  sets: ctx.db.query('SELECT * FROM workout_sets ORDER BY vendor_id, idx').all(),
+  workoutSets: ctx.db.query('SELECT * FROM workout_sets ORDER BY vendor_id, idx').all(),
+  sets: ctx.db.query('SELECT * FROM strength_sets ORDER BY activity_id, position').all(),
+  movements: ctx.db.query('SELECT * FROM movements ORDER BY vendor_id').all(),
 });
 const setsOf = (ctx: SourceContext, vendorId: string) =>
   ctx.db
@@ -262,6 +265,45 @@ describe('common records', () => {
       ['mv-squat', ['quads', 'glutes']],
     ]);
     expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(12);
+  });
+
+  test('every set is stored with its weight and one-rep max in kg, and every movement with its groups and equipment', async () => {
+    const { ctx } = await connected();
+    await tonalAdapter.sync(ctx);
+    const sets = ctx.db.query("SELECT * FROM strength_sets WHERE activity_id = 'act-0000' ORDER BY position").all();
+    expect(sets).toEqual(
+      [
+        ['mv-bench', 60, 80],
+        ['mv-bench', 65, 85],
+        ['mv-row', 70, 90],
+        ['mv-squat', 75, 95],
+      ].map(([movementId, weight, oneRepMax], position) => ({
+        source: 'tonal',
+        activity_id: 'act-0000',
+        position,
+        movement_id: movementId,
+        started_at: '2026-06-14T17:00:00.000Z',
+        weight_kg: expect.closeTo((weight as number) / 2.20462262, 6),
+        reps: 10,
+        one_rep_max_kg: expect.closeTo((oneRepMax as number) / 2.20462262, 6),
+      })),
+    );
+    expect(count(ctx, 'SELECT count(*) AS n FROM strength_sets')).toBe(12);
+    expect(ctx.db.query('SELECT * FROM movements ORDER BY vendor_id').all()).toEqual([
+      { source: 'tonal', vendor_id: 'mv-bench', name: 'Bench Press', muscle_groups: '["Chest","Triceps"]', equipment: 'Smart Handles' },
+      { source: 'tonal', vendor_id: 'mv-row', name: 'Bent Over Row', muscle_groups: '["Back","Biceps"]', equipment: 'Smart Bar' },
+      { source: 'tonal', vendor_id: 'mv-squat', name: 'Goblet Squat', muscle_groups: '["Quads","Glutes"]', equipment: 'Smart Handles' },
+    ]);
+  });
+
+  test('without the movements endpoint, sets are still stored and the list shows them unnamed', async () => {
+    const { ctx } = await connected({ movements404: true });
+    await tonalAdapter.sync(ctx);
+    expect(movementList(ctx.db, ['tonal']).map((m) => [m.id, m.name, m.muscleGroups, m.basis])).toEqual([
+      ['mv-bench', null, [], 'tonal-1rm'],
+      ['mv-row', null, [], 'tonal-1rm'],
+      ['mv-squat', null, [], 'tonal-1rm'],
+    ]);
   });
 
   test("the strength score is each day's last entry", async () => {

@@ -118,6 +118,28 @@ export function openDb(dir: string): Database {
     muscles TEXT NOT NULL,
     PRIMARY KEY (source, vendor_id, idx)
   )`);
+  // One row per strength set, built from raw records by each source's normalizer; weights in kg.
+  db.run(`CREATE TABLE IF NOT EXISTS strength_sets (
+    source TEXT NOT NULL,
+    activity_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    movement_id TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    weight_kg REAL,
+    reps INTEGER,
+    one_rep_max_kg REAL,
+    PRIMARY KEY (source, activity_id, position)
+  )`);
+  db.run('CREATE INDEX IF NOT EXISTS strength_sets_movement ON strength_sets (source, movement_id, started_at)');
+  // What a source says about each movement, built from raw records by its normalizer.
+  db.run(`CREATE TABLE IF NOT EXISTS movements (
+    source TEXT NOT NULL,
+    vendor_id TEXT NOT NULL,
+    name TEXT,
+    muscle_groups TEXT NOT NULL,
+    equipment TEXT,
+    PRIMARY KEY (source, vendor_id)
+  )`);
   // The person's choices, one row per key; the value is JSON that settings.ts owns.
   db.run(`CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -208,6 +230,47 @@ export function replaceWorkoutSets(db: Database, source: string, vendorId: strin
   db.query('DELETE FROM workout_sets WHERE source = ? AND vendor_id = ?').run(source, vendorId);
   const insert = db.query('INSERT INTO workout_sets (source, vendor_id, idx, movement_id, muscles) VALUES (?, ?, ?, ?, ?)');
   sets.forEach((s, i) => insert.run(source, vendorId, i, s.movementId, JSON.stringify(s.muscles)));
+}
+
+/** One set of a strength workout. Weights are in kg; a source that reports pounds converts in its normalizer. */
+export type StrengthSet = {
+  movementId: string;
+  /** The workout's start, ISO-8601 UTC. */
+  startedAt: string;
+  weightKg: number | null;
+  reps: number | null;
+  /** The source's own estimated one-rep max for this set, when it gives one. */
+  oneRepMaxKg: number | null;
+};
+
+/**
+ * The one writer of a workout's sets: replaces all of them, in order, so a shorter list leaves no
+ * stale rows and writing the same sets twice leaves the same rows.
+ */
+export function replaceStrengthSets(db: Database, source: string, activityId: string, sets: readonly StrengthSet[]): void {
+  db.query('DELETE FROM strength_sets WHERE source = ? AND activity_id = ?').run(source, activityId);
+  const insert = db.query(
+    `INSERT INTO strength_sets (source, activity_id, position, movement_id, started_at, weight_kg, reps, one_rep_max_kg)
+     VALUES ($source, $activityId, $position, $movementId, $startedAt, $weightKg, $reps, $oneRepMaxKg)`,
+  );
+  sets.forEach((s, position) => insert.run({ source, activityId, position, ...s }));
+}
+
+/** What a source says about one movement; unknown fields are null, unknown muscle groups empty. */
+export type MovementInfo = {
+  source: string;
+  vendorId: string;
+  name: string | null;
+  muscleGroups: string[];
+  equipment: string | null;
+};
+
+/** The one writer of movement info; a repeat replaces it. */
+export function upsertMovement(db: Database, m: MovementInfo): void {
+  db.query(
+    `INSERT OR REPLACE INTO movements (source, vendor_id, name, muscle_groups, equipment)
+     VALUES ($source, $vendorId, $name, $muscleGroups, $equipment)`,
+  ).run({ ...m, muscleGroups: JSON.stringify(m.muscleGroups) });
 }
 
 /** Upsert a day's measures, changing only the ones given. */

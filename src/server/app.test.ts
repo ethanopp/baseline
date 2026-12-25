@@ -3,9 +3,10 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { MovementProgress, MovementRow } from './analytics/movements';
 import type { WorkoutHistory } from './analytics/workouts';
 import { createApp } from './app';
-import { daysUsed, openDb, upsertDailyScores, upsertWorkoutSummary } from './db';
+import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
@@ -317,6 +318,44 @@ describe('connecting Oura', () => {
     expect([first.workouts.length, first.more]).toEqual([20, true]);
     const both = await list('?pages=2');
     expect([both.workouts.length, both.more]).toEqual([25, false]);
+  });
+});
+
+describe('movements', () => {
+  /** Bench Press at 20 kg 40 days ago and 25 kg 10 days ago, Tonal's one-rep max; Tonal connected unless said. */
+  function movementsApp(connected = true) {
+    const db = openDb(tempDir());
+    if (connected) db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('tonal', NOW.toISOString());
+    upsertMovement(db, { source: 'tonal', vendorId: 'bench', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
+    for (const [daysAgo, kg] of [[40, 20], [10, 25]] as const) {
+      const startedAt = new Date(NOW.getTime() - daysAgo * 86_400_000).toISOString();
+      replaceStrengthSets(db, 'tonal', `act-${daysAgo}`, [{ movementId: 'bench', startedAt, weightKg: kg - 5, reps: 10, oneRepMaxKg: kg }]);
+    }
+    return createApp(ctxFor(db));
+  }
+
+  test('GET /api/movements lists them; GET /api/movements/:id charts one over the range asked for', async () => {
+    const app = movementsApp();
+    const list = (await (await app.request('/api/movements')).json()) as MovementRow[];
+    expect(list.map((m) => [m.id, m.name, m.basis, m.bestKg])).toEqual([['bench', 'Bench Press', 'tonal-1rm', 25]]);
+    const year = (await (await app.request('/api/movements/bench')).json()) as MovementProgress;
+    expect([year.range, year.sessions, year.changeKg]).toEqual(['1y', 2, 5]);
+    const month = (await (await app.request('/api/movements/bench?range=30d')).json()) as MovementProgress;
+    expect([month.range, month.sessions, month.changeKg]).toEqual(['30d', 1, null]);
+  });
+
+  test('an unknown range answers 400, an unknown movement 404', async () => {
+    const app = movementsApp();
+    const bad = await app.request('/api/movements/bench?range=2y');
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: 'Unknown range: 2y' });
+    expect((await app.request('/api/movements/nope')).status).toBe(404);
+  });
+
+  test('without Tonal connected the list is empty and a movement is not found', async () => {
+    const app = movementsApp(false);
+    expect(await (await app.request('/api/movements')).json()).toEqual([]);
+    expect((await app.request('/api/movements/bench')).status).toBe(404);
   });
 });
 
