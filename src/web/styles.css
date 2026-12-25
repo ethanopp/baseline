@@ -832,9 +832,11 @@ button:disabled {
   background: var(--accent);
 }
 
+/* Scales with its card up to a cap, so on a wide screen the axis text and line stay small. */
 .strength-chart {
   display: block;
   height: auto;
+  max-height: 180px;
   min-width: 0;
   color: var(--accent);
 }

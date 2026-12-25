@@ -151,8 +151,11 @@ describe('Strength', () => {
     tonal(db);
     const overall = section(render(db, ['tonal'], { range: 'all' }), 'Progress');
     const upper = section(render(db, ['tonal'], { range: 'all', series: 'upper' }), 'Progress');
-    expect(upper).toMatch(/aria-pressed="true"[^>]*>.*?Upper body</);
-    expect(overall).toMatch(/aria-pressed="true"[^>]*>.*?Overall</);
+    // Each pill's label, with a * when it is pressed.
+    const pills = (html: string) =>
+      [...html.matchAll(/aria-pressed="(true|false)">(?:<span[^>]*><\/span>)?([^<]+)</g)].map(([, on, l]) => `${l}${on === 'true' ? '*' : ''}`);
+    expect(pills(upper)).toEqual(['Overall', 'Upper body*', 'Lower body', 'Core']);
+    expect(pills(overall)).toEqual(['Overall*', 'Upper body', 'Lower body', 'Core']);
     const line = (html: string) => html.match(/class="line" d="([^"]+)"/)?.[1];
     expect(line(upper)).toBeDefined();
     expect(line(upper)).not.toBe(line(overall));

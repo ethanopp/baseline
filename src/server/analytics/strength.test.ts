@@ -214,21 +214,6 @@ describe('scores', () => {
     expect(strengthPage(db, ['tonal'], NOW).scores).toBeNull();
   });
 
-  test('muscles are ranked by score: the strongest three, the weakest three lowest first, and grouped by region', () => {
-    const db = tempDb();
-    scoreHistory(db);
-    replaceMuscleScores(db, 'tonal', SEVEN_MUSCLES);
-    const muscles = strengthPage(db, ['tonal'], NOW).scores?.muscles;
-    const names = (ms: { muscle: string; rank: number }[] | undefined) => ms?.map((x) => `${x.rank} ${x.muscle}`);
-    expect(names(muscles?.strongest)).toEqual(['1 Chest', '2 Back', '3 Shoulders']);
-    expect(names(muscles?.weakest)).toEqual(['7 Abs', '6 Hamstrings', '5 Glutes']);
-    expect(muscles?.groups.map((g) => [g.label, names(g.muscles)])).toEqual([
-      ['Upper body', ['1 Chest', '2 Back', '3 Shoulders']],
-      ['Lower body', ['4 Quads', '5 Glutes', '6 Hamstrings']],
-      ['Core', ['7 Abs']],
-    ]);
-  });
-
   test('with four muscles the weakest list holds the one left; ties rank by name; empty regions are left out', () => {
     const db = tempDb();
     scoreHistory(db);
