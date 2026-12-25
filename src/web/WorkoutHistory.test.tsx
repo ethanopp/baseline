@@ -1,0 +1,161 @@
+import { describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
+import { renderToString } from 'react-dom/server';
+import type { HistoryWorkout, WorkoutHistory } from '../server/analytics/workouts';
+import type { Units } from '../server/settings';
+import type { WorkoutType } from '../server/workout-types';
+import { WorkoutHistoryCard } from './WorkoutHistory';
+
+const base: HistoryWorkout = {
+  id: 'oura:a',
+  source: 'oura',
+  sourceLabel: 'Oura',
+  name: 'Morning run',
+  custom: null,
+  program: null,
+  workoutType: 'cardio',
+  durationS: 2700,
+  exerciseCount: null,
+  volumeKg: null,
+  startedAt: '2026-06-15T10:00:00.000Z',
+  day: '2026-06-15',
+  daysAgo: 0,
+};
+
+const FULL: HistoryWorkout = {
+  ...base,
+  id: 'tonal:b',
+  source: 'tonal',
+  sourceLabel: 'Tonal',
+  name: 'Upper Push',
+  custom: true,
+  program: 'Build Strength',
+  workoutType: 'strength',
+  durationS: 3000,
+  exerciseCount: 8,
+  volumeKg: 12345.6,
+  startedAt: '2026-06-14T10:00:00.000Z',
+  day: '2026-06-14',
+  daysAgo: 1,
+};
+
+const OTHER: HistoryWorkout = {
+  ...base,
+  id: 'oura:c',
+  name: 'yoga',
+  workoutType: 'other',
+  durationS: null,
+  exerciseCount: 1,
+  day: '2026-06-05',
+  daysAgo: 10,
+};
+
+function render(
+  history: WorkoutHistory | null,
+  { type = null, units = 'kg', loading = false }: { type?: WorkoutType | null; units?: Units; loading?: boolean } = {},
+): string {
+  return renderToString(
+    <WorkoutHistoryCard
+      history={history}
+      type={type}
+      onType={() => {}}
+      onMore={() => {}}
+      loading={loading}
+      units={units}
+    />,
+  );
+}
+
+/** The text of the page: tags dropped, entities decoded. */
+const text = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, ' ');
+
+/** Each row's markup, in order. */
+const rows = (html: string) => html.split('<li class="workout-row">').slice(1);
+
+describe('Workout History', () => {
+  test('each row shows name, type, duration, counts, volume, date, days ago and source', () => {
+    const html = render({ workouts: [base, FULL, OTHER], more: false });
+    const [run, lift, yoga] = rows(html).map(text);
+    expect(run).toContain('Morning run');
+    expect(run).toContain('Cardio');
+    expect(run).toContain('45 min');
+    expect(run).toContain('Jun 15');
+    expect(run).toContain('today');
+    expect(run).toContain('Oura');
+    expect(lift).toContain('Upper Push');
+    expect(lift).toContain('Custom');
+    expect(lift).toContain('Build Strength');
+    expect(lift).toContain('Strength');
+    expect(lift).toContain('50 min');
+    expect(lift).toContain('8 exercises');
+    expect(lift).toContain('12345.6 kg');
+    expect(lift).toContain('Jun 14');
+    expect(lift).toContain('1 day ago');
+    expect(lift).toContain('Tonal');
+    expect(yoga).toContain('Other');
+    expect(yoga).toContain('1 exercise ');
+    expect(yoga).toContain('Jun 5');
+    expect(yoga).toContain('10 days ago');
+  });
+
+  test('volume is shown in the chosen unit', () => {
+    expect(text(render({ workouts: [FULL], more: false }, { units: 'lb' }))).toContain('27217.4 lb');
+  });
+
+  test('a field the record lacks leaves nothing in its place', () => {
+    const programWorkout = { ...FULL, id: 'tonal:d', custom: false };
+    const [full, bare, notCustom] = rows(render({ workouts: [FULL, base, programWorkout], more: false }));
+    for (const cls of ['workout-custom', 'workout-program', 'workout-exercises', 'workout-volume']) {
+      expect(full).toContain(`class="${cls}"`);
+      expect(bare).not.toContain(`class="${cls}"`);
+    }
+    // A program workout (custom false) carries no Custom tag either.
+    expect(notCustom).not.toContain('class="workout-custom"');
+    // No duration either: no element, no dash.
+    const [noDuration] = rows(render({ workouts: [OTHER], more: false }));
+    expect(noDuration).not.toContain('workout-duration');
+    expect(noDuration).not.toContain('—');
+  });
+
+  test('"Show more" appears only when there are more, and waits while loading', () => {
+    expect(render({ workouts: [base], more: false })).not.toContain('Show more');
+    expect(render({ workouts: [base], more: true })).toMatch(/<button[^>]*class="workouts-more"[^>]*>Show more/);
+    expect(render({ workouts: [base], more: true }, { loading: true })).toMatch(/<button[^>]*disabled=""[^>]*>Show more/);
+  });
+
+  test('the type filter marks the current choice', () => {
+    const pressed = (html: string) => [...html.matchAll(/aria-pressed="true"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(pressed(render({ workouts: [], more: false }))).toEqual(['All']);
+    expect(pressed(render({ workouts: [], more: false }, { type: 'strength' }))).toEqual(['Strength']);
+  });
+
+  test('an empty list says so, naming the filter', () => {
+    expect(text(render({ workouts: [], more: false }))).toContain('No workouts yet');
+    expect(text(render({ workouts: [], more: false }, { type: 'cardio' }))).toContain('No cardio workouts');
+  });
+
+  // No browser runs in the tests, so this is a static check of what would make a row wider than a phone.
+  test('at 390 px wide: rows wrap and nothing sets a width wider than the card', async () => {
+    const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
+    const rule = (selector: string) => {
+      const m = css.match(new RegExp(`(?:^|\\n)${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`));
+      if (!m?.[1]) throw new Error(`no rule for ${selector}`);
+      return m[1];
+    };
+    for (const selector of ['.workouts-head', '.workout-row', '.workout-facts']) {
+      expect(rule(selector)).toContain('flex-wrap: wrap');
+      expect(rule(selector)).toContain('min-width: 0');
+    }
+    expect(rule('.workout-main')).toContain('min-width: 0');
+    const workoutRules = [...css.matchAll(/\.workouts?[\w-]*[^{]*\{([^}]*)\}/g)].map((m) => m[1] ?? '');
+    for (const body of workoutRules) {
+      for (const [, px] of body.matchAll(/(?:^|\s)(?:min-)?width:\s*(\d+)px/g)) expect(Number(px)).toBeLessThanOrEqual(358);
+      expect(body).not.toContain('nowrap');
+    }
+    expect(render({ workouts: [FULL, base, OTHER], more: true })).not.toContain('style=');
+  });
+});

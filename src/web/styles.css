@@ -489,6 +489,115 @@ button:disabled {
   color: var(--muted);
 }
 
+/* Workout History: rows wrap rather than widen, so nothing scrolls sideways at 390 px. */
+.workouts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.workouts p {
+  margin: 0;
+}
+
+.workouts-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+/* The filter keeps its natural width and wraps below the label rather than squeezing its buttons. */
+.workouts-head .segmented {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+}
+
+.workouts-head .segmented button {
+  flex: 1 0 auto;
+}
+
+.workout-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.workout-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.workout-main {
+  display: flex;
+  flex: 1 1 12em;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.workout-name,
+.workout-program {
+  overflow-wrap: anywhere;
+}
+
+.workout-custom {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.workout-program {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.workout-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.workout-facts .chip {
+  color: var(--text);
+}
+
+.workout-when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  text-align: right;
+}
+
+.workout-source {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  background: var(--border);
+}
+
+.workouts-more {
+  align-self: center;
+}
+
 /* The activity heatmap: the grid scrolls inside its own card, so the page never scrolls sideways. */
 .heatmap {
   min-width: 0;

@@ -121,6 +121,10 @@ describe('activity', () => {
       maxHr: null,
       output: null,
       effort: null,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
     });
   }
 

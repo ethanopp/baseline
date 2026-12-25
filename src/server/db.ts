@@ -100,6 +100,10 @@ export function openDb(dir: string): Database {
     effort REAL,
     PRIMARY KEY (source, vendor_id)
   )`);
+  addColumnIfMissing(db, 'workout_summaries', 'custom', 'INTEGER');
+  addColumnIfMissing(db, 'workout_summaries', 'program', 'TEXT');
+  addColumnIfMissing(db, 'workout_summaries', 'exercise_count', 'INTEGER');
+  addColumnIfMissing(db, 'workout_summaries', 'volume_kg', 'REAL');
   db.run('CREATE INDEX IF NOT EXISTS workout_summaries_started ON workout_summaries (started_at)');
   // The person's choices, one row per key; the value is JSON that settings.ts owns.
   db.run(`CREATE TABLE IF NOT EXISTS settings (
@@ -153,16 +157,23 @@ export type WorkoutSummary = {
   maxHr: number | null;
   output: number | null;
   effort: number | null;
+  /** Whether the person made the workout themselves rather than taking it from a program. */
+  custom: boolean | null;
+  /** The program, series or category the workout belongs to. */
+  program: string | null;
+  exerciseCount: number | null;
+  /** Total volume lifted, in kg; a source that reports pounds converts in its normalizer. */
+  volumeKg: number | null;
 };
 
 /** The one writer of the common workout record; a repeat replaces it. */
 export function upsertWorkoutSummary(db: Database, w: WorkoutSummary): void {
   db.query(
     `INSERT OR REPLACE INTO workout_summaries (source, vendor_id, started_at, ended_at, kind, workout_type, name,
-       duration_s, calories, distance_m, avg_hr, max_hr, output, effort)
+       duration_s, calories, distance_m, avg_hr, max_hr, output, effort, custom, program, exercise_count, volume_kg)
      VALUES ($source, $vendorId, $startedAt, $endedAt, $kind, $workoutType, $name,
-       $durationS, $calories, $distanceM, $avgHr, $maxHr, $output, $effort)`,
-  ).run(w);
+       $durationS, $calories, $distanceM, $avgHr, $maxHr, $output, $effort, $custom, $program, $exerciseCount, $volumeKg)`,
+  ).run({ ...w, custom: w.custom === null ? null : w.custom ? 1 : 0 });
 }
 
 /** Upsert a day's measures, changing only the ones given. */
@@ -223,6 +234,11 @@ const atMidnight = (day: string): Date => {
 export function addDays(day: string, n: number): string {
   const d = atMidnight(day);
   return localDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
+}
+
+/** Whole calendar days from `from` to `to` (server-local `YYYY-MM-DD`); a DST day still counts as one. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((atMidnight(to).getTime() - atMidnight(from).getTime()) / 86_400_000);
 }
 
 /** The Sunday starting the week that holds `day`: weeks are server-local and start on Sunday. */

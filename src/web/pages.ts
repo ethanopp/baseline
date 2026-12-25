@@ -1,13 +1,16 @@
 import type { SourceId } from '../server/sources';
 
-export type PageId = 'overview';
-export type IconName = 'overview' | 'settings' | 'cardio';
+export type PageId = 'overview' | 'workouts';
+export type IconName = 'overview' | 'settings' | 'cardio' | 'workouts';
 
 /** A page of the app. Without `anyOf` it is always shown; with it, when any listed source is connected. */
 export type Page = { id: PageId; label: string; icon: IconName; anyOf?: readonly SourceId[] };
 
 /** The one list of pages, in tab order. A page whose sources are all unconnected has no tab. */
-export const PAGES: readonly Page[] = [{ id: 'overview', label: 'Overview', icon: 'overview' }];
+export const PAGES: readonly Page[] = [
+  { id: 'overview', label: 'Overview', icon: 'overview' },
+  { id: 'workouts', label: 'Workout History', icon: 'workouts', anyOf: ['oura', 'tonal', 'peloton'] },
+];
 
 /** The tabs for the connected sources, in table order. `pages` is a parameter for the tests only. */
 export function tabsFor(connected: readonly SourceId[], pages: readonly Page[] = PAGES): Page[] {

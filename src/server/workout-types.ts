@@ -3,7 +3,9 @@
  * Tonal and Peloton later) and Phase 6's same-kind check read it. A draft: correct it from the
  * kinds real data shows (`SELECT DISTINCT kind FROM workout_summaries`).
  */
-export type WorkoutType = 'strength' | 'cardio' | 'other';
+/** The one list of workout types, in display order; `WorkoutType` is derived from it. */
+export const WORKOUT_TYPES = ['strength', 'cardio', 'other'] as const;
+export type WorkoutType = (typeof WORKOUT_TYPES)[number];
 
 /** Keys are normalized: lowercase letters and digits only. Anything not listed is `other`. */
 const TYPES: Readonly<Record<string, WorkoutType>> = {

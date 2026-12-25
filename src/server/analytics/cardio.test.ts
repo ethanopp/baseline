@@ -147,6 +147,10 @@ describe('cardioEffort', () => {
       maxHr: null,
       output: null,
       effort,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
     });
   }
 

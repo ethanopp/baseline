@@ -364,6 +364,11 @@ function normalize(db: Database): void {
         // Oura reports neither output nor an effort score (only intensity: easy, moderate, hard).
         output: null,
         effort: null,
+        // Oura has no programs, custom workouts, exercises or lifted volume.
+        custom: null,
+        program: null,
+        exerciseCount: null,
+        volumeKg: null,
       });
     }
   })();

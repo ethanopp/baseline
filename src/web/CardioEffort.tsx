@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useRef, useState } from 'react';
 import type { CardioEffort, EffortStatus, EffortWeek } from '../server/analytics/cardio';
 import { Icon } from './Icon';
+import { formatDay, formatMinutes } from './units';
 
 /** The range choices: how many of the latest weeks each shows. 6 months is every week the server sends. */
 const RANGES = [
@@ -16,13 +17,7 @@ const STATUS_TEXT: Record<EffortStatus, string> = {
   below: 'Below your usual range',
 };
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** `YYYY-MM-DD` as "Jun 8", read as a calendar date (never shifted by the browser's zone). */
-const dayText = (day: string) => {
-  const [, m = 1, d = 1] = day.split('-').map(Number);
-  return `${MONTHS[m - 1]} ${d}`;
-};
-const weekText = (w: EffortWeek) => `${dayText(w.start)} – ${dayText(w.end)}`;
+const weekText = (w: EffortWeek) => `${formatDay(w.start)} – ${formatDay(w.end)}`;
 const whole = (n: number) => String(Math.round(n));
 
 // The chart's drawing box; the SVG scales to the card's width.
@@ -63,11 +58,11 @@ function smoothPath(pts: readonly [number, number][]): string {
   return d;
 }
 
-const minutes = (s: number | null) => (s === null ? '—' : `${Math.round(s / 60)} min`);
 const bpm = (hr: number | null) => (hr === null ? '—' : `${Math.round(hr)} bpm`);
+/** The browser-local day a workout started, as "Jun 8". */
 const workoutDay = (iso: string) => {
   const d = new Date(iso);
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  return formatDay(`${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`);
 };
 
 /**
@@ -197,7 +192,7 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
                 <span>{w.name}</span>
                 <span className="note">{`${workoutDay(w.startedAt)} · ${w.sourceLabel}`}</span>
               </div>
-              <span className="note">{minutes(w.durationS)}</span>
+              <span className="note">{formatMinutes(w.durationS)}</span>
               <span className="note">{bpm(w.avgHr)}</span>
               <span className={w.effort === null ? 'chip empty' : 'chip'}>
                 {w.effort === null ? '—' : whole(w.effort)}
