@@ -27,7 +27,12 @@ const statuses = (tonal: Partial<SourceStatus> = {}): SourceStatus[] =>
     ...(id === 'tonal' ? tonal : {}),
   }));
 
-const screen = (units: 'lb' | 'kg', sources: SourceStatus[] = [], maxHeartRate: MaxHeartRate | null = null) =>
+const screen = (
+  units: 'lb' | 'kg',
+  sources: SourceStatus[] = [],
+  maxHeartRate: MaxHeartRate | null = null,
+  workoutKinds: { key: string; label: string }[] = [],
+) =>
   renderToString(
     <SettingsScreen
       units={units}
@@ -35,7 +40,7 @@ const screen = (units: 'lb' | 'kg', sources: SourceStatus[] = [], maxHeartRate: 
       onChoose={() => {}}
       maxHeartRate={maxHeartRate}
       onSaveMaxHeartRate={() => {}}
-      workoutKinds={[]}
+      workoutKinds={workoutKinds}
       excludedKinds={[]}
       onSaveExcludedKinds={() => {}}
       measureSources={[]}
@@ -52,6 +57,12 @@ test('the units radios show the saved choice, and both are offered', () => {
   expect(lb).toContain('Kilograms (kg)');
   expect(checked(lb)).toEqual(['lb', 'max']);
   expect(checked(screen('kg'))).toEqual(['kg', 'max']);
+});
+
+test('the Workout types list shows every kind, ticked when nothing is excluded', () => {
+  const html = screen('lb', [], null, [{ key: 'running', label: 'Running' }]);
+  expect(text(html)).toContain('Workout types');
+  expect(checked(html)).toContain('running');
 });
 
 test('a source that signs in with a password gets a form with its notice; OAuth sources get none', () => {

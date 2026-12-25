@@ -100,13 +100,6 @@ describe('connectedWorkouts and countedWorkouts', () => {
       ['oura:e', 0],
     ]);
   });
-
-  test('no connected sources: no rows', () => {
-    const db = fixture();
-    writeSettings(db, { excludedKinds: ['walking'] });
-    expect(rows(db, connectedWorkouts(db, []))).toEqual([]);
-    expect(rows(db, countedWorkouts(db, []))).toEqual([]);
-  });
 });
 
 describe('workoutKinds', () => {

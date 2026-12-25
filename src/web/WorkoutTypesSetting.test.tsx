@@ -18,14 +18,6 @@ function inputs(node: ReactNode): Box[] {
   return [...own, ...inputs(node.props.children)];
 }
 
-test('every kind is ticked when nothing is excluded', () => {
-  const boxes = inputs(WorkoutTypesSetting({ kinds: KINDS, excludedKinds: [], saving: false, onSave: () => {} }));
-  expect(boxes.map((b) => [b.props.value, b.props.checked])).toEqual([
-    ['running', true],
-    ['walking', true],
-  ]);
-});
-
 test('unticking sends the key added; ticking sends it removed', () => {
   const calls: string[][] = [];
   const onSave = (next: string[]) => calls.push(next);

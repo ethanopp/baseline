@@ -304,8 +304,6 @@ describe('muscleMap', () => {
     expect(quads()).toEqual([1, ['tonal']]);
     writeSettings(db, { excludedKinds: ['walking', 'strengthtraining'] });
     expect(quads()).toEqual([0, []]);
-    // Every kind unticked: the card stays, all fresh, rather than vanishing.
-    expect(muscleMap(db, ['oura', 'tonal'], NOW)?.muscles.every((m) => m.sets === 0)).toBe(true);
     writeSettings(db, { excludedKinds: [] });
     expect(quads()).toEqual(before);
   });

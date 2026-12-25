@@ -15,7 +15,7 @@ const marks = (values: readonly unknown[]) => values.map(() => '?').join(', ');
 /** The raw kinds of the connected sources' workouts whose key the person has unticked. */
 function excludedKinds(db: Database, connected: readonly SourceId[]): string[] {
   const keys = new Set(readSettings(db).excludedKinds);
-  if (keys.size === 0 || connected.length === 0) return [];
+  if (keys.size === 0) return [];
   return db
     .query<{ kind: string }, string[]>(`SELECT DISTINCT kind FROM workout_summaries WHERE source IN (${marks(connected)})`)
     .all(...connected)
@@ -29,7 +29,6 @@ function excludedKinds(db: Database, connected: readonly SourceId[]): string[] {
  * "does this source record workouts at all", which an unticked kind does not change.
  */
 export function connectedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
-  if (connected.length === 0) return { sql: '(SELECT *, 0 AS excluded FROM workout_summaries WHERE 0)', params: [] };
   const excluded = excludedKinds(db, connected);
   const flag = excluded.length ? `kind IN (${marks(excluded)})` : '0';
   return {

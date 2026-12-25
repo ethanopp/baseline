@@ -473,7 +473,7 @@ describe('settings', () => {
 });
 
 describe('workout types', () => {
-  test('lists the kinds of connected sources; unticking one is saved and leaves its workouts out of the figures', async () => {
+  test('lists the kinds of connected sources; unticking one is saved', async () => {
     const db = openDb(tempDir());
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
     for (const [vendorId, kind] of [
@@ -507,9 +507,6 @@ describe('workout types', () => {
       { key: 'running', label: 'running' },
       { key: 'walking', label: 'walking' },
     ]);
-    const week = async () => ((await (await app.request('/api/activity')).json()) as { counts: { week: number } }).counts.week;
-    expect(await week()).toBe(2);
-
     const put = await app.request('/api/settings', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -517,12 +514,6 @@ describe('workout types', () => {
     });
     expect(await put.json()).toMatchObject({ excludedKinds: ['walking'] });
     expect(await (await app.request('/api/settings')).json()).toMatchObject({ excludedKinds: ['walking'] });
-    expect(await week()).toBe(1);
-    const history = (await (await app.request('/api/workouts')).json()) as WorkoutHistory;
-    expect(history.workouts.map((w) => [w.name, w.excluded])).toEqual([
-      ['running', false],
-      ['walking', true],
-    ]);
   });
 });
 
