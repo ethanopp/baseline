@@ -125,7 +125,7 @@ Phases go to the factory one at a time, each sliced into a few work items. Each 
   - [ ] A units setting (pounds or kilograms, default pounds) changes every weight and volume figure in the app and is remembered after a restart.
   - [ ] Tests render the Overview for each combination of connected sources and check what appears and what does not.
   - [ ] At 390 px wide, every screen has no sideways scrolling and every control is reachable.
-- **Before Phase 4 is filed:** Phase 3 is merged and the owner's real Oura data appears in the KPI bar, the heatmap and the cardio effort chart.
+- **Before Phase 4 is filed:** Phase 3 is merged and the owner's real Oura data appears in the KPI bar and the heatmap.
 
 ### Phase 4: Tonal and strength analytics (unofficial)
 
