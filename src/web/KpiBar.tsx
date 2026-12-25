@@ -1,6 +1,6 @@
 import type { KpiAgainst, KpiSection, KpiTile } from '../server/analytics/overview';
 import type { Units } from '../server/settings';
-import { formatWeightCompact } from './units';
+import { formatHours, formatWeightCompact } from './units';
 
 /** A tile's value for display, with its unit; a missing value is a dash. */
 export function formatKpi(tile: KpiTile, units: Units): { value: string; unit: string } {
@@ -10,7 +10,7 @@ export function formatKpi(tile: KpiTile, units: Units): { value: string; unit: s
     case 'kg':
       return formatWeightCompact(v, units);
     case 'seconds':
-      return { value: (v / 3600).toFixed(1), unit: 'h' };
+      return formatHours(v);
     case 'percent':
       return { value: v.toFixed(1), unit: '%' };
     case 'score':
@@ -19,20 +19,27 @@ export function formatKpi(tile: KpiTile, units: Units): { value: string; unit: s
   }
 }
 
-/** Green up, orange down; a neutral measure (body weight) is neither. */
+/** A change's class: green up, orange down, flat for none. */
+export function changeTone(change: number | null): string {
+  if (change === null || change === 0) return 'change flat';
+  return change > 0 ? 'change up' : 'change down';
+}
+
+/** A tile's change class; a neutral measure (body weight) is neither up nor down. */
 export function changeClass(tile: KpiTile): string {
-  if (tile.neutral) return 'change neutral';
-  if (tile.change === null || tile.change === 0) return 'change flat';
-  return tile.change > 0 ? 'change up' : 'change down';
+  return tile.neutral ? 'change neutral' : changeTone(tile.change);
 }
 
 const AGAINST: Record<KpiAgainst, string> = { average: 'vs 30-day avg', previous: 'vs prior 30d' };
 
-function changeText({ change, against }: KpiTile): string {
+/** A whole-percent change for display: an arrow, the size of the change and what it is against. */
+export function formatChange(change: number | null, suffix: string): string {
   if (change === null) return '—';
   const arrow = change > 0 ? '▲ ' : change < 0 ? '▼ ' : '';
-  return `${arrow}${Math.abs(change)}% ${AGAINST[against]}`;
+  return `${arrow}${Math.abs(change)}% ${suffix}`;
 }
+
+const changeText = ({ change, against }: KpiTile): string => formatChange(change, AGAINST[against]);
 
 /**
  * The sections the server built, in its order, one tile per measure. Nothing at all when no

@@ -5,6 +5,7 @@ import { EVENT_TYPES, recordEvent } from './db';
 import { cardioEffort } from './analytics/cardio';
 import { activity } from './analytics/activity';
 import { kpiTiles } from './analytics/overview';
+import { strengthPage } from './analytics/strength';
 import { parseHistoryQuery, workoutHistory } from './analytics/workouts';
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
 import { parseSettingsPatch, readSettings, writeSettings } from './settings';
@@ -117,6 +118,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   // The Overview's cardio effort chart; JSON null when no connected source reports effort.
   app.get('/api/cardio-effort', (c) => c.json(cardioEffort(db, connectedIds(), ctx.now())));
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
+  // The Strength page: every range's figures at once, from stored data only.
+  app.get('/api/strength', (c) => c.json(strengthPage(db, connectedIds(), ctx.now())));
 
   // Workout History: the connected sources' newest workouts, optionally of one type.
   app.get('/api/workouts', (c) => {

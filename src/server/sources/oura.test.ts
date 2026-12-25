@@ -258,6 +258,9 @@ describe('sync', () => {
       activity_score: 60,
       steps: 8000,
       strength_score: null,
+      strength_upper: null,
+      strength_lower: null,
+      strength_core: null,
     });
     expect(count(ctx, 'SELECT count(*) AS n FROM daily_scores')).toBe(40);
 

@@ -84,6 +84,19 @@ export function openDb(dir: string): Database {
   addColumnIfMissing(db, 'daily_scores', 'steps', 'INTEGER');
   // Tonal's overall strength score; REAL because Tonal's scores can be fractional.
   addColumnIfMissing(db, 'daily_scores', 'strength_score', 'REAL');
+  // Tonal's regional strength scores, beside the overall one.
+  addColumnIfMissing(db, 'daily_scores', 'strength_upper', 'REAL');
+  addColumnIfMissing(db, 'daily_scores', 'strength_lower', 'REAL');
+  addColumnIfMissing(db, 'daily_scores', 'strength_core', 'REAL');
+  // A source's current strength score per muscle: a snapshot, replaced whole on each sync.
+  db.run(`CREATE TABLE IF NOT EXISTS muscle_scores (
+    source TEXT NOT NULL,
+    muscle TEXT NOT NULL,
+    region TEXT NOT NULL CHECK (region IN ('upper', 'lower', 'core')),
+    score REAL NOT NULL,
+    updated_at TEXT,
+    PRIMARY KEY (source, muscle)
+  )`);
   // One common summary per training workout, whatever the source (see WorkoutSummary).
   db.run(`CREATE TABLE IF NOT EXISTS workout_summaries (
     source TEXT NOT NULL,
@@ -107,6 +120,17 @@ export function openDb(dir: string): Database {
   addColumnIfMissing(db, 'workout_summaries', 'exercise_count', 'INTEGER');
   addColumnIfMissing(db, 'workout_summaries', 'volume_kg', 'REAL');
   db.run('CREATE INDEX IF NOT EXISTS workout_summaries_started ON workout_summaries (started_at)');
+  // The common workout record's per-movement level (see WorkoutMovement).
+  db.run(`CREATE TABLE IF NOT EXISTS workout_movements (
+    source TEXT NOT NULL,
+    vendor_id TEXT NOT NULL,
+    movement_id TEXT NOT NULL,
+    movement TEXT,
+    muscle_group TEXT,
+    sets INTEGER NOT NULL,
+    volume_kg REAL,
+    PRIMARY KEY (source, vendor_id, movement_id)
+  )`);
   // The person's choices, one row per key; the value is JSON that settings.ts owns.
   db.run(`CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -178,6 +202,51 @@ export function upsertWorkoutSummary(db: Database, w: WorkoutSummary): void {
   ).run({ ...w, custom: w.custom === null ? null : w.custom ? 1 : 0 });
 }
 
+/**
+ * Part of the common workout record, for a source that knows it: what one workout did per movement.
+ * Keyed by the workout's `source` and `vendorId` in workout_summaries; a field the source does not
+ * report is null.
+ */
+export type WorkoutMovement = {
+  /** The source's own movement id. */
+  movementId: string;
+  movement: string | null;
+  /** The movement's primary muscle group. */
+  muscleGroup: string | null;
+  sets: number;
+  /** Volume lifted in this movement, in kg. */
+  volumeKg: number | null;
+};
+
+/** The one writer of a workout's movements: replaces them all, so a repeat leaves the same rows. */
+export function replaceWorkoutMovements(db: Database, source: string, vendorId: string, rows: WorkoutMovement[]): void {
+  db.transaction(() => {
+    db.query('DELETE FROM workout_movements WHERE source = ? AND vendor_id = ?').run(source, vendorId);
+    const insert = db.query(
+      `INSERT INTO workout_movements (source, vendor_id, movement_id, movement, muscle_group, sets, volume_kg)
+       VALUES ($source, $vendorId, $movementId, $movement, $muscleGroup, $sets, $volumeKg)`,
+    );
+    for (const r of rows) insert.run({ source, vendorId, ...r });
+  })();
+}
+
+export type Region = 'upper' | 'lower' | 'core';
+
+/** A source's current strength score for one muscle. */
+export type MuscleScore = { muscle: string; region: Region; score: number; updatedAt: string | null };
+
+/** The one writer of muscle_scores: a source's snapshot replaces its previous one whole. */
+export function replaceMuscleScores(db: Database, source: string, rows: MuscleScore[]): void {
+  db.transaction(() => {
+    db.query('DELETE FROM muscle_scores WHERE source = ?').run(source);
+    const insert = db.query(
+      `INSERT INTO muscle_scores (source, muscle, region, score, updated_at)
+       VALUES ($source, $muscle, $region, $score, $updatedAt)`,
+    );
+    for (const r of rows) insert.run({ source, ...r });
+  })();
+}
+
 /** Upsert a day's measures, changing only the ones given. */
 export function upsertDailyScores(
   db: Database,
@@ -189,6 +258,9 @@ export function upsertDailyScores(
     activity?: number | null;
     steps?: number | null;
     strength?: number | null;
+    strengthUpper?: number | null;
+    strengthLower?: number | null;
+    strengthCore?: number | null;
   },
 ): void {
   const columns = {
@@ -197,6 +269,9 @@ export function upsertDailyScores(
     activity_score: s.activity,
     steps: s.steps,
     strength_score: s.strength,
+    strength_upper: s.strengthUpper,
+    strength_lower: s.strengthLower,
+    strength_core: s.strengthCore,
   };
   const given = Object.entries(columns).filter(([, v]) => v !== undefined);
   const names = given.map(([k]) => k);

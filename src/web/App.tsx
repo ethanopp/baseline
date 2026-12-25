@@ -3,6 +3,7 @@ import type { CardioEffort } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
 import type { KpiSection } from '../server/analytics/overview';
+import type { StrengthPage } from '../server/analytics/strength';
 import type { WorkoutHistory } from '../server/analytics/workouts';
 import type { Settings, Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
@@ -13,6 +14,7 @@ import { Overview } from './Overview';
 import { type PageId, tabsFor, viewFor } from './pages';
 import { SettingsScreen } from './Settings';
 import { Shell } from './Shell';
+import { Strength } from './Strength';
 import { WorkoutHistoryCard } from './WorkoutHistory';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
@@ -81,6 +83,7 @@ export function App() {
   const [kpis, setKpis] = useState<KpiSection[]>([]);
   const [effort, setEffort] = useState<CardioEffort | null>(null);
   const [activity, setActivity] = useState<ActivityYear | null>(null);
+  const [strength, setStrength] = useState<StrengthPage | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
   const [historyQuery, setHistoryQuery] = useState<HistoryQuery>({ type: null, pages: 1 });
@@ -128,6 +131,7 @@ export function App() {
       const k = await getJson<KpiSection[]>('/api/kpis');
       const e = await getJson<CardioEffort | null>('/api/cardio-effort');
       const a = await getJson<ActivityYear | null>('/api/activity');
+      const sp = await getJson<StrengthPage>('/api/strength');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
       setSources(s);
@@ -135,6 +139,7 @@ export function App() {
       setKpis(k);
       setEffort(e);
       setActivity(a);
+      setStrength(sp);
       if (saveCount.current === savesBefore) {
         setSettings(st);
         setMeasureSources(ms);
@@ -276,6 +281,7 @@ export function App() {
                 kpis={kpis}
                 effort={effort}
                 activity={activity}
+                strength={strength}
                 weights={weights}
                 units={settings.units}
                 onSync={sync}
@@ -304,6 +310,7 @@ function PageView({
   kpis,
   effort,
   activity,
+  strength,
   weights,
   units,
   onSync,
@@ -314,6 +321,7 @@ function PageView({
   kpis: KpiSection[];
   effort: CardioEffort | null;
   activity: ActivityYear | null;
+  strength: StrengthPage | null;
   weights: WeightReading[];
   units: Units;
   onSync: (id: SourceId) => void;
@@ -332,6 +340,8 @@ function PageView({
           cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
         />
       );
+    case 'strength':
+      return strength && <Strength data={strength} units={units} />;
     case 'workouts':
       return history;
     default: {

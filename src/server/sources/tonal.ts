@@ -12,7 +12,19 @@
  * password, a token, a response body or a caught error's text.
  */
 import type { Database } from 'bun:sqlite';
-import { localDate, readCursor, upsertDailyScores, upsertRaw, upsertWorkoutSummary, writeCursor } from '../db';
+import {
+  type MuscleScore,
+  type Region,
+  type WorkoutMovement,
+  localDate,
+  readCursor,
+  replaceMuscleScores,
+  replaceWorkoutMovements,
+  upsertDailyScores,
+  upsertRaw,
+  upsertWorkoutSummary,
+  writeCursor,
+} from '../db';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
@@ -57,6 +69,8 @@ const WRONG_SIGN_IN = "Tonal didn't accept that email and password; check them a
 /** Tonal reports weight and volume in pounds. */
 const LB_PER_KG = 2.20462262;
 const SOURCE = 'tonal';
+/** Tonal's body region names (compared lower-cased) and the region each is stored as. */
+const REGION_NAMES: Readonly<Record<string, Region>> = { upper: 'upper', lower: 'lower', core: 'core' };
 const LABEL = 'Tonal';
 export const NOTICE =
   "Tonal has no public API. Baseline signs in the way Tonal's app does; this is unofficial and may stop working. " +
@@ -293,7 +307,11 @@ function activity(a: Item) {
   const duration = num(a.totalDuration) ?? num(a.duration);
   const ended = Date.parse(String(a.endTime));
   const end = Number.isNaN(ended) ? start + (duration ?? 0) * 1000 : ended;
-  const sets = Array.isArray(a.workoutSetActivity) ? (a.workoutSetActivity as Item[]) : [];
+  const sets = (Array.isArray(a.workoutSetActivity) ? (a.workoutSetActivity as Item[]) : []).map((s) => ({
+    movementId: str(s.movementId),
+    weightLb: num(s.weight),
+    reps: num(s.repCount),
+  }));
   const type = str(a.workoutType);
   return {
     id: String(a.id),
@@ -301,7 +319,8 @@ function activity(a: Item) {
     start,
     end,
     volumeLb: num(a.totalVolume),
-    movements: new Set(sets.map((s) => str(s.movementId)).filter((m) => m !== null)).size,
+    sets,
+    movements: new Set(sets.map((s) => s.movementId).filter((m) => m !== null)).size,
     type,
     custom: type === null ? null : !(type in CATALOGUE_TYPES),
     category: type === null ? null : (CATALOGUE_TYPES[type] ?? null),
@@ -312,12 +331,64 @@ function workout(w: Item | undefined) {
   return { title: w ? (str(w.title) ?? str(w.name)) : null };
 }
 
+function movement(m: Item) {
+  const groups = Array.isArray(m.muscleGroups) ? (m.muscleGroups as unknown[]) : [];
+  return { id: String(m.id), name: str(m.name), muscleGroup: groups.map(str).find((g) => g !== null) ?? null };
+}
+
 function historyEntry(e: Item) {
-  return { at: str(e.activityTime) ?? str(e.createdAt), overall: num(e.overall) };
+  return {
+    at: str(e.activityTime) ?? str(e.createdAt),
+    overall: num(e.overall),
+    upper: num(e.upper),
+    lower: num(e.lower),
+    core: num(e.core),
+  };
+}
+
+/** Each muscle's current score, from the regions upper, lower and core; any other region is skipped. */
+function currentScores(doc: unknown): MuscleScore[] {
+  const regions = Array.isArray(doc) ? (doc as Item[]) : [];
+  return regions.flatMap((r) => {
+    const region = REGION_NAMES[(str(r.strengthBodyRegion) ?? '').toLowerCase()];
+    const muscles = Array.isArray(r.familyActivity) ? (r.familyActivity as Item[]) : [];
+    if (!region) return [];
+    return muscles.flatMap((f) => {
+      const muscle = str(f.strengthFamily);
+      const score = num(f.score);
+      return muscle === null || score === null ? [] : [{ muscle, region, score, updatedAt: str(f.updatedAt) }];
+    });
+  });
 }
 // ---------------------------------------------------------------------------------
 
-/** Rebuild Tonal's workout summaries and daily strength scores from its raw records; idempotent. */
+/**
+ * A workout's sets grouped by movement. A movement's volume (weight × reps) counts once, toward its
+ * primary (first listed) muscle group, so a breakdown by muscle group adds up to the sets' total.
+ */
+function workoutMovements(
+  sets: ReturnType<typeof activity>['sets'],
+  movements: Map<string, ReturnType<typeof movement>>,
+): WorkoutMovement[] {
+  const byMovement = new Map<string, WorkoutMovement>();
+  for (const s of sets) {
+    if (s.movementId === null) continue;
+    const m = movements.get(s.movementId);
+    const row = byMovement.get(s.movementId) ?? {
+      movementId: s.movementId,
+      movement: m?.name ?? null,
+      muscleGroup: m?.muscleGroup ?? null,
+      sets: 0,
+      volumeKg: null,
+    };
+    row.sets++;
+    if (s.weightLb !== null && s.reps !== null) row.volumeKg = (row.volumeKg ?? 0) + (s.weightLb * s.reps) / LB_PER_KG;
+    byMovement.set(s.movementId, row);
+  }
+  return [...byMovement.values()];
+}
+
+/** Rebuild Tonal's workout summaries, movements, daily strength scores and muscle scores from its raw records; idempotent. */
 function normalize(db: Database): void {
   const raw = (kind: string) =>
     db
@@ -326,6 +397,7 @@ function normalize(db: Database): void {
       )
       .all(SOURCE, kind);
   const workouts = new Map(raw('workout').map((r) => [r.vendor_id, JSON.parse(r.payload) as Item]));
+  const movements = new Map(raw('movement').map((r) => [r.vendor_id, movement(JSON.parse(r.payload) as Item)]));
   db.transaction(() => {
     for (const r of raw('workout_activity')) {
       const a = activity(JSON.parse(r.payload) as Item);
@@ -351,12 +423,25 @@ function normalize(db: Database): void {
         exerciseCount: a.movements || null,
         volumeKg: a.volumeLb === null ? null : a.volumeLb / LB_PER_KG,
       });
+      replaceWorkoutMovements(db, SOURCE, a.id, workoutMovements(a.sets, movements));
     }
-    // Oldest first, so a day's last entry is the one kept.
+    // Oldest first, so a day's last entry is the one kept, for the overall score and every region.
     const entries = raw('strength_score_history')
       .map((r) => historyEntry(JSON.parse(r.payload) as Item))
-      .filter((e): e is { at: string; overall: number } => e.at !== null && e.overall !== null)
+      .filter((e): e is ReturnType<typeof historyEntry> & { at: string; overall: number } => e.at !== null && e.overall !== null)
       .sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
-    for (const e of entries) upsertDailyScores(db, { source: SOURCE, day: localDate(new Date(e.at)), strength: e.overall });
+    for (const e of entries) {
+      upsertDailyScores(db, {
+        source: SOURCE,
+        day: localDate(new Date(e.at)),
+        strength: e.overall,
+        strengthUpper: e.upper,
+        strengthLower: e.lower,
+        strengthCore: e.core,
+      });
+    }
+    // No current record yet leaves the muscles as they were.
+    const current = raw('strength_score_current')[0];
+    if (current) replaceMuscleScores(db, SOURCE, currentScores(JSON.parse(current.payload)));
   })();
 }

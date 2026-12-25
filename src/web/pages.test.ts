@@ -44,9 +44,10 @@ test('the address names the view; anything else is the Overview', () => {
 
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('real pages, connected: %s', (_, connected) => {
   const training = connected.some((id) => id === 'oura' || id === 'tonal' || id === 'peloton');
-  test('Workout History has a tab exactly when a training source is connected', () => {
+  test('Strength and Workout History have tabs exactly when a training source is connected', () => {
     const tabs = tabsFor(connected);
-    expect(tabs.some((t) => t.id === 'workouts')).toBe(training);
+    expect(tabs.map((t) => t.id)).toEqual(training ? ['overview', 'strength', 'workouts'] : ['overview']);
     expect(viewFor('#workouts', tabs)).toBe(training ? 'workouts' : 'overview');
+    expect(viewFor('#strength', tabs)).toBe(training ? 'strength' : 'overview');
   });
 });

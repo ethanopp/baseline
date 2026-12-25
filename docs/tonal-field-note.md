@@ -21,6 +21,9 @@ Everything is stored as received in `raw_records` (`source = 'tonal'`). These ki
 From those, each sync also rebuilds:
 - `workout_summaries`: one common record per activity, kind `Strength training`, typed `strength`.
 - `daily_scores.strength_score`: the overall score, the last history entry of each server-local day.
+- `daily_scores.strength_upper`, `strength_lower`, `strength_core`: the region scores from the same entry as the overall one.
+- `muscle_scores`: each muscle's current score and region (upper, lower or core), from `strength_score_current`, replaced whole on each sync. Muscles under any other region (such as `Overall`) are skipped; with no current record the old rows stay.
+- `workout_movements`: each activity's sets grouped by `movementId`: the set count, the volume in kg (`weight` × `repCount`, pounds converted) and the movement's name and primary (first listed) muscle group from the movement record.
 
 The workout list is walked once in full with its offset saved per page in `sync_cursors` (`tonal`, `workout_activity`). After that, each sync walks from the newest and stops at the first page with nothing new. **That assumes the list is newest first**: toneget sorts it itself, so this is unconfirmed.
 
@@ -53,7 +56,8 @@ The workout list is walked once in full with its offset saved per page in `sync_
 
 ## Is it enough?
 
-- **Strength page** (score tiles, region and muscle scores): yes, if the real data matches toneget. Tiles from `strength_score_history` (`overall`, `upper`, `lower`, `core`), regions and muscles from `strength_score_current`. The history date field is the open question.
+- **Strength page** (score tiles, region and muscle scores): yes, if the real data matches toneget. Tiles and charts from `strength_score_history` (`overall`, `upper`, `lower`, `core`), the muscle ranking from `strength_score_current`. The history date field is the open question. With no current record there is no ranking; the tiles still show.
+- **Volume by muscle group**: each movement's volume counts once, toward its primary muscle group, so the breakdown adds up to the sets' total. When any movement in the range has no muscle group (the movements endpoint is missing or has none), the page breaks volume down by movement instead, named by the movement id when there is no name. The breakdown sums `weight` × `repCount` per set, so it may not equal the activity's `totalVolume`, which the Volume figure shows.
 - **Movements page** (best value per movement): yes. Best `oneRepMax` per `movementId` across the stored sets, else the heaviest `weight`. Movement names need the movements endpoint (or another source of names).
 - **Soreness map** (sets per muscle): only if the movements endpoint exists and carries muscle groups: sets give `movementId`, and the muscles come from the movement record. Without it, sets per muscle need a movement-to-muscle table.
 

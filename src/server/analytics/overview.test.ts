@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../db';
 import { writeSettings } from '../settings';
-import { type KpiSection, kpiTiles } from './overview';
+import { type KpiSection, kpiTiles, percentChange } from './overview';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -187,4 +187,13 @@ describe('workouts', () => {
     expect(tile(tiles, 'workouts')?.value).toBe(1);
     expect(tile(tiles, 'trainingTime')).toBeUndefined();
   });
+});
+
+test('percentChange is whole percent, and null with nothing to compare or a zero baseline', () => {
+  expect(percentChange(110, 100)).toBe(10);
+  expect(percentChange(487.4, 470)).toBe(4);
+  expect(percentChange(90, 100)).toBe(-10);
+  expect(percentChange(null, 100)).toBeNull();
+  expect(percentChange(100, null)).toBeNull();
+  expect(percentChange(100, 0)).toBeNull();
 });
