@@ -3,9 +3,14 @@ import type { Units } from '../server/settings';
 /** Pounds per kilogram. Weights are stored as received (kg) and converted only for display. */
 const LB_PER_KG = 2.20462262;
 
+/** A weight in kg as a number in the person's chosen unit. The one conversion for display. */
+export function toUnits(kg: number, units: Units): number {
+  return units === 'lb' ? kg * LB_PER_KG : kg;
+}
+
 /** A weight or volume for display, in the person's chosen unit, to one decimal. The one weight formatter. */
 export function formatWeight(kg: number, units: Units): { value: string; unit: Units } {
-  return { value: (units === 'lb' ? kg * LB_PER_KG : kg).toFixed(1), unit: units };
+  return { value: toUnits(kg, units).toFixed(1), unit: units };
 }
 
 /**
@@ -13,7 +18,7 @@ export function formatWeight(kg: number, units: Units): { value: string; unit: U
  * tile at 390 px; below that, formatWeight's. Converted to the person's unit like formatWeight.
  */
 export function formatWeightCompact(kg: number, units: Units): { value: string; unit: Units } {
-  const n = units === 'lb' ? kg * LB_PER_KG : kg;
+  const n = toUnits(kg, units);
   if (n < 1000) return formatWeight(kg, units);
   const [scaled, suffix] = n >= 1e6 ? [n / 1e6, 'M'] : [n / 1e3, 'K'];
   // Whole numbers from 100 up; otherwise one decimal, without a trailing ".0".

@@ -2,6 +2,12 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import type { CardioEffort } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
+import {
+  DEFAULT_MOVEMENT_RANGE,
+  type MovementProgress,
+  type MovementRangeId,
+  type MovementRow,
+} from '../server/analytics/movements';
 import type { KpiSection } from '../server/analytics/overview';
 import type { WorkoutHistory } from '../server/analytics/workouts';
 import type { Settings, Units } from '../server/settings';
@@ -9,6 +15,7 @@ import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
+import { MovementsPage } from './Movements';
 import { Overview } from './Overview';
 import { type PageId, tabsFor, viewFor } from './pages';
 import { SettingsScreen } from './Settings';
@@ -72,6 +79,14 @@ function historyPath({ type, pages }: HistoryQuery): string {
   return `/api/workouts?${params}`;
 }
 
+/** What the Movements page asks for: the chosen movement (null is the most recently trained) and the range. */
+type MovementQuery = { id: string | null; range: MovementRangeId };
+
+/** The movement shown: the one chosen while it is in the list, else the most recently trained. */
+function shownMovement(chosen: string | null, list: readonly MovementRow[]): string | null {
+  return list.find((m) => m.id === chosen)?.id ?? list[0]?.id ?? null;
+}
+
 /** A connect failure the server sent back in the address (`?connect_error=`). */
 const CONNECT_ERROR = 'connect_error';
 
@@ -89,6 +104,13 @@ export function App() {
   // The query the timer's refresh asks for, and a count of requests so only the latest is shown.
   const historyQueryRef = useRef(historyQuery);
   const historyRequest = useRef(0);
+  const [movements, setMovements] = useState<MovementRow[]>([]);
+  const [movementQuery, setMovementQuery] = useState<MovementQuery>({ id: null, range: DEFAULT_MOVEMENT_RANGE });
+  const [progress, setProgress] = useState<MovementProgress | null>(null);
+  // As for the history: what the refresh asks for, and a count so only the latest answer is shown.
+  const movementQueryRef = useRef(movementQuery);
+  const movementsRef = useRef(movements);
+  const movementRequest = useRef(0);
   const [saving, setSaving] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
@@ -117,6 +139,20 @@ export function App() {
     }
   }, []);
 
+  // The chosen movement's progression; with none chosen, the most recently trained one's.
+  const loadMovement = useCallback(async () => {
+    const request = ++movementRequest.current;
+    const { id: chosen, range } = movementQueryRef.current;
+    const id = shownMovement(chosen, movementsRef.current);
+    if (id === null) {
+      setProgress(null);
+      return;
+    }
+    const params = new URLSearchParams({ range });
+    const p = await getJson<MovementProgress>(`/api/movements/${encodeURIComponent(id)}?${params}`);
+    if (request === movementRequest.current) setProgress(p);
+  }, []);
+
   // Failures keep what is on screen and say what went wrong. Statuses are read before figures,
   // so the figures shown are never older than a status saying a sync has ended.
   const load = useCallback(async () => {
@@ -130,7 +166,11 @@ export function App() {
       const a = await getJson<ActivityYear | null>('/api/activity');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
+      const mv = await getJson<MovementRow[]>('/api/movements');
+      movementsRef.current = mv;
+      await loadMovement();
       setSources(s);
+      setMovements(mv);
       setWeights(w);
       setKpis(k);
       setEffort(e);
@@ -143,7 +183,7 @@ export function App() {
     } catch (err) {
       setError({ title: 'Could not load', message: `The data could not be loaded: ${String(err)}` });
     }
-  }, [loadHistory]);
+  }, [loadHistory, loadMovement]);
 
   // A new filter or "Show more" asks at once; the refresh below keeps asking for the same.
   useEffect(() => {
@@ -152,6 +192,14 @@ export function App() {
       setError({ title: 'Could not load', message: `The workouts could not be loaded: ${String(err)}` }),
     );
   }, [historyQuery, loadHistory]);
+
+  // A new movement or range asks at once; the refresh keeps asking for the same.
+  useEffect(() => {
+    movementQueryRef.current = movementQuery;
+    loadMovement().catch((err) =>
+      setError({ title: 'Could not load', message: `The movement could not be loaded: ${String(err)}` }),
+    );
+  }, [movementQuery, loadMovement]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -279,6 +327,17 @@ export function App() {
                 weights={weights}
                 units={settings.units}
                 onSync={sync}
+                movements={
+                  <MovementsPage
+                    movements={movements}
+                    progress={progress}
+                    selected={shownMovement(movementQuery.id, movements)}
+                    range={movementQuery.range}
+                    onSelect={(id) => setMovementQuery((q) => ({ ...q, id }))}
+                    onRange={(range) => setMovementQuery((q) => ({ ...q, range }))}
+                    units={settings.units}
+                  />
+                }
                 history={
                   <WorkoutHistoryCard
                     history={history}
@@ -307,6 +366,7 @@ function PageView({
   weights,
   units,
   onSync,
+  movements,
   history,
 }: {
   id: PageId;
@@ -317,6 +377,7 @@ function PageView({
   weights: WeightReading[];
   units: Units;
   onSync: (id: SourceId) => void;
+  movements: ReactNode;
   history: ReactNode;
 }) {
   switch (id) {
@@ -332,6 +393,8 @@ function PageView({
           cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
         />
       );
+    case 'movements':
+      return movements;
     case 'workouts':
       return history;
     default: {

@@ -49,4 +49,10 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('real page
     expect(tabs.some((t) => t.id === 'workouts')).toBe(training);
     expect(viewFor('#workouts', tabs)).toBe(training ? 'workouts' : 'overview');
   });
+
+  test('Movements has a tab exactly when Tonal is connected', () => {
+    const tabs = tabsFor(connected);
+    expect(tabs.some((t) => t.id === 'movements')).toBe(connected.includes('tonal'));
+    expect(viewFor('#movements', tabs)).toBe(connected.includes('tonal') ? 'movements' : 'overview');
+  });
 });
