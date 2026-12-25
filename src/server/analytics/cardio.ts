@@ -29,7 +29,7 @@ export type EffortWorkout = {
 };
 
 export type EffortWeek = {
-  /** Monday, server-local. */
+  /** Sunday, server-local. */
   start: string;
   /** Sunday, server-local. */
   end: string;

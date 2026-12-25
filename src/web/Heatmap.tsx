@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import type { ActivityDay, ActivityYear } from '../server/analytics/activity';
 
-const WEEKDAYS = ['M', '', 'W', '', 'F', '', ''];
+const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 /** A server-local YYYY-MM-DD as a calendar date, read the same way in any browser time zone. */
 function calendarDate(day: string): Date {
@@ -15,7 +15,7 @@ const monthName = (day: string) => calendarDate(day).toLocaleDateString('en-GB',
 const time = (at: string) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** Weeks as columns of seven days, Monday first; the newest week may be short. */
+/** Weeks as columns of seven days, Sunday first; the newest week may be short. */
 function weeksOf(days: ActivityDay[]): ActivityDay[][] {
   const weeks: ActivityDay[][] = [];
   for (let i = 0; i < days.length; i += 7) weeks.push(days.slice(i, i + 7));
@@ -67,7 +67,7 @@ export function Heatmap({ activity, initialDay }: { activity: ActivityYear | nul
       </div>
       <div className="heatmap-scroll" ref={scroller}>
         <div className="heatmap-grid" onKeyDown={move}>
-          <div className="heatmap-week heatmap-weekdays" aria-hidden="true">
+          <div className="heatmap-week" aria-hidden="true">
             <span className="heatmap-month" />
             {WEEKDAYS.map((d, i) => (
               <span key={i} className="day-label">

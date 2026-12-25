@@ -225,9 +225,9 @@ export function addDays(day: string, n: number): string {
   return localDate(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
 }
 
-/** The Monday starting the week that holds `day`: weeks are server-local and start on Monday. */
+/** The Sunday starting the week that holds `day`: weeks are server-local and start on Sunday. */
 export function weekStart(day: string): string {
-  return addDays(day, -((atMidnight(day).getDay() + 6) % 7));
+  return addDays(day, -atMidnight(day).getDay());
 }
 
 /**

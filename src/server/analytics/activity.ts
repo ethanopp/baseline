@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { localDate } from '../db';
+import { addDays, localDate, weekStart } from '../db';
 import { type SourceId, sourceLabel } from '../sources';
 import { type ActivityLevel, activityLevel } from './activity-levels';
 import { workoutSources } from './overview';
@@ -30,18 +30,18 @@ export type ActivityDay = {
 };
 
 export type ActivityYear = {
-  /** Every day from a Monday 51 weeks before this week's to today, oldest first. */
+  /** Every day from the Sunday 51 weeks before this week's to today, oldest first. */
   days: ActivityDay[];
-  /** Workout records this week (from Monday), this calendar month and this calendar year, to today. */
+  /** Workout records this week (from Sunday), this calendar month and this calendar year, to today. */
   counts: { week: number; month: number; year: number };
 };
 
-/** Local midnight of the Monday on or before `now`, then the grid's first day. */
+/** Server-local YYYY-MM-DD dates: today, the Sunday starting this week, the grid's first day and 1 January. */
 function bounds(now: Date) {
-  const sinceMonday = (now.getDay() + 6) % 7;
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - sinceMonday);
-  const start = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7 * (ACTIVITY_WEEKS - 1));
-  return { monday, start, yearStart: new Date(now.getFullYear(), 0, 1) };
+  const today = localDate(now);
+  const week = weekStart(today);
+  const start = addDays(week, -7 * (ACTIVITY_WEEKS - 1));
+  return { today, week, start, yearStart: `${now.getFullYear()}-01-01` };
 }
 
 /**
@@ -50,8 +50,7 @@ function bounds(now: Date) {
  * many workouts fall in this week, month and year. Every record given is counted as it is.
  */
 export function activityYear(workouts: readonly ActivityWorkout[], now: Date): ActivityYear {
-  const { monday, start, yearStart } = bounds(now);
-  const today = localDate(now);
+  const { today, week, start, yearStart } = bounds(now);
   const byDay = new Map<string, ActivityWorkout[]>();
   for (const w of workouts) {
     const day = localDate(new Date(w.startedAt));
@@ -60,9 +59,7 @@ export function activityYear(workouts: readonly ActivityWorkout[], now: Date): A
 
   const days: ActivityDay[] = [];
   // Built by calendar day, never by adding 24 h, so a DST change cannot skip or repeat a day.
-  for (let i = 0; ; i++) {
-    const day = localDate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
-    if (day > today) break;
+  for (let day = start; day <= today; day = addDays(day, 1)) {
     const ws = [...(byDay.get(day) ?? [])].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
     const minutes = Math.round(ws.reduce((m, w) => m + (w.durationS ?? 0) / 60, 0));
     days.push({
@@ -78,8 +75,7 @@ export function activityYear(workouts: readonly ActivityWorkout[], now: Date): A
     });
   }
 
-  const countFrom = (first: Date) => {
-    const from = localDate(first);
+  const countFrom = (from: string) => {
     let n = 0;
     for (const [day, ws] of byDay) if (day >= from) n += ws.length;
     return n;
@@ -87,8 +83,8 @@ export function activityYear(workouts: readonly ActivityWorkout[], now: Date): A
   return {
     days,
     counts: {
-      week: countFrom(monday),
-      month: countFrom(new Date(now.getFullYear(), now.getMonth(), 1)),
+      week: countFrom(week),
+      month: countFrom(localDate(new Date(now.getFullYear(), now.getMonth(), 1))),
       year: countFrom(yearStart),
     },
   };
@@ -100,7 +96,8 @@ export function activity(db: Database, connected: readonly SourceId[], now: Date
   const { start, yearStart } = bounds(now);
   const first = start < yearStart ? start : yearStart;
   // A day early, so a DST shift never drops a row; activityYear's day filter is exact.
-  const fetchFrom = new Date(first.getFullYear(), first.getMonth(), first.getDate() - 1).toISOString();
+  // A date-time with no zone parses as server-local time.
+  const fetchFrom = new Date(`${addDays(first, -1)}T00:00`).toISOString();
   const isConnected = (source: string) => (connected as readonly string[]).includes(source);
   const rows = db
     .query<ActivityWorkout, [string]>(
