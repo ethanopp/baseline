@@ -3,7 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../db';
+import { type WorkoutSummary, localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../db';
 import { writeSettings } from '../settings';
 import { type KpiSection, kpiTiles, percentChange } from './overview';
 
@@ -31,11 +31,17 @@ function weigh(db: Database, source: string, daysAgo: number, grams: number) {
   );
 }
 
-function workout(db: Database, source: string, daysAgo: number, durationS: number | null = 1800) {
+function workout(
+  db: Database,
+  source: string,
+  daysAgo: number,
+  durationS: number | null = 1800,
+  extra: Partial<WorkoutSummary> = {},
+) {
   const start = noon(daysAgo);
   upsertWorkoutSummary(db, {
     source,
-    vendorId: `${source}-${daysAgo}`,
+    vendorId: `${source}-${daysAgo}${extra.kind ?? ''}`,
     startedAt: start.toISOString(),
     endedAt: new Date(start.getTime() + (durationS ?? 0) * 1000).toISOString(),
     kind: 'walking',
@@ -53,6 +59,7 @@ function workout(db: Database, source: string, daysAgo: number, durationS: numbe
     exerciseCount: null,
     volumeKg: null,
     hrSeries: null,
+    ...extra,
   });
 }
 
@@ -179,6 +186,24 @@ describe('workouts', () => {
     const tiles = kpiTiles(db, ['oura', 'tonal'], NOW);
     expect(tile(tiles, 'workouts')).toMatchObject({ value: 2, change: 100, source: null });
     expect(tile(tiles, 'trainingTime')).toMatchObject({ value: 3600, change: 0, source: null });
+  });
+
+  test('an unticked kind leaves the count, training time and volume; a vendor score stays; ticking brings it back', () => {
+    const db = tempDb();
+    workout(db, 'oura', 3, 1800, { kind: 'running' });
+    workout(db, 'oura', 4, 1200); // walking
+    workout(db, 'tonal', 3, 3000, { kind: 'Upper Push', workoutType: 'strength', volumeKg: 5000 });
+    workout(db, 'tonal', 5, 2400, { kind: 'Legs', workoutType: 'strength', volumeKg: 3000 });
+    upsertDailyScores(db, { source: 'oura', day: day(1), readiness: 80 });
+    const figures = () => {
+      const tiles = kpiTiles(db, ['oura', 'tonal'], NOW);
+      return ['workouts', 'trainingTime', 'volume', 'readiness'].map((id) => tile(tiles, id)?.value);
+    };
+    expect(figures()).toEqual([4, 8400, 8000, 80]);
+    writeSettings(db, { excludedKinds: ['walking', 'legs'] });
+    expect(figures()).toEqual([2, 4800, 5000, 80]);
+    writeSettings(db, { excludedKinds: [] });
+    expect(figures()).toEqual([4, 8400, 8000, 80]);
   });
 
   test('records without a duration count as workouts but give no training time', () => {

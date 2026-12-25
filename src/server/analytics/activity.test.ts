@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localDate, openDb, upsertWorkoutSummary } from '../db';
+import { writeSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { activity, activityYear, type ActivityWorkout } from './activity';
 import { ACTIVITY_LEVELS_MIN, activityLevel } from './activity-levels';
@@ -104,14 +105,14 @@ describe('activity', () => {
     dirs.push(dir);
     return openDb(dir);
   }
-  function store(db: Database, source: SourceId, daysAgo: number) {
+  function store(db: Database, source: SourceId, daysAgo: number, kind = 'workout') {
     const start = noon(daysAgo);
     upsertWorkoutSummary(db, {
       source,
-      vendorId: `${source}-${daysAgo}`,
+      vendorId: `${source}-${daysAgo}-${kind}`,
       startedAt: start.toISOString(),
       endedAt: new Date(start.getTime() + 1_800_000).toISOString(),
-      kind: 'workout',
+      kind,
       workoutType: 'other',
       name: null,
       durationS: 1800,
@@ -136,6 +137,23 @@ describe('activity', () => {
     expect(activity(db, [], NOW)).toBeNull();
     expect(activity(db, ['withings'], NOW)).toBeNull();
     expect(activity(db, ['oura'], NOW)?.counts.week).toBe(1);
+  });
+
+  test('an unticked kind leaves the day and every count, and comes back when ticked again', () => {
+    const db = tempDb();
+    store(db, 'oura', 1);
+    store(db, 'oura', 1, 'Walking');
+    store(db, 'tonal', 2, 'walking');
+    const figures = () => {
+      const a = activity(db, ['oura', 'tonal'], NOW);
+      return { day: a?.days.find((x) => x.day === day(1))?.minutes, counts: a?.counts };
+    };
+    const before = { day: 60, counts: { week: 3, month: 3, year: 3 } };
+    expect(figures()).toEqual(before);
+    writeSettings(db, { excludedKinds: ['walking'] });
+    expect(figures()).toEqual({ day: 30, counts: { week: 1, month: 1, year: 1 } });
+    writeSettings(db, { excludedKinds: [] });
+    expect(figures()).toEqual(before);
   });
 
   test('reads only connected sources', () => {

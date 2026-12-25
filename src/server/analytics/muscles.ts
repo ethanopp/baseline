@@ -16,6 +16,7 @@ import {
   ZONE_POINTS_PER_MIN,
   tintOf,
 } from './muscle-load';
+import { connectedWorkouts, countedWorkouts } from './workout-records';
 
 /**
  * How a workout's sets were found: counted from its recorded sets, or estimated from its ranked
@@ -200,32 +201,35 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
       .query<{ n: number }, string[]>(`SELECT count(*) AS n FROM workout_sets WHERE ${inSources} AND muscles != '[]'`)
       .get(...connected)?.n ??
     0;
+  // Whether the card exists at all: every connected workout, so unticking a kind never hides it.
+  const all = connectedWorkouts(db, connected);
   const loading = db
-    .query<{ kind: string }, string[]>(`SELECT DISTINCT kind FROM workout_summaries WHERE ${inSources}`)
-    .all(...connected)
+    .query<{ kind: string }, string[]>(`SELECT DISTINCT kind FROM ${all.sql} w`)
+    .all(...all.params)
     .some((r) => muscleLoads(r.kind).length > 0);
   if (muscled === 0 && !loading) return null;
 
   const today = localDate(now);
   // A day before the window, so a DST shift never drops a workout; muscleLoad's day filter is exact.
   const fetchFrom = new Date(`${addDays(firstDay(today), -1)}T00:00:00`);
+  const w = countedWorkouts(db, connected);
   const rows = db
     .query<Omit<LoadRow, 'hrSeries'> & { hrSeries: string | null }, string[]>(
       `SELECT source, vendor_id AS vendorId, started_at AS startedAt, duration_s AS durationS, kind, name, effort,
          hr_series AS hrSeries
-       FROM workout_summaries WHERE ${inSources} AND started_at >= ?`,
+       FROM ${w.sql} w WHERE started_at >= ?`,
     )
-    .all(...connected, fetchFrom.toISOString())
+    .all(...w.params, fetchFrom.toISOString())
     .map((r): LoadRow => ({ ...r, hrSeries: r.hrSeries === null ? null : (JSON.parse(r.hrSeries) as [number, number][]) }));
 
   const historyFrom = new Date(fetchFrom.getTime() - EFFORT_NORMAL.days * DAY_MS).toISOString();
   const effortHistory: Partial<Record<SourceId, { startedAt: string; effort: number }[]>> = {};
   for (const h of db
     .query<{ source: SourceId; startedAt: string; effort: number }, string[]>(
-      `SELECT source, started_at AS startedAt, effort FROM workout_summaries
-       WHERE ${inSources} AND effort IS NOT NULL AND started_at >= ?`,
+      `SELECT source, started_at AS startedAt, effort FROM ${w.sql} w
+       WHERE effort IS NOT NULL AND started_at >= ?`,
     )
-    .all(...connected, historyFrom)) {
+    .all(...w.params, historyFrom)) {
     (effortHistory[h.source] ??= []).push(h);
   }
 
@@ -233,10 +237,10 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
   for (const s of db
     .query<{ source: string; vendorId: string; muscles: string }, string[]>(
       `SELECT s.source, s.vendor_id AS vendorId, s.muscles FROM workout_sets s
-       JOIN workout_summaries w ON w.source = s.source AND w.vendor_id = s.vendor_id
-       WHERE s.${inSources} AND w.started_at >= ? ORDER BY s.idx`,
+       JOIN ${w.sql} w ON w.source = s.source AND w.vendor_id = s.vendor_id
+       WHERE w.started_at >= ? ORDER BY s.idx`,
     )
-    .all(...connected, fetchFrom.toISOString())) {
+    .all(...w.params, fetchFrom.toISOString())) {
     const list = sets.get(keyOf(s)) ?? [];
     list.push(JSON.parse(s.muscles) as MuscleId[]);
     sets.set(keyOf(s), list);

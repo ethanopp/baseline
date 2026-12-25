@@ -439,16 +439,16 @@ describe('settings', () => {
     const dir = tempDir();
     const db = openDb(dir);
     const app = createApp(ctxFor(db));
-    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [] });
     const res = await put(app, JSON.stringify({ units: 'kg' }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null });
-    expect(await get(app)).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null });
+    expect(await res.json()).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [] });
+    expect(await get(app)).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [] });
     db.close();
 
     const again = openDb(dir);
     cleanups.push(() => again.close());
-    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null });
+    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [] });
   });
 
   test('a max heart rate or a birthday is saved and read back, and clearing it sets it back to none', async () => {
@@ -468,7 +468,61 @@ describe('settings', () => {
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: string }).error).toBeTruthy();
     }
-    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [] });
+  });
+});
+
+describe('workout types', () => {
+  test('lists the kinds of connected sources; unticking one is saved and leaves its workouts out of the figures', async () => {
+    const db = openDb(tempDir());
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
+    for (const [vendorId, kind] of [
+      ['w1', 'running'],
+      ['w2', 'walking'],
+    ] as const) {
+      upsertWorkoutSummary(db, {
+        source: 'oura',
+        vendorId,
+        startedAt: NOW.toISOString(),
+        endedAt: NOW.toISOString(),
+        kind,
+        workoutType: 'cardio',
+        name: null,
+        durationS: 600,
+        calories: null,
+        distanceM: null,
+        avgHr: null,
+        maxHr: null,
+        output: null,
+        effort: null,
+        custom: null,
+        program: null,
+        exerciseCount: null,
+        volumeKg: null,
+        hrSeries: null,
+      });
+    }
+    const app = createApp(ctxFor(db));
+    expect(await (await app.request('/api/workout-kinds')).json()).toEqual([
+      { key: 'running', label: 'running' },
+      { key: 'walking', label: 'walking' },
+    ]);
+    const week = async () => ((await (await app.request('/api/activity')).json()) as { counts: { week: number } }).counts.week;
+    expect(await week()).toBe(2);
+
+    const put = await app.request('/api/settings', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ excludedKinds: ['walking'] }),
+    });
+    expect(await put.json()).toMatchObject({ excludedKinds: ['walking'] });
+    expect(await (await app.request('/api/settings')).json()).toMatchObject({ excludedKinds: ['walking'] });
+    expect(await week()).toBe(1);
+    const history = (await (await app.request('/api/workouts')).json()) as WorkoutHistory;
+    expect(history.workouts.map((w) => [w.name, w.excluded])).toEqual([
+      ['running', false],
+      ['walking', true],
+    ]);
   });
 });
 

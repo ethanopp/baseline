@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type WorkoutSummary, localDate, openDb, upsertWorkoutSummary } from '../db';
+import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { HISTORY_MAX_PAGES, HISTORY_PAGE, parseHistoryQuery, workoutHistory } from './workouts';
@@ -103,6 +104,25 @@ describe('workoutHistory', () => {
     });
     expect(notCustom).toMatchObject({ name: 'strength_training', custom: false });
     expect(bare).toMatchObject({ custom: null, program: null, exerciseCount: null, volumeKg: null });
+  });
+
+  test('a workout of an unticked kind is still listed, marked excluded, also under its type filter', () => {
+    const db = tempDb();
+    workout(db, 'oura', 1, { kind: 'running', workoutType: 'cardio' });
+    workout(db, 'oura', 2, { kind: 'Walking', workoutType: 'cardio' });
+    const marks = (type: WorkoutType | null) =>
+      workoutHistory(db, ['oura'], NOW, { type, limit: HISTORY_PAGE }).workouts.map((w) => [w.name, w.excluded]);
+    expect(marks(null)).toEqual([
+      ['running', false],
+      ['Walking', false],
+    ]);
+    writeSettings(db, { excludedKinds: ['walking'] });
+    for (const type of [null, 'cardio'] as const) {
+      expect(marks(type)).toEqual([
+        ['running', false],
+        ['Walking', true],
+      ]);
+    }
   });
 
   test('lists only the connected sources, and nothing with none connected', () => {

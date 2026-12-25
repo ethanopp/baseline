@@ -20,6 +20,7 @@ const base: HistoryWorkout = {
   startedAt: '2026-06-15T10:00:00.000Z',
   day: '2026-06-15',
   daysAgo: 0,
+  excluded: false,
 };
 
 const FULL: HistoryWorkout = {
@@ -74,7 +75,7 @@ const text = (html: string) =>
     .replace(/\s+/g, ' ');
 
 /** Each row's markup, in order. */
-const rows = (html: string) => html.split('<li class="workout-row">').slice(1);
+const rows = (html: string) => html.split(/<li class="workout-row[^"]*">/).slice(1);
 
 describe('Workout History', () => {
   test('each row shows name, type, duration, counts, volume, date, days ago and source', () => {
@@ -100,6 +101,16 @@ describe('Workout History', () => {
     expect(yoga).toContain('1 exercise ');
     expect(yoga).toContain('Jun 5');
     expect(yoga).toContain('10 days ago');
+  });
+
+  test('a workout of an excluded type is still listed, muted and marked Excluded', () => {
+    const html = render({ workouts: [base, { ...OTHER, excluded: true }], more: false });
+    const [counted, excluded] = rows(html);
+    expect(text(excluded ?? '')).toContain('Excluded');
+    expect(text(excluded ?? '')).toContain('yoga');
+    expect(text(counted ?? '')).not.toContain('Excluded');
+    expect(html).toContain('<li class="workout-row excluded">');
+    expect(html.match(/<li class="workout-row">/g)).toHaveLength(1);
   });
 
   test('volume is shown in the chosen unit', () => {

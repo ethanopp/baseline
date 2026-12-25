@@ -11,6 +11,7 @@ import {
 import type { RangeId } from '../server/analytics/ranges';
 import type { KpiSection } from '../server/analytics/overview';
 import type { StrengthPage } from '../server/analytics/strength';
+import type { WorkoutKind } from '../server/analytics/workout-records';
 import type { WorkoutHistory } from '../server/analytics/workouts';
 import type { MaxHeartRate, Settings, Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
@@ -104,6 +105,7 @@ export function App() {
   const [muscles, setMuscles] = useState<MuscleMap | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
+  const [workoutKinds, setWorkoutKinds] = useState<WorkoutKind[]>([]);
   const [historyQuery, setHistoryQuery] = useState<HistoryQuery>({ type: null, pages: 1 });
   const [history, setHistory] = useState<WorkoutHistory | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -174,6 +176,7 @@ export function App() {
       const m = await getJson<MuscleMap | null>('/api/muscles');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
+      const wk = await getJson<WorkoutKind[]>('/api/workout-kinds');
       const mv = await getJson<MovementRow[]>('/api/movements');
       movementsRef.current = mv;
       await loadMovement();
@@ -188,6 +191,7 @@ export function App() {
       if (saveCount.current === savesBefore) {
         setSettings(st);
         setMeasureSources(ms);
+        setWorkoutKinds(wk);
       }
       setError(null);
     } catch (err) {
@@ -281,6 +285,22 @@ export function App() {
     void load();
   };
 
+  // Every figure reads the exclusion on request, so re-reading once it is saved is all it takes.
+  const saveExcludedKinds = async (excludedKinds: string[]) => {
+    saveCount.current++;
+    setSaving(true);
+    try {
+      setSettings(await saveSettings({ excludedKinds }));
+      setError(null);
+    } catch (err) {
+      setError({ title: 'Could not save', message: `Your workout types were not saved: ${String(err)}` });
+      return;
+    } finally {
+      setSaving(false);
+    }
+    void load();
+  };
+
   // Every figure resolves on read, so re-reading once the order is saved is all it takes.
   const reorder = async (id: MeasureId, order: SourceId[]) => {
     saveCount.current++;
@@ -338,6 +358,9 @@ export function App() {
               onChoose={chooseUnits}
               maxHeartRate={settings.maxHeartRate}
               onSaveMaxHeartRate={saveMaxHeartRate}
+              workoutKinds={workoutKinds}
+              excludedKinds={settings.excludedKinds}
+              onSaveExcludedKinds={saveExcludedKinds}
               measureSources={measureSources}
               onReorder={reorder}
               sources={sources ?? []}

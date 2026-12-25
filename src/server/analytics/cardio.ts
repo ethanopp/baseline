@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { addDays, localDate, weekStart } from '../db';
 import { SOURCES, type SourceId } from '../sources';
 import { reportingSources } from './measures';
+import { countedWorkouts } from './workout-records';
 
 /**
  * The person's usual range for a week: the middle half (25th to 75th percentile) of the weekly
@@ -149,21 +150,21 @@ export function cardioEffort(db: Database, connected: readonly SourceId[], now: 
   const chart = sources[0];
   if (!chart) return null;
   const today = localDate(now);
+  const w = countedWorkouts(db, connected);
   const first = db
-    .query<{ at: string | null }, [string]>(
-      'SELECT MIN(started_at) AS at FROM workout_summaries WHERE source = ? AND effort IS NOT NULL',
+    .query<{ at: string | null }, string[]>(
+      `SELECT MIN(started_at) AS at FROM ${w.sql} w WHERE source = ? AND effort IS NOT NULL`,
     )
-    .get(chart)?.at;
+    .get(...w.params, chart)?.at;
   // A day before the first week, so a DST shift never drops a workout; the week filter is exact.
   const fetchFrom = new Date(`${addDays(earliestWeek(today), -1)}T00:00:00`).toISOString();
   const rows = db
-    .query<CardioRow, [string]>(
+    .query<CardioRow, string[]>(
       `SELECT source, vendor_id AS vendorId, started_at AS startedAt, name, kind, duration_s AS durationS,
          avg_hr AS avgHr, effort
-       FROM workout_summaries WHERE workout_type = 'cardio' AND started_at >= ?`,
+       FROM ${w.sql} w WHERE workout_type = 'cardio' AND started_at >= ?`,
     )
-    .all(fetchFrom)
-    .filter((r) => connected.includes(r.source));
+    .all(...w.params, fetchFrom);
   const weeks = weeklyEffort(rows, chart, today, first ? localDate(new Date(first)) : today);
   if (weeks.length === 0) return null;
   return { source: { id: chart, label: sourceLabel(chart) }, named: sources.length >= 2, weeks };

@@ -661,6 +661,18 @@ button:disabled {
   color: var(--text);
 }
 
+/* A workout of a type unticked in Settings: still listed, muted so it reads as not counted. */
+.workout-row.excluded,
+.workout-row.excluded .workout-facts .chip {
+  color: var(--muted);
+}
+
+.workout-facts .chip.workout-excluded {
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--muted);
+}
+
 .workout-when {
   display: flex;
   flex-direction: column;

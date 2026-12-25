@@ -35,6 +35,9 @@ const screen = (units: 'lb' | 'kg', sources: SourceStatus[] = [], maxHeartRate: 
       onChoose={() => {}}
       maxHeartRate={maxHeartRate}
       onSaveMaxHeartRate={() => {}}
+      workoutKinds={[]}
+      excludedKinds={[]}
+      onSaveExcludedKinds={() => {}}
       measureSources={[]}
       onReorder={() => {}}
       sources={sources}

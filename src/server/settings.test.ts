@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './db';
-import { type MaxHeartRate, parseSettingsPatch, readSettings } from './settings';
+import { type MaxHeartRate, parseSettingsPatch, readSettings, writeSettings } from './settings';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -19,7 +19,7 @@ describe('settings', () => {
   test('a stored value that fails its check, or a key nobody knows, reads as the default', () => {
     const db = openDb(tempDir());
     db.run(`INSERT INTO settings (key, value) VALUES ('units', '"stone"'), ('later', '1')`);
-    expect(readSettings(db)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null });
+    expect(readSettings(db)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [] });
   });
 
   test('measure sources are kept as stored when shaped as lists of names, ignored otherwise', () => {
@@ -64,6 +64,20 @@ describe('settings', () => {
     expect(readSettings(db).maxHeartRate).toEqual({ kind: 'max', bpm: 185 });
     db.run(`UPDATE settings SET value = '{"kind":"max","bpm":500}' WHERE key = 'maxHeartRate'`);
     expect(readSettings(db).maxHeartRate).toBeNull();
+  });
+
+  test('excluded kinds are distinct kind keys; they round-trip as saved', () => {
+    const db = openDb(tempDir());
+    expect(readSettings(db).excludedKinds).toEqual([]);
+    expect(parseSettingsPatch({ excludedKinds: ['walking', 'yoga'] })).toEqual({
+      ok: true,
+      patch: { excludedKinds: ['walking', 'yoga'] },
+    });
+    expect(writeSettings(db, { excludedKinds: ['walking'] }).excludedKinds).toEqual(['walking']);
+    expect(readSettings(db).excludedKinds).toEqual(['walking']);
+    for (const bad of ['walking', ['Walking'], ['walk ing'], ['walking', 'walking'], [1]]) {
+      expect(parseSettingsPatch({ excludedKinds: bad }).ok).toBe(false);
+    }
   });
 
   test('a change must name known settings with valid values', () => {

@@ -7,6 +7,7 @@ import { activity } from './analytics/activity';
 import { muscleMap } from './analytics/muscles';
 import { kpiTiles } from './analytics/overview';
 import { strengthPage } from './analytics/strength';
+import { workoutKinds } from './analytics/workout-records';
 import { parseHistoryQuery, workoutHistory } from './analytics/workouts';
 import { movementList, movementProgress, parseMovementRange } from './analytics/movements';
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
@@ -165,6 +166,9 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   });
 
   app.get('/api/settings', (c) => c.json(readSettings(db)));
+
+  // Settings' Workout types list; which are unticked is the `excludedKinds` setting.
+  app.get('/api/workout-kinds', (c) => c.json(workoutKinds(db, connectedIds())));
 
   // Change one or more settings and answer with all of them as stored, which the screen shows.
   app.put('/api/settings', async (c) => {

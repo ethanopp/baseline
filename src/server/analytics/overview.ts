@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
 import { type SourceId, sourceLabel } from '../sources';
 import { MEASURES, type MeasureId, overridesIn, reportingSources, resolve, type Storage } from './measures';
+import { connectedWorkouts, countedWorkouts } from './workout-records';
 
 /**
  * The KPI bar's window: Latest compares a score with its mean over the last this-many days, today
@@ -26,9 +27,9 @@ export type KpiUnit = 'count' | 'seconds' | 'kg' | 'percent' | 'score';
 export type KpiAgainst = 'average' | 'previous';
 
 type Figure =
-  /** Workout records from every connected source, counted as they are (merging is Phase 6). */
+  /** The connected sources' counted workouts (workout-records.ts), as they are (merging is Phase 6). */
   | { kind: 'workouts'; agg: 'count' }
-  /** One workout measure summed over every connected source's records. */
+  /** One workout measure summed over the connected sources' counted workouts. */
   | { kind: 'workouts'; agg: 'sum'; measure: 'duration' | 'volume' }
   /** One measure's newest reading in the current window, from the winning source. */
   | { kind: 'measure'; measure: MeasureId; agg: 'latest' };
@@ -152,8 +153,11 @@ function windowOf(day: string, w: Windows): 'current' | 'previous' | null {
   return day >= w.current ? 'current' : 'previous';
 }
 
-/** Every stored reading of a measure in either window, oldest first. */
-function measureReadings(db: Database, storage: Storage, w: Windows): Reading[] {
+/**
+ * Every stored reading of a measure in either window, oldest first. Workout measures come from the
+ * connected sources' counted workouts only.
+ */
+function measureReadings(db: Database, storage: Storage, connected: readonly SourceId[], w: Windows): Reading[] {
   if (storage.table === 'daily_scores') {
     return db
       .query<Reading, [string, string]>(
@@ -171,31 +175,36 @@ function measureReadings(db: Database, storage: Storage, w: Windows): Reading[] 
           )
           .all(storage.type, w.fetchFrom)
           .map((r) => ({ source: r.source, at: r.at, value: r.value * 10 ** r.unit }))
-      : db
-          .query<{ source: string; at: string; value: number }, [string]>(
-            `SELECT source, started_at AS at, ${storage.column} AS value FROM workout_summaries
-             WHERE ${storage.column} IS NOT NULL AND started_at >= ? ORDER BY started_at`,
-          )
-          .all(w.fetchFrom);
+      : workoutRows(db, connected, storage.column, w);
   return rows.map((r) => ({ ...r, day: localDate(new Date(r.at)) }));
 }
 
-/** Every workout record in either window, one reading each. */
-function workoutReadings(db: Database, w: Windows): Reading[] {
+/** One column of the connected sources' counted workouts in either window where it has a value, oldest first. */
+function workoutRows(db: Database, connected: readonly SourceId[], column: string, w: Windows) {
+  const c = countedWorkouts(db, connected);
   return db
-    .query<{ source: string; at: string }, [string]>(
-      'SELECT source, started_at AS at FROM workout_summaries WHERE started_at >= ? ORDER BY started_at',
+    .query<{ source: string; at: string; value: number }, string[]>(
+      `SELECT source, started_at AS at, ${column} AS value FROM ${c.sql} w
+       WHERE ${column} IS NOT NULL AND started_at >= ? ORDER BY started_at`,
     )
-    .all(w.fetchFrom)
-    .map((r) => ({ ...r, day: localDate(new Date(r.at)), value: 1 }));
+    .all(...c.params, w.fetchFrom);
 }
 
-/** The connected sources that have recorded any workout: whether workout figures exist at all. */
+/** Every counted workout of the connected sources in either window, one reading each. */
+function workoutReadings(db: Database, connected: readonly SourceId[], w: Windows): Reading[] {
+  return workoutRows(db, connected, '1', w).map((r) => ({ ...r, day: localDate(new Date(r.at)) }));
+}
+
+/**
+ * The connected sources that have recorded any workout: whether workout figures exist at all.
+ * Unticked kinds still count here, so a source whose workouts are all excluded shows zero, not nothing.
+ */
 export function workoutSources(db: Database, connected: readonly SourceId[]): SourceId[] {
+  const all = connectedWorkouts(db, connected);
   const recorded = new Set(
     db
-      .query<{ source: string }, []>('SELECT DISTINCT source FROM workout_summaries')
-      .all()
+      .query<{ source: string }, string[]>(`SELECT DISTINCT source FROM ${all.sql} w`)
+      .all(...all.params)
       .map((r) => r.source),
   );
   return connected.filter((s) => recorded.has(s));
@@ -224,7 +233,7 @@ const storageOf = (id: MeasureId) => MEASURES.find((m) => m.id === id)?.storage 
  * tile shows the newest reading in the last WINDOW_DAYS days from the best-ranked connected source
  * with data there, and its change compares that same source's mean over those days (`average`) or
  * its last reading of the WINDOW_DAYS before (`previous`), so scales are never mixed. Workout tiles
- * add up every connected source's records over the last WINDOW_DAYS days against the span before.
+ * add up the connected sources' counted workouts over the last WINDOW_DAYS days against the span before.
  */
 export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date): KpiSection[] {
   const overrides = overridesIn(db);
@@ -235,7 +244,6 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
     today: localDate(now),
     fetchFrom: daysBack(2 * WINDOW_DAYS).toISOString(),
   };
-  const isConnected = (source: string) => (connected as readonly string[]).includes(source);
   const split = (rs: Reading[]) => {
     const out = { current: [] as number[], previous: [] as number[] };
     for (const r of rs) {
@@ -257,7 +265,7 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
       if (sources.length === 0 || !storage) continue;
       label ??= MEASURES.find((m) => m.id === f.measure)?.label;
       const bySource: Record<string, Reading[]> = {};
-      for (const r of measureReadings(db, storage, w)) (bySource[r.source] ??= []).push(r);
+      for (const r of measureReadings(db, storage, connected, w)) (bySource[r.source] ??= []).push(r);
       const current = Object.fromEntries(
         Object.entries(bySource).map(([s, rs]) => [s, aggregate(split(rs).current, f.agg)]),
       );
@@ -275,8 +283,8 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
           ? reportingSources(db, f.measure, connected, overrides).length > 0
           : workoutSources(db, connected).length > 0;
       if (!reported) continue;
-      const readings = storage ? measureReadings(db, storage, w) : workoutReadings(db, w);
-      const { current, previous } = split(readings.filter((r) => isConnected(r.source)));
+      const readings = storage ? measureReadings(db, storage, connected, w) : workoutReadings(db, connected, w);
+      const { current, previous } = split(readings);
       figures = { value: aggregate(current, f.agg), baseline: aggregate(previous, f.agg) };
     }
     const { value, baseline } = figures;
