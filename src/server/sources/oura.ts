@@ -8,8 +8,11 @@ import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
 const AUTH_URL = 'https://cloud.ouraring.com/oauth/authorize';
 const TOKEN_URL = 'https://api.ouraring.com/oauth/token';
 const API_BASE = 'https://api.ouraring.com/v2/usercollection/';
-/** Every scope, asked for once at connect: adding one later means approving again. */
-export const SCOPES = 'email personal daily heartrate workout tag session spo2 heart_health';
+/**
+ * Every scope, asked for once at connect: adding one later means approving again.
+ * `stress` and `ring_configuration` are not in spec 1.44; see docs/oura-field-note.md.
+ */
+export const SCOPES = 'email personal daily heartrate workout tag session spo2 heart_health stress ring_configuration';
 /** Oura may answer 403 to a request without a User-Agent. */
 const USER_AGENT = 'Baseline/1.0';
 const ENV = {
