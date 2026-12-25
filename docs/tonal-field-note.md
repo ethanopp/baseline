@@ -55,7 +55,7 @@ The workout list is walked once in full with its offset saved per page in `sync_
 
 - **Strength page** (score tiles, region and muscle scores): yes, if the real data matches toneget. Tiles from `strength_score_history` (`overall`, `upper`, `lower`, `core`), regions and muscles from `strength_score_current`. The history date field is the open question.
 - **Movements page** (best value per movement): yes. Best `oneRepMax` per `movementId` across the stored sets, else the heaviest `weight`. Movement names need the movements endpoint (or another source of names).
-- **Soreness map** (sets per muscle): only if the movements endpoint exists and carries muscle groups: sets give `movementId`, and the muscles come from the movement record. Without it, sets per muscle need a movement-to-muscle table.
+- **Soreness map** (sets per muscle): only if the movements endpoint exists and carries muscle groups: sets give `movementId`, and the muscles come from the movement record. The normalizer writes every set to the common `workout_sets` table with its movement's `muscleGroups` mapped to Baseline's muscle ids through `muscleOf` (`src/server/muscles.ts`, where a name real data uses is added as an alias); a name it does not know is dropped. Without the endpoint the sets have no muscles, and the map estimates Tonal workouts like any other (shown as "estimated" in its drill-down).
 
 ## To confirm on the first real sync
 

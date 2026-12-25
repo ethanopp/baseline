@@ -12,7 +12,16 @@
  * password, a token, a response body or a caught error's text.
  */
 import type { Database } from 'bun:sqlite';
-import { localDate, readCursor, upsertDailyScores, upsertRaw, upsertWorkoutSummary, writeCursor } from '../db';
+import {
+  localDate,
+  readCursor,
+  replaceWorkoutSets,
+  upsertDailyScores,
+  upsertRaw,
+  upsertWorkoutSummary,
+  writeCursor,
+} from '../db';
+import { type MuscleId, muscleOf } from '../muscles';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
@@ -302,10 +311,17 @@ function activity(a: Item) {
     end,
     volumeLb: num(a.totalVolume),
     movements: new Set(sets.map((s) => str(s.movementId)).filter((m) => m !== null)).size,
+    sets: sets.map((s) => ({ movementId: str(s.movementId) })),
     type,
     custom: type === null ? null : !(type in CATALOGUE_TYPES),
     category: type === null ? null : (CATALOGUE_TYPES[type] ?? null),
   };
+}
+
+function movement(m: Item) {
+  const groups = Array.isArray(m.muscleGroups) ? (m.muscleGroups as unknown[]) : [];
+  const muscles = groups.map((g) => (typeof g === 'string' ? muscleOf(g) : null)).filter((g) => g !== null);
+  return { id: String(m.id), muscles: [...new Set(muscles)] };
 }
 
 function workout(w: Item | undefined) {
@@ -317,7 +333,7 @@ function historyEntry(e: Item) {
 }
 // ---------------------------------------------------------------------------------
 
-/** Rebuild Tonal's workout summaries and daily strength scores from its raw records; idempotent. */
+/** Rebuild Tonal's workout summaries, their sets and daily strength scores from its raw records; idempotent. */
 function normalize(db: Database): void {
   const raw = (kind: string) =>
     db
@@ -326,6 +342,13 @@ function normalize(db: Database): void {
       )
       .all(SOURCE, kind);
   const workouts = new Map(raw('workout').map((r) => [r.vendor_id, JSON.parse(r.payload) as Item]));
+  // A movement Tonal did not serve (or no movements at all) gives its sets no muscles.
+  const muscles = new Map<string, MuscleId[]>(
+    raw('movement').map((r) => {
+      const m = movement(JSON.parse(r.payload) as Item);
+      return [m.id, m.muscles];
+    }),
+  );
   db.transaction(() => {
     for (const r of raw('workout_activity')) {
       const a = activity(JSON.parse(r.payload) as Item);
@@ -350,7 +373,14 @@ function normalize(db: Database): void {
         program: a.category,
         exerciseCount: a.movements || null,
         volumeKg: a.volumeLb === null ? null : a.volumeLb / LB_PER_KG,
+        hrSeries: null,
       });
+      replaceWorkoutSets(
+        db,
+        SOURCE,
+        a.id,
+        a.sets.map((s) => ({ movementId: s.movementId, muscles: (s.movementId && muscles.get(s.movementId)) || [] })),
+      );
     }
     // Oldest first, so a day's last entry is the one kept.
     const entries = raw('strength_score_history')

@@ -60,7 +60,15 @@ const everything = (ctx: SourceContext) => ({
   raw: ctx.db.query("SELECT kind, vendor_id, payload FROM raw_records WHERE source = 'tonal' ORDER BY kind, vendor_id").all(),
   scores: ctx.db.query('SELECT * FROM daily_scores ORDER BY day').all(),
   workouts: ctx.db.query('SELECT * FROM workout_summaries ORDER BY vendor_id').all(),
+  sets: ctx.db.query('SELECT * FROM workout_sets ORDER BY vendor_id, idx').all(),
 });
+const setsOf = (ctx: SourceContext, vendorId: string) =>
+  ctx.db
+    .query<{ movement_id: string; muscles: string }, [string]>(
+      "SELECT movement_id, muscles FROM workout_sets WHERE source = 'tonal' AND vendor_id = ? ORDER BY idx",
+    )
+    .all(vendorId)
+    .map((r) => [r.movement_id, JSON.parse(r.muscles)]);
 
 describe('connecting', () => {
   test('the password signs in once; the refresh token and Tonal user id are kept', async () => {
@@ -190,10 +198,11 @@ describe('sync', () => {
     expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 100, complete: false });
   });
 
-  test('movements Tonal does not offer are named, and the run still succeeds', async () => {
+  test('movements Tonal does not offer are named, and the run still succeeds, its sets with no muscles', async () => {
     const { ctx } = await connected({ movements404: true });
     expect(await tonalAdapter.sync(ctx)).toEqual({ message: 'not offered: movements' });
     expect(rawCount(ctx, 'strength_score_current')).toBe(1);
+    expect(setsOf(ctx, 'act-0000').map(([, muscles]) => muscles)).toEqual([[], [], [], []]);
   });
 });
 
@@ -240,6 +249,22 @@ describe('common records', () => {
       expect.objectContaining({ vendor_id: 'act-0001', name: 'Upper Body Burn', custom: 0, program: 'On demand' }),
       expect.objectContaining({ vendor_id: 'act-0002', name: 'My Push Day', custom: 1, program: null }),
     ]);
+  });
+
+  test("each set is a common set record, its muscles from the movement's muscle groups; a re-sync leaves the same rows", async () => {
+    const { ctx } = await connected();
+    await tonalAdapter.sync(ctx);
+    // The fake's movements: Chest/Triceps, Back/Biceps, Quads/Glutes.
+    expect(setsOf(ctx, 'act-0000')).toEqual([
+      ['mv-bench', ['chest', 'triceps']],
+      ['mv-bench', ['chest', 'triceps']],
+      ['mv-row', ['lats', 'biceps']],
+      ['mv-squat', ['quads', 'glutes']],
+    ]);
+    expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(12);
+    const first = everything(ctx);
+    await tonalAdapter.sync(ctx);
+    expect(everything(ctx)).toEqual(first);
   });
 
   test("the strength score is each day's last entry", async () => {

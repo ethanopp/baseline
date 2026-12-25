@@ -342,14 +342,17 @@ function normalize(db: Database): void {
       const start = Date.parse(String(w.start_datetime));
       const end = Date.parse(String(w.end_datetime));
       if (Number.isNaN(start) || Number.isNaN(end)) continue;
+      const samples: Item[] = [];
+      for (let day = isoDate(new Date(start)); day <= isoDate(new Date(end)); day = addDays(day, 1)) {
+        const row = samplesOn.get(SOURCE, day);
+        if (row) samples.push(...(JSON.parse(row.payload) as Item[]));
+      }
+      const series = hrSeries(samples, start, end);
+      const bpm = series.map(([, b]) => b);
+      // Oura's own figures when it has them; otherwise from the samples.
       let hr = { avg: num(w.average_heart_rate), max: num(w.max_heart_rate) };
-      if (hr.avg === null && hr.max === null) {
-        const samples: Item[] = [];
-        for (let day = isoDate(new Date(start)); day <= isoDate(new Date(end)); day = addDays(day, 1)) {
-          const row = samplesOn.get(SOURCE, day);
-          if (row) samples.push(...(JSON.parse(row.payload) as Item[]));
-        }
-        hr = hrInWindow(samples, start, end);
+      if (hr.avg === null && hr.max === null && bpm.length > 0) {
+        hr = { avg: bpm.reduce((a, b) => a + b, 0) / bpm.length, max: Math.max(...bpm) };
       }
       const activity = String(w.activity ?? 'unknown');
       upsertWorkoutSummary(db, {
@@ -373,22 +376,21 @@ function normalize(db: Database): void {
         program: null,
         exerciseCount: null,
         volumeKg: null,
+        hrSeries: series.length > 0 ? series : null,
       });
     }
   })();
 }
 
-/** The mean and maximum bpm of the samples whose timestamp falls within [startMs, endMs]. */
-function hrInWindow(samples: Item[], startMs: number, endMs: number): { avg: number | null; max: number | null } {
-  const bpm = samples
-    .filter((s) => {
-      const t = Date.parse(String(s.timestamp));
-      return t >= startMs && t <= endMs;
-    })
-    .map((s) => Number(s.bpm))
-    .filter(Number.isFinite);
-  if (bpm.length === 0) return { avg: null, max: null };
-  return { avg: bpm.reduce((a, b) => a + b, 0) / bpm.length, max: Math.max(...bpm) };
+/** The samples whose timestamp falls within [startMs, endMs], as [seconds from start, bpm], oldest first. */
+function hrSeries(samples: Item[], startMs: number, endMs: number): [number, number][] {
+  const series: [number, number][] = [];
+  for (const s of samples) {
+    const t = Date.parse(String(s.timestamp));
+    const bpm = Number(s.bpm);
+    if (t >= startMs && t <= endMs && Number.isFinite(bpm)) series.push([(t - startMs) / 1000, bpm]);
+  }
+  return series.sort((a, b) => a[0] - b[0]);
 }
 
 function num(v: unknown): number | null {
