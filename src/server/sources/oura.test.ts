@@ -278,6 +278,10 @@ describe('sync', () => {
         max_hr: null,
         output: null,
         effort: null,
+        custom: null,
+        program: null,
+        exercise_count: null,
+        volume_kg: null,
       },
       {
         source: 'oura',
@@ -295,6 +299,10 @@ describe('sync', () => {
         max_hr: 160,
         output: null,
         effort: null,
+        custom: null,
+        program: null,
+        exercise_count: null,
+        volume_kg: null,
       },
       {
         source: 'oura',
@@ -312,6 +320,10 @@ describe('sync', () => {
         max_hr: 130,
         output: null,
         effort: null,
+        custom: null,
+        program: null,
+        exercise_count: null,
+        volume_kg: null,
       },
     ]);
   });

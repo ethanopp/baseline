@@ -1,0 +1,91 @@
+import type { HistoryWorkout, WorkoutHistory } from '../server/analytics/workouts';
+import type { Units } from '../server/settings';
+import { WORKOUT_TYPES, type WorkoutType } from '../server/workout-types';
+import { formatDay, formatMinutes, formatWeight } from './units';
+
+const TYPE_LABEL: Record<WorkoutType, string> = { strength: 'Strength', cardio: 'Cardio', other: 'Other' };
+
+const ago = (days: number) => (days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`);
+
+/** One workout. A field the source does not have renders nothing at all. */
+function Row({ w, units }: { w: HistoryWorkout; units: Units }) {
+  const volume = w.volumeKg === null ? null : formatWeight(w.volumeKg, units);
+  return (
+    <li className="workout-row">
+      <div className="workout-main">
+        <p className="workout-name">
+          {w.name}
+          {w.custom === true && <span className="workout-custom">Custom</span>}
+        </p>
+        {w.program !== null && <p className="workout-program">{w.program}</p>}
+        <p className="workout-facts">
+          <span className="chip">{TYPE_LABEL[w.workoutType]}</span>
+          {w.durationS !== null && <span className="workout-duration">{formatMinutes(w.durationS)}</span>}
+          {w.exerciseCount !== null && (
+            <span className="workout-exercises">{`${w.exerciseCount} exercise${w.exerciseCount === 1 ? '' : 's'}`}</span>
+          )}
+          {volume && <span className="workout-volume">{`${volume.value} ${volume.unit}`}</span>}
+        </p>
+      </div>
+      <div className="workout-when">
+        <p>{formatDay(w.day)}</p>
+        <p className="note">{ago(w.daysAgo)}</p>
+        <span className="workout-source">{w.sourceLabel}</span>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Workout History: every connected training source's workouts, newest first, filterable by type.
+ * Built only from the common workout records the server sends, so a new source needs no change here.
+ */
+export function WorkoutHistoryCard({
+  history,
+  type,
+  onType,
+  onMore,
+  loading,
+  units,
+}: {
+  history: WorkoutHistory | null;
+  type: WorkoutType | null;
+  onType: (t: WorkoutType | null) => void;
+  onMore: () => void;
+  loading: boolean;
+  units: Units;
+}) {
+  const filters: { id: WorkoutType | null; label: string }[] = [
+    { id: null, label: 'All' },
+    ...WORKOUT_TYPES.map((t) => ({ id: t, label: TYPE_LABEL[t] })),
+  ];
+  return (
+    <section className="card workouts" aria-label="Workout History">
+      <div className="workouts-head">
+        <h2 className="label">Workout History</h2>
+        <div className="segmented" role="group" aria-label="Workout type">
+          {filters.map((f) => (
+            <button key={f.label} type="button" aria-pressed={f.id === type} onClick={() => onType(f.id)}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {history &&
+        (history.workouts.length === 0 ? (
+          <p className="note">{type ? `No ${TYPE_LABEL[type].toLowerCase()} workouts` : 'No workouts yet'}</p>
+        ) : (
+          <ul className="workout-list">
+            {history.workouts.map((w) => (
+              <Row key={w.id} w={w} units={units} />
+            ))}
+          </ul>
+        ))}
+      {history?.more && (
+        <button type="button" className="workouts-more" disabled={loading} onClick={onMore}>
+          Show more
+        </button>
+      )}
+    </section>
+  );
+}

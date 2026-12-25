@@ -3,7 +3,18 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database } from 'bun:sqlite';
-import { EVENT_TYPES, addDays, daysUsed, openDb, recordEvent, upsertRaw, weekStart } from './db';
+import {
+  EVENT_TYPES,
+  type WorkoutSummary,
+  addDays,
+  daysBetween,
+  daysUsed,
+  openDb,
+  recordEvent,
+  upsertRaw,
+  upsertWorkoutSummary,
+  weekStart,
+} from './db';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -88,6 +99,60 @@ describe('schema', () => {
     expect(() => openDb(dir).close()).not.toThrow();
   });
 
+  test('a workout_summaries table from before the history fields gains them and keeps its rows', () => {
+    const dir = tempDir();
+    const old = new Database(join(dir, 'app.db'), { create: true });
+    old.run(`CREATE TABLE workout_summaries (
+      source TEXT NOT NULL, vendor_id TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT NOT NULL,
+      kind TEXT NOT NULL, workout_type TEXT NOT NULL, name TEXT, duration_s REAL, calories REAL,
+      distance_m REAL, avg_hr REAL, max_hr REAL, output REAL, effort REAL, PRIMARY KEY (source, vendor_id))`);
+    old.run(`INSERT INTO workout_summaries (source, vendor_id, started_at, ended_at, kind, workout_type, duration_s)
+      VALUES ('oura', 'w1', '2026-06-01T10:00:00Z', '2026-06-01T10:30:00Z', 'running', 'cardio', 1800)`);
+    old.close();
+
+    const db = openDb(dir);
+    const columns = db.query<{ name: string }, []>('PRAGMA table_info(workout_summaries)').all().map((c) => c.name);
+    expect(columns.slice(-4)).toEqual(['custom', 'program', 'exercise_count', 'volume_kg']);
+    expect(db.query('SELECT vendor_id, duration_s, custom, program, exercise_count, volume_kg FROM workout_summaries').all()).toEqual([
+      { vendor_id: 'w1', duration_s: 1800, custom: null, program: null, exercise_count: null, volume_kg: null },
+    ]);
+    db.close();
+  });
+
+  test('the workout upsert stores the custom flag, program, exercise count and volume', () => {
+    const db = openDb(tempDir());
+    const base: WorkoutSummary = {
+      source: 'tonal',
+      vendorId: 'x',
+      startedAt: '2026-06-01T10:00:00Z',
+      endedAt: '2026-06-01T10:30:00Z',
+      kind: 'strength',
+      workoutType: 'strength',
+      name: null,
+      durationS: null,
+      calories: null,
+      distanceM: null,
+      avgHr: null,
+      maxHr: null,
+      output: null,
+      effort: null,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
+    };
+    upsertWorkoutSummary(db, { ...base, vendorId: 'yes', custom: true, program: 'Build', exerciseCount: 8, volumeKg: 5600.5 });
+    upsertWorkoutSummary(db, { ...base, vendorId: 'no', custom: false });
+    upsertWorkoutSummary(db, { ...base, vendorId: 'none' });
+    expect(
+      db.query('SELECT vendor_id, custom, program, exercise_count, volume_kg FROM workout_summaries ORDER BY vendor_id').all(),
+    ).toEqual([
+      { vendor_id: 'no', custom: 0, program: null, exercise_count: null, volume_kg: null },
+      { vendor_id: 'none', custom: null, program: null, exercise_count: null, volume_kg: null },
+      { vendor_id: 'yes', custom: 1, program: 'Build', exercise_count: 8, volume_kg: 5600.5 },
+    ]);
+  });
+
   test('storing the same raw record twice keeps one row with the latest payload', () => {
     const db = openDb(tempDir());
     const rec = { source: 'withings', kind: 'measure_group', vendorId: '7', fetchedAt: now };
@@ -116,6 +181,11 @@ describe('weeks', () => {
       expect(addDays('2026-03-09', -1)).toBe('2026-03-08'); // 24 hours back would land on the 7th
       expect(addDays('2026-11-02', -7)).toBe('2026-10-26');
       expect(weekStart('2026-11-01')).toBe('2026-10-26');
+      // A 23-hour and a 25-hour day each count as one.
+      expect(daysBetween('2026-03-07', '2026-03-09')).toBe(2);
+      expect(daysBetween('2026-10-31', '2026-11-02')).toBe(2);
+      expect(daysBetween('2026-03-09', '2026-03-01')).toBe(-8);
+      expect(daysBetween('2026-06-15', '2026-06-15')).toBe(0);
     } finally {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;

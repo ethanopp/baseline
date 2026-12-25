@@ -3,6 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { WorkoutHistory } from './analytics/workouts';
 import { createApp } from './app';
 import { daysUsed, openDb, upsertDailyScores, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
@@ -107,6 +108,10 @@ describe('app', () => {
       maxHr: null,
       output: null,
       effort: null,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
     });
     expect(await get()).toBeNull();
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
@@ -213,6 +218,28 @@ describe('connecting Oura', () => {
       lastError: null,
       lastSuccessfulSyncAt: NOW.toISOString(),
     });
+  });
+
+  test("GET /api/workouts lists the synced Oura workouts newest first, filters by type and refuses an unknown type", async () => {
+    const db = openDb(tempDir());
+    const app = createApp({ db, env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW });
+    const list = async (query = '') => (await app.request(`/api/workouts${query}`)).json() as Promise<WorkoutHistory>;
+    expect(await list()).toEqual({ workouts: [], more: false });
+
+    await connect(app, 'good-code', 'oura');
+    await syncEnded(app, 'oura');
+    const all = await list();
+    expect(all.workouts.map((w) => [w.id, w.name, w.workoutType, w.durationS, w.sourceLabel])).toEqual([
+      ['oura:w-lift', 'Upper body', 'strength', 3000, 'Oura'],
+      ['oura:w-run', 'running', 'cardio', 2700, 'Oura'],
+      ['oura:w-yoga', 'yoga', 'other', 1800, 'Oura'],
+    ]);
+    expect(all.more).toBe(false);
+    expect((await list('?type=cardio')).workouts.map((w) => w.id)).toEqual(['oura:w-run']);
+
+    const bad = await app.request('/api/workouts?type=bogus');
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: 'Unknown workout type: bogus' });
   });
 });
 
@@ -414,6 +441,10 @@ describe('measure sources', () => {
         maxHr: null,
         output: null,
         effort,
+        custom: null,
+        program: null,
+        exerciseCount: null,
+        volumeKg: null,
       });
     }
     const app = createApp(ctxFor(db));

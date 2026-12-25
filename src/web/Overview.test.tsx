@@ -64,6 +64,10 @@ function workout(
     maxHr: null,
     output: null,
     effort,
+    custom: null,
+    program: null,
+    exerciseCount: null,
+    volumeKg: null,
   });
 }
 

@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { CardioEffort } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
 import type { KpiSection } from '../server/analytics/overview';
+import type { WorkoutHistory } from '../server/analytics/workouts';
 import type { Settings, Units } from '../server/settings';
 import type { SourceId, SourceStatus } from '../server/sources';
+import type { WorkoutType } from '../server/workout-types';
 import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
 import { Overview } from './Overview';
 import { type PageId, tabsFor, viewFor } from './pages';
 import { SettingsScreen } from './Settings';
 import { Shell } from './Shell';
+import { WorkoutHistoryCard } from './WorkoutHistory';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
 const REFRESH_MS = 60_000;
@@ -49,6 +52,16 @@ export function saveMeasureOrder(
   return getJson<MeasureSources[]>(`/api/measure-sources/${id}`, init, fetchImpl);
 }
 
+/** What Workout History asks for: one type or all, and how many pages of the newest. */
+type HistoryQuery = { type: WorkoutType | null; pages: number };
+
+/** The Workout History request for a query; the server owns the page size. */
+function historyPath({ type, pages }: HistoryQuery): string {
+  const params = new URLSearchParams({ pages: String(pages) });
+  if (type) params.set('type', type);
+  return `/api/workouts?${params}`;
+}
+
 /** A connect failure the server sent back in the address (`?connect_error=`). */
 const CONNECT_ERROR = 'connect_error';
 
@@ -60,6 +73,12 @@ export function App() {
   const [activity, setActivity] = useState<ActivityYear | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
+  const [historyQuery, setHistoryQuery] = useState<HistoryQuery>({ type: null, pages: 1 });
+  const [history, setHistory] = useState<WorkoutHistory | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  // The query the timer's refresh asks for, and a count of requests so only the latest is shown.
+  const historyQueryRef = useRef(historyQuery);
+  const historyRequest = useRef(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   // Counts saves started, so a read that began before a save never overwrites what it returned.
@@ -75,12 +94,25 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  // Only the latest request's answer is shown, so a slow answer for an earlier filter is dropped.
+  const loadHistory = useCallback(async () => {
+    const request = ++historyRequest.current;
+    setHistoryLoading(true);
+    try {
+      const h = await getJson<WorkoutHistory>(historyPath(historyQueryRef.current));
+      if (request === historyRequest.current) setHistory(h);
+    } finally {
+      if (request === historyRequest.current) setHistoryLoading(false);
+    }
+  }, []);
+
   // Failures keep what is on screen and say what went wrong. Statuses are read before figures,
   // so the figures shown are never older than a status saying a sync has ended.
   const load = useCallback(async () => {
     const savesBefore = saveCount.current;
     try {
       const s = await getJson<SourceStatus[]>('/api/sources');
+      await loadHistory();
       const w = await getJson<WeightReading[]>('/api/weights');
       const k = await getJson<KpiSection[]>('/api/kpis');
       const e = await getJson<CardioEffort | null>('/api/cardio-effort');
@@ -100,7 +132,15 @@ export function App() {
     } catch (err) {
       setError({ title: 'Could not load', message: `The data could not be loaded: ${String(err)}` });
     }
-  }, []);
+  }, [loadHistory]);
+
+  // A new filter or "Show more" asks at once; the refresh below keeps asking for the same.
+  useEffect(() => {
+    historyQueryRef.current = historyQuery;
+    loadHistory().catch((err) =>
+      setError({ title: 'Could not load', message: `The workouts could not be loaded: ${String(err)}` }),
+    );
+  }, [historyQuery, loadHistory]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -210,6 +250,16 @@ export function App() {
                 weights={weights}
                 units={settings.units}
                 onSync={sync}
+                history={
+                  <WorkoutHistoryCard
+                    history={history}
+                    type={historyQuery.type}
+                    onType={(type) => setHistoryQuery({ type, pages: 1 })}
+                    onMore={() => setHistoryQuery((q) => ({ ...q, pages: q.pages + 1 }))}
+                    loading={historyLoading}
+                    units={settings.units}
+                  />
+                }
               />
             )
           ))}
@@ -228,6 +278,7 @@ function PageView({
   weights,
   units,
   onSync,
+  history,
 }: {
   id: PageId;
   sources: SourceStatus[];
@@ -237,6 +288,7 @@ function PageView({
   weights: WeightReading[];
   units: Units;
   onSync: (id: SourceId) => void;
+  history: ReactNode;
 }) {
   switch (id) {
     case 'overview':
@@ -251,6 +303,8 @@ function PageView({
           cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
         />
       );
+    case 'workouts':
+      return history;
     default: {
       const unhandled: never = id;
       return unhandled;

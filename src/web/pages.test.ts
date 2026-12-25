@@ -41,3 +41,12 @@ test('the address names the view; anything else is the Overview', () => {
   // A page whose source is not connected has no tab, so its address falls back.
   expect(viewFor('#only-oura', tabs)).toBe('overview');
 });
+
+describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('real pages, connected: %s', (_, connected) => {
+  const training = connected.some((id) => id === 'oura' || id === 'tonal' || id === 'peloton');
+  test('Workout History has a tab exactly when a training source is connected', () => {
+    const tabs = tabsFor(connected);
+    expect(tabs.some((t) => t.id === 'workouts')).toBe(training);
+    expect(viewFor('#workouts', tabs)).toBe(training ? 'workouts' : 'overview');
+  });
+});

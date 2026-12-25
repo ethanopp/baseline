@@ -48,6 +48,10 @@ function workout(db: Database, source: string, daysAgo: number, durationS: numbe
     maxHr: null,
     output: null,
     effort: null,
+    custom: null,
+    program: null,
+    exerciseCount: null,
+    volumeKg: null,
   });
 }
 
