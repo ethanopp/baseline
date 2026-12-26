@@ -106,6 +106,7 @@ describe('the muscle load card', () => {
   test('every muscle is drawn and keyboard-reachable; one drawn on both figures has a region on each', () => {
     for (const m of MUSCLES) expect(regions.some(([label]) => label?.startsWith(`${m.label}:`))).toBe(true);
     expect(regions.filter(([label]) => label?.startsWith('Shoulders:'))).toHaveLength(2);
+    expect(regions.filter(([label]) => label?.startsWith('Glutes:'))).toHaveLength(2);
     for (const g of html.match(/<g class="muscle[^>]*>/g) ?? []) expect(g).toMatch(/tabindex="0".*role="button".*aria-pressed/);
     expect(html.match(/<svg class="muscle-figure"/g)).toHaveLength(2);
   });

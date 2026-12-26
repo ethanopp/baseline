@@ -163,7 +163,7 @@ describe('recent workouts', () => {
         muscles: ['abs', 'back', 'glutes'],
       },
       expect.objectContaining({ source: 'tonal', name: 'Upper Body Burn', day: dayAgo(2), muscles: ['chest', 'triceps', 'back'] }),
-      expect.objectContaining({ name: '20 min Barre', muscles: ['abs', 'quads', 'adductors', 'glutes', 'hamstrings', 'calves'] }),
+      expect.objectContaining({ name: '20 min Barre', muscles: ['abs', 'quads', 'glutes', 'hamstrings', 'calves'] }),
       expect.objectContaining({ name: '15 min Bodyweight Strength', muscles: [] }),
     ]);
   });
