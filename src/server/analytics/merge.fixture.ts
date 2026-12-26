@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { replaceWorkoutSets, upsertWorkoutSummary } from '../db';
+import { placeWorkouts, replaceWorkoutSets, upsertWorkoutSummary } from '../db';
 import type { SourceId } from '../sources';
 import { muscleLoads, workoutType } from '../workout-types';
 
@@ -120,9 +120,40 @@ export type ExpectedSession = {
   records: number;
 };
 
-/** The workouts the connected sources' records make: one per session any of them recorded, led by its best record. */
-export function expectedSessions(connected: readonly SourceId[]): ExpectedSession[] {
-  return SESSIONS.flatMap((s) => {
+/**
+ * The person's manual choices the tests make: `split` separates the first session (the Peloton run
+ * and the Oura run) into its records; `merge` joins the back-to-back walks (the last two sessions)
+ * into one.
+ */
+export type HandChoices = { split?: boolean; merge?: boolean };
+
+type Session = (typeof SESSIONS)[number];
+
+/** The sessions as the person's choices leave them, each record still best lead first. */
+function sessionsAfter(choices: HandChoices): Session[] {
+  const [run, lift, yardwork, ouraWalk, pelotonWalk] = SESSIONS as [Session, Session, Session, Session, Session];
+  return [
+    ...(choices.split ? run.records.map((r) => ({ ...run, records: [r] })) : [run]),
+    lift,
+    yardwork,
+    // Peloton's own walk leads, as the shipped Workout name order says.
+    ...(choices.merge ? [{ ...ouraWalk, records: [...pelotonWalk.records, ...ouraWalk.records] }] : [ouraWalk, pelotonWalk]),
+  ];
+}
+
+/** Store the person's choices, as made with every source connected. */
+export function applyHandChoices(db: Database, choices: HandChoices): void {
+  // The sessions the choices made: the unchanged ones are SESSIONS' own.
+  const groups = sessionsAfter(choices).filter((s) => !SESSIONS.includes(s));
+  placeWorkouts(db, groups.map((s) => s.records.map((r) => ({ source: r.source, vendorId: r.vendorId }))));
+}
+
+/**
+ * The workouts the connected sources' records make: one per session any of them recorded, led by
+ * its best record, after the person's choices.
+ */
+export function expectedSessions(connected: readonly SourceId[], choices: HandChoices = {}): ExpectedSession[] {
+  return sessionsAfter(choices).flatMap((s) => {
     const records = s.records.filter((r) => connected.includes(r.source));
     const lead = records[0];
     if (!lead) return [];

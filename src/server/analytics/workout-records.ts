@@ -4,7 +4,7 @@ import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { overridesIn } from './measures';
-import { MERGED_COLUMNS, type MergeRecord, mergeWorkouts } from './merge';
+import { MERGED_COLUMNS, type MergeRecord, type MergedWorkout, type Placements, mergeWorkouts, recordKey } from './merge';
 
 /**
  * A subquery of workout records to put in a FROM or JOIN as `${r.sql} w`, with the values for its
@@ -57,17 +57,36 @@ export function connectedWorkoutTypes(db: Database, connected: readonly SourceId
 }
 
 /**
- * One row per real-world workout of the connected sources, excluded ones included (`excluded` is
- * the lead record's flag): what `mergeWorkouts` makes of the stored records and the current
- * measure ranks, worked out on every read, so a ranking change needs no sync. Its columns are
- * `workout_summaries`' and `excluded`, holding the lead's values and each measure resolved from the
- * members, plus `id`, `members` (JSON `[{source, vendorId}]`) and `<column>_source` for each
- * resolved column (`MERGED_COLUMNS`). For Workout History, which lists every workout.
+ * The person's manual merges and splits for the connected sources' records (the only reader of
+ * workout_placements). A disconnected source's rows are left out, as its records are.
  */
-export function mergedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
+function placementsIn(db: Database, connected: readonly SourceId[]): Placements {
+  const rows = db
+    .query<{ source: string; vendor_id: string; grp: string }, string[]>(
+      `SELECT source, vendor_id, grp FROM workout_placements WHERE source IN (${marks(connected)})`,
+    )
+    .all(...connected);
+  return new Map(rows.map((r) => [recordKey(r.source, r.vendor_id), r.grp]));
+}
+
+/**
+ * The connected sources' real-world workouts, oldest first, excluded ones included (`excluded` is
+ * the lead record's flag): what `mergeWorkouts` makes of the stored records, the person's manual
+ * merges and splits and the current measure ranks, worked out on every read, so neither a ranking
+ * change nor a manual choice needs a sync. Each has `workout_summaries`' columns and `excluded`,
+ * holding the lead's values and each measure resolved from the members, plus `id`, `members` (each
+ * record with its own figures) and `<column>_source` for each resolved column (`MERGED_COLUMNS`).
+ * For Workout History and a workout's sheet; every total reads it through `countedWorkouts`.
+ */
+export function mergedWorkoutList(db: Database, connected: readonly SourceId[]): MergedWorkout[] {
   const all = connectedWorkouts(db, connected);
   const records = db.query<MergeRecord, string[]>(`SELECT * FROM ${all.sql} w`).all(...all.params);
-  const merged = mergeWorkouts(records, overridesIn(db));
+  return mergeWorkouts(records, overridesIn(db), placementsIn(db, connected));
+}
+
+/** `mergedWorkoutList` as a relation, `members` as JSON. */
+export function mergedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
+  const merged = mergedWorkoutList(db, connected);
   const stored = db.query<{ name: string }, []>('PRAGMA table_info(workout_summaries)').all().map((c) => c.name);
   const columns = [...stored, 'excluded', ...MERGED_COLUMNS];
   return {

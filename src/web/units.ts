@@ -43,3 +43,11 @@ export function formatDay(day: string): string {
   const [, m = 1, d = 1] = day.split('-').map(Number);
   return `${MONTHS[m - 1]} ${d}`;
 }
+
+/** Metres per mile. Distances are stored in metres and shown in miles alongside pounds, else in km. */
+const M_PER_MILE = 1609.344;
+
+/** A distance in metres for display, to two decimals: miles when weights are in lb, else km. The one distance formatter. */
+export function formatDistance(m: number, units: Units): string {
+  return units === 'lb' ? `${(m / M_PER_MILE).toFixed(2)} mi` : `${(m / 1000).toFixed(2)} km`;
+}

@@ -160,6 +160,14 @@ export function openDb(dir: string): Database {
     equipment TEXT,
     PRIMARY KEY (source, vendor_id)
   )`);
+  // The person's manual merges and splits: each record they placed and the group it is in. Written
+  // only by placeWorkouts; workout_summaries is never touched by it.
+  db.run(`CREATE TABLE IF NOT EXISTS workout_placements (
+    source TEXT NOT NULL,
+    vendor_id TEXT NOT NULL,
+    grp TEXT NOT NULL,
+    PRIMARY KEY (source, vendor_id)
+  )`);
   // The person's choices, one row per key; the value is JSON that settings.ts owns.
   db.run(`CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -311,6 +319,21 @@ export function upsertMovement(db: Database, m: MovementInfo): void {
     `INSERT OR REPLACE INTO movements (source, vendor_id, name, muscle_groups, equipment)
      VALUES ($source, $vendorId, $name, $muscleGroups, $equipment)`,
   ).run({ ...m, muscleGroups: JSON.stringify(m.muscleGroups) });
+}
+
+/**
+ * The one writer of workout_placements: each group of records becomes one hand-made workout, under
+ * a new group id, so a record placed earlier and not named here never ends up with these. Placing a
+ * record again moves it out of its old group. Splitting is a group per record.
+ */
+export function placeWorkouts(db: Database, groups: readonly (readonly { source: string; vendorId: string }[])[]): void {
+  const upsert = db.query('INSERT OR REPLACE INTO workout_placements (source, vendor_id, grp) VALUES (?, ?, ?)');
+  db.transaction(() => {
+    for (const group of groups) {
+      const grp = crypto.randomUUID();
+      for (const m of group) upsert.run(m.source, m.vendorId, grp);
+    }
+  })();
 }
 
 export type Region = 'upper' | 'lower' | 'core';

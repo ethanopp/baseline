@@ -13,7 +13,7 @@ import type { KpiSection } from '../server/analytics/overview';
 import type { StrengthPage } from '../server/analytics/strength';
 import type { Weekly } from '../server/analytics/weekly';
 import type { WorkoutKind } from '../server/analytics/workout-records';
-import type { WorkoutHistory } from '../server/analytics/workouts';
+import type { WorkoutDetail, WorkoutHistory } from '../server/analytics/workouts';
 import type { MuscleNames } from '../server/muscles';
 import type { MaxHeartRate, Settings, Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
@@ -30,6 +30,7 @@ import { Shell } from './Shell';
 import { Strength } from './Strength';
 import { WeeklyCard } from './Weekly';
 import { WorkoutHistoryCard } from './WorkoutHistory';
+import { WorkoutSheet } from './WorkoutSheet';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
 const REFRESH_MS = 60_000;
@@ -66,6 +67,27 @@ export function saveMeasureOrder(
 ): Promise<MeasureSources[]> {
   const init = { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order }) };
   return getJson<MeasureSources[]>(`/api/measure-sources/${id}`, init, fetchImpl);
+}
+
+/** A workout's address under /api/workouts; its id holds a ':', so it is encoded. */
+const workoutPath = (id: string) => `/api/workouts/${encodeURIComponent(id)}`;
+
+/** A workout's sheet, as the server has it now. */
+export function fetchWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<WorkoutDetail> {
+  return getJson<WorkoutDetail>(workoutPath(id), undefined, fetchImpl);
+}
+
+/** Split a merged workout into its sources' workouts, or merge it by hand with another (`withId`). */
+export function chooseByHand(
+  id: string,
+  choice: { split: true } | { mergeWith: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true }> {
+  const init: RequestInit =
+    'split' in choice
+      ? { method: 'POST' }
+      : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ with: choice.mergeWith }) };
+  return getJson<{ ok: true }>(`${workoutPath(id)}/${'split' in choice ? 'split' : 'merge'}`, init, fetchImpl);
 }
 
 /** Connect a source with a password; resolves to every source's status as the server now has it. */
@@ -122,6 +144,9 @@ export function App() {
   // The query the timer's refresh asks for, and a count of requests so only the latest is shown.
   const historyQueryRef = useRef(historyQuery);
   const historyRequest = useRef(0);
+  // The open workout's sheet, as the server sent it; null when none is open.
+  const [sheet, setSheet] = useState<WorkoutDetail | null>(null);
+  const [sheetBusy, setSheetBusy] = useState(false);
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [movementQuery, setMovementQuery] = useState<MovementQuery>({ id: null, range: DEFAULT_MOVEMENT_RANGE });
   const [progress, setProgress] = useState<MovementProgress | null>(null);
@@ -366,6 +391,32 @@ export function App() {
     void load();
   };
 
+  const openWorkout = async (id: string) => {
+    try {
+      setSheet(await fetchWorkout(id));
+    } catch (err) {
+      setError({ title: 'Could not load', message: `The workout could not be loaded: ${String(err)}` });
+    }
+  };
+
+  // Every total reads the choice on request, so closing the sheet and re-reading is all it takes;
+  // a refused choice keeps the sheet and says why.
+  const choose = async (choice: { split: true } | { mergeWith: string }) => {
+    if (!sheet) return;
+    setSheetBusy(true);
+    try {
+      await chooseByHand(sheet.id, choice);
+      setError(null);
+    } catch (err) {
+      setError({ title: 'Could not save', message: `Your choice was not saved: ${String(err)}` });
+      return;
+    } finally {
+      setSheetBusy(false);
+    }
+    setSheet(null);
+    void load();
+  };
+
   const tabs = tabsFor(sources?.filter((s) => s.connected).map((s) => s.id) ?? [], workoutTypes);
   const view = viewFor(hash, tabs);
 
@@ -431,16 +482,29 @@ export function App() {
                   />
                 }
                 history={
-                  <WorkoutHistoryCard
-                    history={history}
-                    type={historyQuery.type}
-                    onType={(type) => setHistoryQuery((q) => ({ ...q, type, pages: 1 }))}
-                    source={historyQuery.source}
-                    onSource={(source) => setHistoryQuery((q) => ({ ...q, source, pages: 1 }))}
-                    onMore={() => setHistoryQuery((q) => ({ ...q, pages: q.pages + 1 }))}
-                    loading={historyLoading}
-                    units={settings.units}
-                  />
+                  <>
+                    <WorkoutHistoryCard
+                      history={history}
+                      type={historyQuery.type}
+                      onType={(type) => setHistoryQuery((q) => ({ ...q, type, pages: 1 }))}
+                      source={historyQuery.source}
+                      onSource={(source) => setHistoryQuery((q) => ({ ...q, source, pages: 1 }))}
+                      onMore={() => setHistoryQuery((q) => ({ ...q, pages: q.pages + 1 }))}
+                      loading={historyLoading}
+                      units={settings.units}
+                      onOpen={(id) => void openWorkout(id)}
+                    />
+                    {sheet && (
+                      <WorkoutSheet
+                        detail={sheet}
+                        units={settings.units}
+                        busy={sheetBusy}
+                        onSplit={() => void choose({ split: true })}
+                        onMerge={(mergeWith) => void choose({ mergeWith })}
+                        onClose={() => setSheet(null)}
+                      />
+                    )}
+                  </>
                 }
               />
             )

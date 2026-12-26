@@ -92,6 +92,7 @@ describe('schema', () => {
       'strength_sets',
       'sync_cursors',
       'sync_runs',
+      'workout_placements',
       'workout_sets',
       'workout_summaries',
     ]);

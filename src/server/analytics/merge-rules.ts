@@ -7,5 +7,7 @@
  * - `importedMatchS`: a record its source marks as an imported copy merges with another source's
  *   record whose start and end are each within this many seconds, whatever the activity names say.
  *   The owner's Peloton imports match their Oura originals within 2 seconds.
+ * - `handMergeWithinH`: a workout's sheet offers to merge it by hand with workouts of other sources
+ *   starting within this many hours of it.
  */
-export const MERGE_RULES = { minOverlapOfShorter: 0.5, importedMatchS: 5 } as const;
+export const MERGE_RULES = { minOverlapOfShorter: 0.5, importedMatchS: 5, handMergeWithinH: 12 } as const;

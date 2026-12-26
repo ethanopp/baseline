@@ -11,6 +11,7 @@ const base: HistoryWorkout = {
   id: 'oura:a',
   source: 'oura',
   sourceLabel: 'Oura',
+  sources: [{ id: 'oura', label: 'Oura' }],
   name: 'Morning run',
   kind: 'running',
   custom: null,
@@ -31,6 +32,7 @@ const FULL: HistoryWorkout = {
   id: 'tonal:b',
   source: 'tonal',
   sourceLabel: 'Tonal',
+  sources: [{ id: 'tonal', label: 'Tonal' }],
   name: 'Upper Push',
   kind: 'Strength training',
   custom: true,
@@ -49,6 +51,7 @@ const RIDE: HistoryWorkout = {
   id: 'peloton:e',
   source: 'peloton',
   sourceLabel: 'Peloton',
+  sources: [{ id: 'peloton', label: 'Peloton' }],
   name: '30 min Climb Ride',
   kind: 'cycling',
   durationS: 1800,
@@ -97,6 +100,7 @@ function render(
       onMore={() => {}}
       loading={loading}
       units={units}
+      onOpen={() => {}}
     />,
   );
 }
@@ -205,6 +209,16 @@ describe('Workout History', () => {
     // A name that is its kind is not repeated.
     expect(text(rows(render(of([OTHER])))[0] ?? '').match(/yoga/g)).toHaveLength(1);
     expect(run).toContain('running');
+  });
+
+  test('below two sources that record workouts rows open nothing; from two each name opens the sheet, a merged one with its sources stacked', () => {
+    expect(render(of([base, OTHER]))).not.toContain('<button type="button" class="text-button workout-open"');
+    const merged: HistoryWorkout = { ...RIDE, sources: [{ id: 'peloton', label: 'Peloton' }, { id: 'oura', label: 'Oura' }] };
+    const html = render(of([FULL, merged], false, TWO_SOURCES));
+    const [lift, ride] = rows(html);
+    expect(lift).toMatch(/<button type="button" class="text-button workout-open">Upper Push<\/button>/);
+    expect(lift).not.toContain('workout-sources');
+    expect(ride).toContain('<span class="workout-sources"><span class="workout-source">Peloton</span><span class="workout-source">Oura</span></span>');
   });
 
   // No browser runs in the tests, so this is a static check of what would make a row wider than a phone.

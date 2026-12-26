@@ -9,7 +9,7 @@ import { kpiTiles } from './analytics/overview';
 import { strengthPage } from './analytics/strength';
 import { weekly } from './analytics/weekly';
 import { connectedWorkoutTypes, workoutKinds } from './analytics/workout-records';
-import { parseHistoryQuery, workoutHistory } from './analytics/workouts';
+import { mergeWorkoutsByHand, parseHistoryQuery, splitWorkout, workoutDetail, workoutHistory } from './analytics/workouts';
 import { movementList, movementProgress, parseMovementRange } from './analytics/movements';
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
 import { parseSettingsPatch, readSettings, writeSettings } from './settings';
@@ -135,6 +135,22 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
     const q = parseHistoryQuery({ type: c.req.query('type'), source: c.req.query('source'), pages: c.req.query('pages') });
     if (!q.ok) return c.json({ error: q.error }, 400);
     return c.json(workoutHistory(db, connectedIds(), ctx.now(), q));
+  });
+  // A workout's sheet, and the person's manual split and merge. The id is a merged workout's
+  // `source:vendorId`, URL-encoded. None of this exists below two sources that record workouts.
+  app.get('/api/workouts/:id', (c) => {
+    const detail = workoutDetail(db, connectedIds(), c.req.param('id'));
+    return detail ? c.json(detail) : c.notFound();
+  });
+  app.post('/api/workouts/:id/split', (c) => {
+    const done = splitWorkout(db, connectedIds(), c.req.param('id'));
+    return done.ok ? c.json(done) : c.json({ error: done.error }, done.status);
+  });
+  app.post('/api/workouts/:id/merge', async (c) => {
+    const body = (await c.req.json().catch(() => undefined)) as { with?: unknown } | undefined;
+    if (typeof body?.with !== 'string') return c.json({ error: 'Name the workout to merge with' }, 400);
+    const done = mergeWorkoutsByHand(db, connectedIds(), c.req.param('id'), body.with);
+    return done.ok ? c.json(done) : c.json({ error: done.error }, done.status);
   });
 
   // Movements: Tonal's movements with their best values, and one movement's progression over a range.
