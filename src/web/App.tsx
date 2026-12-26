@@ -519,12 +519,14 @@ export function App() {
                     />
                     {sheet && (
                       <WorkoutSheet
+                        key={sheet.id}
                         detail={sheet}
                         units={settings.units}
                         busy={sheetBusy}
                         error={sheetError}
                         onSplit={() => void choose({ split: true })}
                         onMerge={(mergeWith) => void choose({ mergeWith })}
+                        onOpenWorkout={(id) => void openWorkout(id)}
                         onClose={() => setSheet(null)}
                       />
                     )}

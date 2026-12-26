@@ -5,6 +5,7 @@ import { displayName, kindLabel, WORKOUT_TYPES, type WorkoutType } from '../work
 import { type FigureColumn, type Member, type MergedWorkout, canMergeByHand } from './merge';
 import { MERGE_RULES } from './merge-rules';
 import { workoutSources } from './overview';
+import { type TonalSection, tonalSection } from './tonal-workout';
 import { mergedWorkoutList, mergedWorkouts } from './workout-records';
 
 /** How many workouts the list shows first, and how many more each "Show more" adds. */
@@ -44,6 +45,8 @@ export type HistoryWorkout = {
   daysAgo: number;
   /** Its kind is unticked in Settings, so no figure counts it; it is still listed. */
   excluded: boolean;
+  /** It has a sheet (`hasSheet`), so its name opens it. */
+  opens: boolean;
 };
 
 /**
@@ -107,13 +110,15 @@ export function workoutHistory(
     )
     .all(...params);
   const today = localDate(now);
+  const sourceIds = workoutSources(db, connected);
   const workouts = rows.slice(0, opts.limit).map((r): HistoryWorkout => {
     const day = localDate(new Date(r.startedAt));
+    const members = JSON.parse(r.members) as Member[];
     return {
       id: r.id,
       source: r.source,
       sourceLabel: sourceLabel(r.source),
-      sources: labelled(JSON.parse(r.members) as Member[]),
+      sources: labelled(members),
       name: displayName(r.name, r.kind),
       kind: kindLabel(r.kind),
       custom: r.custom === null ? null : r.custom === 1,
@@ -127,9 +132,10 @@ export function workoutHistory(
       day,
       daysAgo: daysBetween(day, today),
       excluded: r.excluded === 1,
+      opens: hasSheet(members, merging(sourceIds)),
     };
   });
-  const sources = workoutSources(db, connected).map((id) => ({ id, label: sourceLabel(id) }));
+  const sources = sourceIds.map((id) => ({ id, label: sourceLabel(id) }));
   return { workouts, more: rows.length > opts.limit, sources };
 }
 
@@ -166,15 +172,40 @@ const SHOWN = [
 export type MergeCandidate = { id: string; name: string; day: string; sources: SourceLabel[] };
 
 /**
- * A workout's sheet: the sources that recorded it, each source's own record and figures, the value
- * used for each measure with the source it came from (as merging resolved it, never worked out
- * again), whether it can be split, and the workouts it may be merged with by hand.
+ * A source's own part of a workout's sheet, for one of its records (by vendor id); null when it
+ * has none for that record. `idOf` names the merged workout holding another record of the same
+ * source, so a part can link to it without working out merging again.
  */
-export type WorkoutDetail = {
-  id: string;
-  name: string;
-  day: string;
-  workoutType: WorkoutType;
+type SectionBuilder = (
+  db: Database,
+  connected: readonly SourceId[],
+  vendorId: string,
+  idOf: (vendorId: string) => string | null,
+) => WorkoutSection | null;
+
+/** Each source's own part of a workout's sheet, one per kind. */
+export type WorkoutSection = TonalSection;
+
+/** The sources that add their own part to a workout's sheet. */
+const SECTIONS: Partial<Record<SourceId, SectionBuilder>> = { tonal: tonalSection };
+
+/** Whether workouts can merge, given the connected sources that record workouts: two or more. */
+const merging = (workoutSourceIds: readonly SourceId[]) => workoutSourceIds.length >= 2;
+
+/**
+ * Whether a workout (by its members) has a sheet: when workouts can merge (`merging`), so it can be
+ * split or merged, or when one of its sources adds its own part. The one owner of that rule.
+ */
+function hasSheet(members: readonly { source: SourceId }[], merges: boolean): boolean {
+  return merges || members.some((m) => m.source in SECTIONS);
+}
+
+/**
+ * The sources that recorded a workout, each source's own record and figures, the value used for
+ * each measure with the source it came from (as merging resolved it, never worked out again),
+ * whether it can be split, and the workouts it may be merged with by hand.
+ */
+export type MergeDetail = {
   sources: SourceLabel[];
   members: (Pick<Member, 'source' | 'imported' | 'figures'> & { sourceLabel: string })[];
   used: {
@@ -190,32 +221,37 @@ export type WorkoutDetail = {
 };
 
 /**
+ * A workout's sheet: its merge details (null when fewer than two connected sources record
+ * workouts, as then nothing merges), then each of its sources' own parts (`SECTIONS`), in member order.
+ */
+export type WorkoutDetail = {
+  id: string;
+  name: string;
+  day: string;
+  workoutType: WorkoutType;
+  merge: MergeDetail | null;
+  sections: WorkoutSection[];
+};
+
+/**
  * The merged workouts, or null when fewer than two connected sources record workouts: then
- * nothing can be merged, and there is no sheet, split or merge.
+ * nothing can be merged, split or merged by hand.
  */
 function mergeable(db: Database, connected: readonly SourceId[]): MergedWorkout[] | null {
-  return workoutSources(db, connected).length < 2 ? null : mergedWorkoutList(db, connected);
+  return merging(workoutSources(db, connected)) ? mergedWorkoutList(db, connected) : null;
 }
 
 const startMs = (w: MergedWorkout) => Date.parse(w.started_at);
 const dayOf = (w: MergedWorkout) => localDate(new Date(w.started_at));
 const nameOf = (w: MergedWorkout) => displayName(typeof w.name === 'string' ? w.name : null, w.kind);
 
-/** One workout's sheet; null when there is none by that id or fewer than two sources record workouts. */
-export function workoutDetail(db: Database, connected: readonly SourceId[], id: string): WorkoutDetail | null {
-  const all = mergeable(db, connected);
-  const w = all?.find((x) => x.id === id);
-  if (!all || !w) return null;
+function mergeDetail(all: readonly MergedWorkout[], w: MergedWorkout): MergeDetail {
   const within = MERGE_RULES.handMergeWithinH * 3_600_000;
   const candidates = all
     .filter((x) => canMergeByHand(w, x) && Math.abs(startMs(x) - startMs(w)) <= within)
     .sort((a, b) => Math.abs(startMs(a) - startMs(w)) - Math.abs(startMs(b) - startMs(w)))
     .map((x) => ({ id: x.id, name: nameOf(x), day: dayOf(x), sources: labelled(x.members) }));
   return {
-    id: w.id,
-    name: nameOf(w),
-    day: dayOf(w),
-    workoutType: w.workout_type as WorkoutType,
     sources: labelled(w.members),
     members: w.members.map((m) => ({ source: m.source, sourceLabel: sourceLabel(m.source), imported: m.imported, figures: m.figures })),
     used: SHOWN.map(([measure, column]) => {
@@ -230,6 +266,24 @@ export function workoutDetail(db: Database, connected: readonly SourceId[], id: 
     }),
     canSplit: w.members.length >= 2,
     candidates,
+  };
+}
+
+/** One workout's sheet; null when there is none by that id or it has no sheet (`hasSheet`). */
+export function workoutDetail(db: Database, connected: readonly SourceId[], id: string): WorkoutDetail | null {
+  const all = mergedWorkoutList(db, connected);
+  const w = all.find((x) => x.id === id);
+  const merges = merging(workoutSources(db, connected));
+  if (!w || !hasSheet(w.members, merges)) return null;
+  const idOf = (source: SourceId) => (vendorId: string) =>
+    all.find((x) => x.members.some((m) => m.source === source && m.vendorId === vendorId))?.id ?? null;
+  return {
+    id: w.id,
+    name: nameOf(w),
+    day: dayOf(w),
+    workoutType: w.workout_type as WorkoutType,
+    merge: merges ? mergeDetail(all, w) : null,
+    sections: w.members.flatMap((m) => SECTIONS[m.source]?.(db, connected, m.vendorId, idOf(m.source)) ?? []),
   };
 }
 

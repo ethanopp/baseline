@@ -118,7 +118,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     if (workoutSourceCount < 2) {
       expect(totals(db, connected)).toEqual(before);
       for (const w of workoutHistory(db, connected, NOW, { type: null, source: null, limit: 100 }).workouts) {
-        expect(workoutDetail(db, connected, w.id)).toBeNull();
+        expect(workoutDetail(db, connected, w.id)?.merge ?? null).toBeNull();
         expect(splitWorkout(db, connected, w.id).ok).toBe(false);
         expect(mergeWorkoutsByHand(db, connected, w.id, 'peloton:s5').ok).toBe(false);
       }

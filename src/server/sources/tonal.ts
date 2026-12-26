@@ -281,34 +281,94 @@ class Run {
   }
 }
 
-// ---- Readers: every Tonal field name the normalizer uses (see docs/tonal-field-note.md) ----
+// ---- Readers: every Tonal field name Baseline uses (see docs/tonal-field-note.md) ----
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+const bool = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
 
-function activity(a: Item) {
+/** Pounds as kg; Tonal's 0 (or less) means no value, as no set lifts nothing. */
+const kg = (lb: number | null): number | null => (lb === null || lb <= 0 ? null : lb / LB_PER_KG);
+
+/**
+ * The field each per-set measure is read from. "guess" names are served only by the fake until
+ * the owner's real sync confirms or corrects them (field note): a correction is a one-line edit here.
+ */
+const SET_FIELDS = {
+  movementId: 'movementId',
+  /** Pounds. */
+  weight: 'weight',
+  reps: 'repCount',
+  /** Assumed pounds, like `weight` (unconfirmed). */
+  oneRepMax: 'oneRepMax',
+  /** guess */
+  targetReps: 'targetReps',
+  /** guess */
+  warmUp: 'isWarmUp',
+  /** guess */
+  mode: 'mode',
+  /** guess: a percent of the person's capacity. */
+  effortPct: 'effort',
+  /** fake only */
+  repsInReserve: 'repsInReserve',
+  /** A fraction (0.94 in toneget's sample). */
+  rangeOfMotion: 'rangeOfMotion',
+  /** fake only; unit unconfirmed. */
+  power: 'avgPower',
+  /** guess; unit unconfirmed. */
+  work: 'work',
+  /** guess */
+  consistency: 'consistency',
+} as const;
+
+/** One Tonal set, every measure converted (weights in kg); a measure Tonal did not send is null, never 0. */
+export type TonalSet = ReturnType<typeof set>;
+
+/** One set. Per-set `beginTime` is fake-only, so a set takes its workout's start. */
+function set(s: Item) {
+  const f = (key: keyof typeof SET_FIELDS) => s[SET_FIELDS[key]];
+  return {
+    movementId: str(f('movementId')),
+    weightKg: kg(num(f('weight'))),
+    reps: num(f('reps')),
+    oneRepMaxKg: kg(num(f('oneRepMax'))),
+    targetReps: num(f('targetReps')),
+    warmUp: bool(f('warmUp')),
+    mode: str(f('mode')),
+    effortPct: num(f('effortPct')),
+    repsInReserve: num(f('repsInReserve')),
+    rangeOfMotion: num(f('rangeOfMotion')),
+    power: num(f('power')),
+    work: num(f('work')),
+    consistency: num(f('consistency')),
+  };
+}
+
+/**
+ * One stored `workout_activity` payload, read: the one reader of Tonal's workout and set fields,
+ * used by the normalizer and by every view that needs more than the common tables hold
+ * (`analytics/tonal-activities.ts`). `start` is NaN when Tonal gave no usable start.
+ */
+export function readTonalActivity(a: Item) {
   const start = Date.parse(String(a.beginTime));
   const duration = num(a.totalDuration) ?? num(a.duration);
   const ended = Date.parse(String(a.endTime));
   const end = Number.isNaN(ended) ? start + (duration ?? 0) * 1000 : ended;
   const sets = (Array.isArray(a.workoutSetActivity) ? (a.workoutSetActivity as Item[]) : []).map(set);
   const type = str(a.workoutType);
+  const volumeLb = num(a.totalVolume);
   return {
     id: String(a.id),
     workoutId: str(a.workoutId),
     start,
     end,
-    volumeLb: num(a.totalVolume),
+    durationS: end > start ? (end - start) / 1000 : null,
+    volumeKg: volumeLb === null ? null : volumeLb / LB_PER_KG,
     sets,
     movements: new Set(sets.map((s) => s.movementId).filter((m) => m !== null)).size,
     type,
     custom: type === null ? null : !(type in CATALOGUE_TYPES),
     category: type === null ? null : (CATALOGUE_TYPES[type] ?? null),
   };
-}
-
-/** One set. Per-set `beginTime` is fake-only, so a set takes its workout's start. */
-function set(s: Item) {
-  return { movementId: str(s.movementId), weightLb: num(s.weight), reps: num(s.repCount), oneRepMaxLb: num(s.oneRepMax) };
 }
 
 /**
@@ -357,9 +417,6 @@ function currentScores(doc: unknown): MuscleScore[] {
 }
 // ---------------------------------------------------------------------------------
 
-/** Pounds as kg; Tonal's 0 (or less) means no value, as no set lifts nothing. */
-const kg = (lb: number | null): number | null => (lb === null || lb <= 0 ? null : lb / LB_PER_KG);
-
 /** Rebuild Tonal's workout summaries, sets, movements, daily strength scores and muscle scores from its raw records; idempotent. */
 function normalize(db: Database): void {
   const raw = (kind: string) =>
@@ -380,10 +437,10 @@ function normalize(db: Database): void {
   );
   db.transaction(() => {
     for (const r of raw('workout_activity')) {
-      const a = activity(JSON.parse(r.payload) as Item);
+      const a = readTonalActivity(JSON.parse(r.payload) as Item);
       if (Number.isNaN(a.start)) continue;
       const startedAt = new Date(a.start).toISOString();
-      // Every set counts: no warm-up field is known (field note).
+      // Every set counts, warm-ups too: no warm-up field is confirmed (field note).
       replaceStrengthSets(
         db,
         SOURCE,
@@ -391,7 +448,7 @@ function normalize(db: Database): void {
         a.sets.flatMap((s) =>
           s.movementId === null
             ? []
-            : [{ movementId: s.movementId, startedAt, weightKg: kg(s.weightLb), reps: s.reps, oneRepMaxKg: kg(s.oneRepMaxLb) }],
+            : [{ movementId: s.movementId, startedAt, weightKg: s.weightKg, reps: s.reps, oneRepMaxKg: s.oneRepMaxKg }],
         ),
       );
       upsertWorkoutSummary(db, {
@@ -402,7 +459,7 @@ function normalize(db: Database): void {
         kind: KIND,
         workoutType: workoutType(KIND),
         name: workout(a.workoutId ? workouts.get(a.workoutId) : undefined).title,
-        durationS: a.end > a.start ? (a.end - a.start) / 1000 : null,
+        durationS: a.durationS,
         // Tonal's calorie and heart-rate fields are unconfirmed (field note); it reports no distance, output or effort.
         calories: null,
         distanceM: null,
@@ -413,7 +470,7 @@ function normalize(db: Database): void {
         custom: a.custom,
         program: a.category,
         exerciseCount: a.movements || null,
-        volumeKg: a.volumeLb === null ? null : a.volumeLb / LB_PER_KG,
+        volumeKg: a.volumeKg,
         hrSeries: null,
         intensity: null,
       });
