@@ -12,7 +12,7 @@ import {
 } from '../muscles';
 import { type MaxHeartRate, readSettings } from '../settings';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
-import { muscleLoads } from '../workout-types';
+import { displayName, muscleLoads } from '../workout-types';
 import {
   AGE_MAX_HR,
   EFFORT_NORMAL,
@@ -258,7 +258,7 @@ export function muscleLoad(input: LoadInput): MuscleMap {
         id: w.id,
         source: w.source,
         sourceLabel: sourceLabel(w.source),
-        name: w.name ?? w.kind,
+        name: displayName(w.name, w.kind),
         startedAt: w.startedAt,
         sets: oneDecimal(sets),
         basis: load.basis,

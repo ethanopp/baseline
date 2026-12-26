@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { daysBetween, localDate, placeWorkouts } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
-import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { displayName, kindLabel, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { type FigureColumn, type Member, type MergedWorkout, canMergeByHand } from './merge';
 import { MERGE_RULES } from './merge-rules';
 import { workoutSources } from './overview';
@@ -24,9 +24,9 @@ export type HistoryWorkout = {
   sourceLabel: string;
   /** The sources that recorded it, one per member, in member order. */
   sources: SourceLabel[];
-  /** The workout's name, else the source's activity name. */
+  /** The workout's display name (displayName). */
   name: string;
-  /** The source's own activity name (a discipline, say), as received. */
+  /** The source's activity name (a discipline, say), as its label (kindLabel). */
   kind: string;
   custom: boolean | null;
   program: string | null;
@@ -114,8 +114,8 @@ export function workoutHistory(
       source: r.source,
       sourceLabel: sourceLabel(r.source),
       sources: labelled(JSON.parse(r.members) as Member[]),
-      name: r.name ?? r.kind,
-      kind: r.kind,
+      name: displayName(r.name, r.kind),
+      kind: kindLabel(r.kind),
       custom: r.custom === null ? null : r.custom === 1,
       program: r.program,
       workoutType: r.workoutType,
@@ -199,7 +199,7 @@ function mergeable(db: Database, connected: readonly SourceId[]): MergedWorkout[
 
 const startMs = (w: MergedWorkout) => Date.parse(w.started_at);
 const dayOf = (w: MergedWorkout) => localDate(new Date(w.started_at));
-const nameOf = (w: MergedWorkout) => (typeof w.name === 'string' ? w.name : w.kind);
+const nameOf = (w: MergedWorkout) => displayName(typeof w.name === 'string' ? w.name : null, w.kind);
 
 /** One workout's sheet; null when there is none by that id or fewer than two sources record workouts. */
 export function workoutDetail(db: Database, connected: readonly SourceId[], id: string): WorkoutDetail | null {

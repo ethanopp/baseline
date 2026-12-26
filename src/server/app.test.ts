@@ -302,8 +302,8 @@ describe('connecting Oura', () => {
     const all = await list();
     expect(all.workouts.map((w) => [w.id, w.name, w.workoutType, w.durationS, w.sourceLabel])).toEqual([
       ['oura:w-lift', 'Upper body', 'strength', 3000, 'Oura'],
-      ['oura:w-run', 'running', 'cardio', 2700, 'Oura'],
-      ['oura:w-yoga', 'yoga', 'other', 1800, 'Oura'],
+      ['oura:w-run', 'Running', 'cardio', 2700, 'Oura'],
+      ['oura:w-yoga', 'Yoga', 'other', 1800, 'Oura'],
     ]);
     expect(all.more).toBe(false);
     expect((await list('?type=cardio')).workouts.map((w) => w.id)).toEqual(['oura:w-run']);
@@ -568,8 +568,8 @@ describe('workout types', () => {
     }
     const app = createApp(ctxFor(db));
     expect(await (await app.request('/api/workout-kinds')).json()).toEqual([
-      { key: 'running', label: 'running' },
-      { key: 'walking', label: 'walking' },
+      { key: 'running', label: 'Running' },
+      { key: 'walking', label: 'Walking' },
     ]);
     const put = await app.request('/api/settings', {
       method: 'PUT',
@@ -654,7 +654,7 @@ describe('workout types', () => {
     expect(page.weeks.at(-1)?.workouts).toBe(1);
     expect(page.hasOutput).toBe(false);
     expect(page.ranges.map((r) => r.id)).toEqual(['30d', '90d', '1y']);
-    expect(page.disciplines['30d']).toEqual([{ key: 'walking', label: 'walking', durationS: 600, workouts: 1 }]);
+    expect(page.disciplines['30d']).toEqual([{ key: 'walking', label: 'Walking', durationS: 600, workouts: 1 }]);
     expect(page.recent.map((r) => r.id)).toEqual(['oura:w1']);
   });
 });

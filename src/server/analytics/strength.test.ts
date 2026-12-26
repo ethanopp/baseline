@@ -158,7 +158,6 @@ describe('recent workouts', () => {
         source: 'peloton',
         sourceLabel: 'Peloton',
         name: '20 min Full Body Strength',
-        kind: 'strength',
         day: dayAgo(1),
         durationS: 1200,
         muscles: ['abs', 'back', 'glutes'],

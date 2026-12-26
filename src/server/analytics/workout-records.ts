@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { nameKey } from '../muscles';
 import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
-import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { kindLabel, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { overridesIn } from './measures';
 import { MERGED_COLUMNS, type MergeRecord, type MergedWorkout, type Placements, mergeWorkouts, recordKey } from './merge';
 
@@ -111,7 +111,7 @@ export type WorkoutKind = { key: string; label: string };
 
 /**
  * Every distinct workout kind across the connected sources, one per key (so 'Walking' and
- * 'walking' are one), labelled by its alphabetically first spelling, sorted by label.
+ * 'walking' are one), labelled by the `kindLabel` of its alphabetically first spelling, sorted by label.
  */
 export function workoutKinds(db: Database, connected: readonly SourceId[]): WorkoutKind[] {
   const w = connectedWorkouts(db, connected);
@@ -122,5 +122,5 @@ export function workoutKinds(db: Database, connected: readonly SourceId[]): Work
     const key = nameKey(kind);
     if (!byKey.has(key)) byKey.set(key, kind);
   }
-  return [...byKey].map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label));
+  return [...byKey].map(([key, kind]) => ({ key, label: kindLabel(kind) })).sort((a, b) => a.label.localeCompare(b.label));
 }
