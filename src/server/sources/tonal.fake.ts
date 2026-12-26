@@ -45,7 +45,8 @@ const MOVEMENTS: Item[] = [
   {
     id: 'mv-row',
     name: 'Bent Over Row',
-    muscleGroups: ['Back', 'Biceps'],
+    // Serratus is a name the app does not know: stored as reported, listed in Settings, not counted.
+    muscleGroups: ['Back', 'Biceps', 'Serratus'],
     onMachine: true,
     onMachineInfo: { accessory: 'Smart Bar' },
     offMachineAccessory: '',

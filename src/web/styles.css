@@ -1368,3 +1368,49 @@ button:disabled {
 .weekly-table tbody tr:last-child > * {
   border-bottom: none;
 }
+
+/* Settings' Muscle names: a name and its sources, then its muscle; wraps to two lines on a phone. */
+.muscle-names {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.muscle-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.muscle-name label {
+  flex: 1 1 12em;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.muscle-name select {
+  flex: 1 1 12em;
+  font: inherit;
+  font-size: 0.9rem;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.muscle-name-new {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}

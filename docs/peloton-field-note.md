@@ -48,7 +48,7 @@ From those, each sync rebuilds `workout_summaries`: one common record per `COMPL
 | Discipline | notes | workout `fitness_discipline` (slug) |
 | Class name | notes | `ride.title` (detail, else list) |
 | Instructor | notes | `ride.instructor`, stored only |
-| Muscles | the library scan | `ride.muscle_group_score[]`: `muscle_group` (else `display_name`) and `percentage`, from the class details, else the workout's joined `ride`; each name read by `muscleOf` in `src/server/muscles.ts` (`core` is abs, `low_back`, `mid_back`, `traps` and `lats` are back, `hips` is glutes) and stored as shares of 1 in `workout_summaries.muscle_shares`. With neither, the class title decides (`TITLE_WORDS`) |
+| Muscles | the library scan | `ride.muscle_group_score[]`: `muscle_group` (else `display_name`) and `percentage`, from the class details, else the workout's joined `ride`; stored as reported, each name with its percentage (a repeated name added up), in `workout_summaries.muscle_shares`, and read as shares of 1 through `sharesOf` in `src/server/muscles.ts` (`core` is abs, `low_back`, `mid_back`, `traps` and `lats` are back, `hips` is glutes, unless the owner chose otherwise in Settings' Muscle names). With neither, the class title decides (`TITLE_WORDS`) |
 | Total output (kJ) | notes | detail `total_work` in joules ÷ 1000, else the graph's `summaries[slug=total_output]` in kJ; 0 is no value |
 | Calories | notes | graph `summaries[slug=calories]` (or `total_calories`), kcal |
 | Distance | notes | graph `summaries[slug=distance]` with its `display_unit` (`mi`, `km`, `m`), stored in metres; 0 is no value |

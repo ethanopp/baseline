@@ -11,6 +11,7 @@ import {
   FAKE_PELOTON_PASSWORD,
   FAKE_PELOTON_USER_ID,
   FAKE_PELOTON_USERNAME,
+  FAKE_STRENGTH_SCORE,
   type FakePelotonOptions,
   fakePeloton,
 } from './peloton.fake';
@@ -296,20 +297,9 @@ describe('common records', () => {
 describe('class muscles', () => {
   const shares = (ctx: SourceContext, id: string) =>
     (ctx.db.query('SELECT muscle_shares AS s FROM workout_summaries WHERE vendor_id = ?').get(id) as { s: string | null }).s;
-  /** FAKE_STRENGTH_SCORE as shares: the back names add up, hips is glutes, core is abs. */
-  const STRENGTH_SHARES = {
-    abs: 0.35,
-    quads: 0.16,
-    glutes: 0.19,
-    back: 0.26,
-    hamstrings: 0.02,
-    calves: 0.02,
-  };
-  const expectStrengthShares = (json: string | null) => {
-    const got = JSON.parse(json ?? 'null') as Record<string, number>;
-    expect(Object.keys(got).sort()).toEqual(Object.keys(STRENGTH_SHARES).sort());
-    for (const [m, v] of Object.entries(STRENGTH_SHARES)) expect(got[m]).toBeCloseTo(v, 6);
-  };
+  /** FAKE_STRENGTH_SCORE as stored: Peloton's own muscle names with their percentages, unmapped. */
+  const STRENGTH_SCORES = Object.fromEntries(FAKE_STRENGTH_SCORE.map((s) => [s.muscle_group, s.percentage]));
+  const expectStrengthShares = (json: string | null) => expect(JSON.parse(json ?? 'null')).toEqual(STRENGTH_SCORES);
 
   test("each class's details are fetched once, however many workouts took it, and never again", async () => {
     const { ctx, fake } = await connected({ workouts: 12 });
@@ -327,12 +317,14 @@ describe('class muscles', () => {
     expect(everything(ctx)).toEqual(first);
   });
 
-  test("a class's muscle scores are stored as shares on its workouts; the stored workout details lack them", async () => {
+  test("a class's muscle scores are stored on its workouts as Peloton named them; the stored workout details lack them", async () => {
     const { ctx } = await connected({ workouts: 12 });
     await pelotonAdapter.sync(ctx);
     expect(raw(ctx, 'workout_detail', 'wo-0001').ride.muscle_group_score).toBeUndefined();
     expectStrengthShares(shares(ctx, 'wo-0001'));
     expectStrengthShares(shares(ctx, 'wo-0007'));
+    // A name the app does not know is kept as Peloton named it, so Settings can list it.
+    expect(JSON.parse(shares(ctx, 'wo-0001') ?? '{}')).toMatchObject({ serratus: 1, core: 35 });
     // A class whose details carry no scores.
     expect(shares(ctx, 'wo-0000')).toBeNull();
   });

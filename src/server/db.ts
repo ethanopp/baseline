@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { MuscleId, MuscleShares } from './muscles';
+import type { ReportedMuscles } from './muscles';
 import type { WorkoutType } from './workout-types';
 
 /** The one list of event names the server writes and `bun run stats` reads. */
@@ -122,7 +122,8 @@ export function openDb(dir: string): Database {
   addColumnIfMissing(db, 'workout_summaries', 'volume_kg', 'REAL');
   addColumnIfMissing(db, 'workout_summaries', 'hr_series', 'TEXT');
   addColumnIfMissing(db, 'workout_summaries', 'intensity', 'TEXT');
-  // JSON MuscleShares (muscles.ts), as the source reports them.
+  // JSON ReportedMuscles (muscles.ts): the muscles the source reported, by its own names, with
+  // their weights; read through sharesOf.
   addColumnIfMissing(db, 'workout_summaries', 'muscle_shares', 'TEXT');
   db.run('CREATE INDEX IF NOT EXISTS workout_summaries_started ON workout_summaries (started_at)');
   // The common per-set record: one row per recorded set of a workout in workout_summaries (see WorkoutSet).
@@ -225,10 +226,10 @@ export type WorkoutSummary = {
   /** How hard the source says the workout was. */
   intensity: Intensity | null;
   /**
-   * The share of the workout each muscle took, as the source reports it (Peloton's class muscle
-   * scores); null or absent when it does not.
+   * The muscles the source reported, by its own names, with their weights (Peloton's class muscle
+   * scores); read through sharesOf. Null or absent when it does not report them.
    */
-  muscleShares?: MuscleShares | null;
+  muscleShares?: ReportedMuscles | null;
 };
 
 /** The one writer of the common workout record; a repeat replaces it. */
@@ -250,9 +251,10 @@ export function upsertWorkoutSummary(db: Database, w: WorkoutSummary): void {
 
 /**
  * The common per-set record, for a source that records sets (Tonal now): the set's movement and
- * the muscles it works, as ids from muscles.ts (empty when the source did not say).
+ * the muscle names its movement works, as the source reported them (empty when it did not say);
+ * read through muscleOf.
  */
-export type WorkoutSet = { movementId: string | null; muscles: MuscleId[] };
+export type WorkoutSet = { movementId: string | null; muscles: string[] };
 
 /** The one writer of a workout's sets: replaces them all, so syncing twice leaves the same rows. */
 export function replaceWorkoutSets(db: Database, source: string, vendorId: string, sets: readonly WorkoutSet[]): void {

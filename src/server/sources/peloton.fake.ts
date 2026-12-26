@@ -105,6 +105,8 @@ export const FAKE_STRENGTH_SCORE = [
   { muscle_group: 'lats', display_name: 'Lats', score: 190, percentage: 5, bucket: 1 },
   { muscle_group: 'hamstrings', display_name: 'Hamstrings', score: 90, percentage: 2, bucket: 1 },
   { muscle_group: 'calves', display_name: 'Calves', score: 60, percentage: 2, bucket: 1 },
+  // A name the app does not know: stored as reported, listed in Settings, not counted.
+  { muscle_group: 'serratus', display_name: 'Serratus', score: 30, percentage: 1, bucket: 1 },
 ];
 
 const jwtPart = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');

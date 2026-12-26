@@ -1,10 +1,13 @@
 import type { MeasureId, MeasureSources as Section } from '../server/analytics/measures';
+import type { MuscleName } from '../server/analytics/muscles';
 import type { WorkoutKind } from '../server/analytics/workout-records';
+import type { MuscleNames } from '../server/muscles';
 import { type MaxHeartRate, UNITS, type Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import { ConnectForm } from './ConnectForm';
 import { HeartRateSetting } from './HeartRateSetting';
 import { MeasureSources } from './MeasureSources';
+import { MuscleNamesSetting } from './MuscleNamesSetting';
 import { WorkoutTypesSetting } from './WorkoutTypesSetting';
 
 /** A label for every unit; the type makes a new unit name its label here. */
@@ -22,6 +25,10 @@ type Props = {
   workoutKinds: WorkoutKind[];
   excludedKinds: string[];
   onSaveExcludedKinds: (excludedKinds: string[]) => void;
+  /** Every muscle name the connected sources reported, and the person's choices the server has saved. */
+  reportedMuscleNames: MuscleName[];
+  muscleNames: MuscleNames;
+  onSaveMuscleNames: (muscleNames: MuscleNames) => void;
   measureSources: Section[];
   onReorder: (id: MeasureId, order: SourceId[]) => void;
   sources: SourceStatus[];
@@ -39,6 +46,9 @@ export function SettingsScreen({
   workoutKinds,
   excludedKinds,
   onSaveExcludedKinds,
+  reportedMuscleNames,
+  muscleNames,
+  onSaveMuscleNames,
   measureSources,
   onReorder,
   sources,
@@ -73,6 +83,7 @@ export function SettingsScreen({
       </section>
       <HeartRateSetting value={maxHeartRate} saving={saving} onSave={onSaveMaxHeartRate} />
       <WorkoutTypesSetting kinds={workoutKinds} excludedKinds={excludedKinds} saving={saving} onSave={onSaveExcludedKinds} />
+      <MuscleNamesSetting names={reportedMuscleNames} muscleNames={muscleNames} saving={saving} onSave={onSaveMuscleNames} />
       <MeasureSources section={measureSources} saving={saving} onReorder={onReorder} />
     </>
   );

@@ -255,15 +255,16 @@ describe('common records', () => {
     ]);
   });
 
-  test("each set is a common set record, its muscles from the movement's muscle groups", async () => {
+  test("each set is a common set record, its muscles the movement's muscle groups as Tonal named them", async () => {
     const { ctx } = await connected();
     await tonalAdapter.sync(ctx);
-    // The fake's movements: Chest/Triceps, Back/Biceps, Quads/Glutes.
+    // The fake's movements: Chest/Triceps, Back/Biceps/Serratus, Quads/Glutes. Serratus, a name the
+    // app does not know, is kept as Tonal named it, so Settings can list it.
     expect(setsOf(ctx, 'act-0000')).toEqual([
-      ['mv-bench', ['chest', 'triceps']],
-      ['mv-bench', ['chest', 'triceps']],
-      ['mv-row', ['back', 'biceps']],
-      ['mv-squat', ['quads', 'glutes']],
+      ['mv-bench', ['Chest', 'Triceps']],
+      ['mv-bench', ['Chest', 'Triceps']],
+      ['mv-row', ['Back', 'Biceps', 'Serratus']],
+      ['mv-squat', ['Quads', 'Glutes']],
     ]);
     expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(12);
   });
@@ -293,7 +294,7 @@ describe('common records', () => {
     expect(ctx.db.query('SELECT * FROM movements ORDER BY vendor_id').all()).toEqual([
       { source: 'tonal', vendor_id: 'mv-bench', name: 'Bench Press', muscle_groups: '["Chest","Triceps"]', equipment: 'Handles, Bench' },
       { source: 'tonal', vendor_id: 'mv-pushup', name: 'Push Up', muscle_groups: '["Chest"]', equipment: null },
-      { source: 'tonal', vendor_id: 'mv-row', name: 'Bent Over Row', muscle_groups: '["Back","Biceps"]', equipment: 'Smart Bar' },
+      { source: 'tonal', vendor_id: 'mv-row', name: 'Bent Over Row', muscle_groups: '["Back","Biceps","Serratus"]', equipment: 'Smart Bar' },
       { source: 'tonal', vendor_id: 'mv-squat', name: 'Goblet Squat', muscle_groups: '["Quads","Glutes"]', equipment: 'Machine' },
     ]);
   });

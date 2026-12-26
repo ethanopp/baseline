@@ -16,7 +16,7 @@ import {
 } from '../db';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
-import type { MuscleShares } from '../muscles';
+import type { ReportedMuscles } from '../muscles';
 import type { WorkoutType } from '../workout-types';
 import { RECENT_WORKOUTS, changeOver, strengthPage } from './strength';
 
@@ -52,7 +52,7 @@ function workout(
     type?: WorkoutType;
     kind?: string;
     name?: string | null;
-    muscleShares?: MuscleShares | null;
+    muscleShares?: ReportedMuscles | null;
     /** Hours after noon it starts. */
     hour?: number;
   } = {},
@@ -166,6 +166,17 @@ describe('recent workouts', () => {
       expect.objectContaining({ name: '20 min Barre', muscles: ['abs', 'quads', 'glutes', 'hamstrings', 'calves'] }),
       expect.objectContaining({ name: '15 min Bodyweight Strength', muscles: [] }),
     ]);
+  });
+
+  test("a workout's muscles follow the owner's muscle names, with no re-sync", () => {
+    const db = tempDb();
+    workout(db, 'peloton', 1, { kind: 'strength', name: 'Full Body Strength', muscleShares: { core: 60, serratus: 40 } });
+    const lift = workout(db, 'tonal', 2, { name: 'Upper Body Burn' });
+    replaceWorkoutSets(db, 'tonal', lift, [{ movementId: 'b', muscles: ['Chest', 'Triceps'] }]);
+    const muscles = () => strengthPage(db, ['peloton', 'tonal'], NOW).workouts?.map((w) => w.muscles);
+    expect(muscles()).toEqual([['abs'], ['chest', 'triceps']]);
+    writeSettings(db, { muscleNames: { serratus: 'shoulders', chest: 'ignore' } });
+    expect(muscles()).toEqual([['shoulders', 'abs'], ['triceps']]);
   });
 
   test('newest first, at most RECENT_WORKOUTS, a session two sources recorded once, and none without strength workouts', () => {

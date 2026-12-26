@@ -27,7 +27,7 @@ const answering = (status: number, body: unknown) =>
   (async () => Response.json(body, { status })) as unknown as typeof fetch;
 
 test('a saved setting resolves to what the server returned', async () => {
-  const saved: Settings = { units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [] };
+  const saved: Settings = { units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [], muscleNames: {} };
   expect(await saveSettings({ units: 'kg' }, answering(200, saved))).toEqual(saved);
 });
 

@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import type { CardioEffort, CardioPage } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
-import type { MuscleMap } from '../server/analytics/muscles';
+import type { MuscleMap, MuscleName } from '../server/analytics/muscles';
 import {
   DEFAULT_MOVEMENT_RANGE,
   type MovementProgress,
@@ -14,6 +14,7 @@ import type { StrengthPage } from '../server/analytics/strength';
 import type { Weekly } from '../server/analytics/weekly';
 import type { WorkoutKind } from '../server/analytics/workout-records';
 import type { WorkoutHistory } from '../server/analytics/workouts';
+import type { MuscleNames } from '../server/muscles';
 import type { MaxHeartRate, Settings, Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
@@ -114,6 +115,7 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
   const [workoutKinds, setWorkoutKinds] = useState<WorkoutKind[]>([]);
+  const [muscleNames, setMuscleNames] = useState<MuscleName[]>([]);
   const [historyQuery, setHistoryQuery] = useState<HistoryQuery>({ type: null, source: null, pages: 1 });
   const [history, setHistory] = useState<WorkoutHistory | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -188,6 +190,7 @@ export function App() {
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
       const wk = await getJson<WorkoutKind[]>('/api/workout-kinds');
+      const mn = await getJson<MuscleName[]>('/api/muscle-names');
       const mv = await getJson<MovementRow[]>('/api/movements');
       movementsRef.current = mv;
       await loadMovement();
@@ -206,6 +209,7 @@ export function App() {
         setSettings(st);
         setMeasureSources(ms);
         setWorkoutKinds(wk);
+        setMuscleNames(mn);
       }
       setError(null);
     } catch (err) {
@@ -315,6 +319,22 @@ export function App() {
     void load();
   };
 
+  // Every muscle figure reads names through the saved choices, so re-reading once saved is all it takes.
+  const saveMuscleNames = async (next: MuscleNames) => {
+    saveCount.current++;
+    setSaving(true);
+    try {
+      setSettings(await saveSettings({ muscleNames: next }));
+      setError(null);
+    } catch (err) {
+      setError({ title: 'Could not save', message: `Your muscle names were not saved: ${String(err)}` });
+      return;
+    } finally {
+      setSaving(false);
+    }
+    void load();
+  };
+
   // Every figure resolves on read, so re-reading once the order is saved is all it takes.
   const reorder = async (id: MeasureId, order: SourceId[]) => {
     saveCount.current++;
@@ -375,6 +395,9 @@ export function App() {
               workoutKinds={workoutKinds}
               excludedKinds={settings.excludedKinds}
               onSaveExcludedKinds={saveExcludedKinds}
+              reportedMuscleNames={muscleNames}
+              muscleNames={settings.muscleNames}
+              onSaveMuscleNames={saveMuscleNames}
               measureSources={measureSources}
               onReorder={reorder}
               sources={sources ?? []}

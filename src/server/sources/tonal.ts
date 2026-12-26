@@ -24,7 +24,7 @@ import {
   upsertRaw,
   upsertWorkoutSummary,
 } from '../db';
-import { type MuscleId, muscleOf } from '../muscles';
+import { nameKey } from '../muscles';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
@@ -369,11 +369,13 @@ function normalize(db: Database): void {
       )
       .all(SOURCE, kind);
   const workouts = new Map(raw('workout').map((r) => [r.vendor_id, JSON.parse(r.payload) as Item]));
-  // A movement Tonal did not serve (or no movements at all) gives its sets no muscles.
-  const muscles = new Map<string, MuscleId[]>(
+  // Each movement's muscle names as Tonal reported them, one per spelling-blind name (the first
+  // spelling kept); a movement Tonal did not serve (or no movements at all) gives its sets none.
+  const muscles = new Map<string, string[]>(
     raw('movement').map((r) => {
-      const groups = movement(JSON.parse(r.payload) as Item).muscleGroups;
-      return [r.vendor_id, [...new Set(groups.map(muscleOf).filter((m) => m !== null))]];
+      const names = new Map<string, string>();
+      for (const g of movement(JSON.parse(r.payload) as Item).muscleGroups) if (!names.has(nameKey(g))) names.set(nameKey(g), g);
+      return [r.vendor_id, [...names.values()]];
     }),
   );
   db.transaction(() => {

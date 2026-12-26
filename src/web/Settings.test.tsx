@@ -43,6 +43,9 @@ const screen = (
       workoutKinds={workoutKinds}
       excludedKinds={[]}
       onSaveExcludedKinds={() => {}}
+      reportedMuscleNames={[]}
+      muscleNames={{}}
+      onSaveMuscleNames={() => {}}
       measureSources={[]}
       onReorder={() => {}}
       sources={sources}
