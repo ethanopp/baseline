@@ -3,7 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type WorkoutSummary, localDate, openDb, upsertWorkoutSummary } from '../db';
+import { type WorkoutSummary, localDate, openDb, upsertRaw, upsertWorkoutSummary } from '../db';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
@@ -245,6 +245,62 @@ describe("a workout's sheet, split and merge", () => {
     expect(mergeWorkoutsByHand(db, ALL, 'oura:s1', 'peloton:s1')).toEqual({ ok: true });
     expect(records()).toEqual(stored);
   });
+});
+
+describe("a Peloton workout's sheet", () => {
+  /** A stored performance graph with these metrics, four samples each, every 5 seconds. */
+  const storeGraph = (db: Database, vendorId: string, slugs: string[]) =>
+    upsertRaw(db, {
+      source: 'peloton',
+      kind: 'performance_graph',
+      vendorId,
+      payload: { seconds_since_pedaling_start: [0, 5, 10, 15], metrics: slugs.map((slug) => ({ slug, values: [100, 120, 140, 130] })) },
+      fetchedAt: NOW,
+    });
+  const slugs = (db: Database, connected: SourceId[], id: string) => workoutDetail(db, connected, id)?.performance?.map((m) => m.slug);
+
+  test('with Peloton alone a ride opens its sheet with one metric per metric stored, or none when no graph was stored', () => {
+    const db = tempDb();
+    for (const n of [1, 2, 3]) workout(db, 'peloton', n);
+    storeGraph(db, 'peloton-1', ['output', 'cadence', 'resistance', 'heart_rate']);
+    storeGraph(db, 'peloton-2', ['heart_rate']);
+    expect(workoutHistory(db, ['peloton'], NOW, all).workouts.map((w) => w.opens)).toEqual([true, true, true]);
+    expect(slugs(db, ['peloton'], 'peloton:peloton-1')).toEqual(['output', 'cadence', 'resistance', 'heart_rate']);
+    expect(slugs(db, ['peloton'], 'peloton:peloton-2')).toEqual(['heart_rate']);
+    expect(workoutDetail(db, ['peloton'], 'peloton:peloton-3')).toMatchObject({ performance: [], canSplit: false, candidates: [] });
+  });
+
+  test("a merged Oura and Peloton workout has Peloton's performance and can be split; a workout without Peloton has none", () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    storeGraph(db, 's1', ['output', 'heart_rate']);
+    const ALL: SourceId[] = SOURCES.map((s) => s.id);
+    const run = workoutDetail(db, ALL, 'oura:s1');
+    expect(run?.canSplit).toBe(true);
+    expect(run?.performance?.map((m) => m.slug)).toEqual(['output', 'heart_rate']);
+    expect(workoutDetail(db, ALL, 'oura:s4')?.performance).toBeNull();
+  });
+
+  // Every combination of the sources that exist, including none.
+  const COMBOS = SOURCES.map((s) => s.id).reduce<SourceId[][]>((acc, id) => [...acc, ...acc.map((c) => [...c, id])], [[]]);
+  test.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))(
+    'connected %s: a workout opens a sheet exactly when Peloton recorded it or two sources record workouts',
+    (_, connected) => {
+      const db = tempDb();
+      SOURCES.forEach((s, n) => {
+        workout(db, s.id, n);
+        storeGraph(db, `${s.id}-${n}`, ['heart_rate']);
+      });
+      const rows = workoutHistory(db, connected, NOW, all);
+      const many = rows.sources.length >= 2;
+      for (const w of rows.workouts) {
+        expect(w.opens).toBe(many || w.source === 'peloton');
+        const detail = workoutDetail(db, connected, w.id);
+        expect(detail !== null).toBe(w.opens);
+        expect(detail?.performance != null).toBe(w.source === 'peloton');
+      }
+    },
+  );
 });
 
 describe('parseHistoryQuery', () => {

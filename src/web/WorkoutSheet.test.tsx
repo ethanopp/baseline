@@ -53,7 +53,28 @@ const RUN: WorkoutDetail = {
   candidates: [
     { id: 'tonal:s2', name: 'Full Body', day: '2026-06-13', sources: [{ id: 'tonal', label: 'Tonal' }] },
   ],
+  performance: null,
 };
+
+const series = (...values: number[]): [number, number][] => values.map((v, i) => [i * 5, v]);
+/** A Peloton ride's performance with all four metrics, 45 minutes long. */
+const ALL_FOUR: NonNullable<WorkoutDetail['performance']> = [
+  { slug: 'output', points: [...series(100, 200, 150), [2700, 180]] },
+  { slug: 'cadence', points: [...series(80, 90, 85), [2700, 88]] },
+  { slug: 'resistance', points: [...series(30, 45, 40), [2700, 42]] },
+  { slug: 'heart_rate', points: [...series(120, 150, 160), [2700, 170]] },
+];
+/** A Peloton ride alone: one source, no split or merge. */
+const RIDE: WorkoutDetail = {
+  ...RUN,
+  id: 'peloton:r1',
+  sources: [{ id: 'peloton', label: 'Peloton' }],
+  members: RUN.members.filter((m) => m.source === 'peloton'),
+  canSplit: false,
+  candidates: [],
+  performance: ALL_FOUR,
+};
+const performance = (html: string) => html.match(/<section class="sheet-performance"[^>]*>(.*?)<\/section>/s)?.[1] ?? null;
 
 const render = (detail: WorkoutDetail, units: Units = 'kg', error: string | null = null) =>
   renderToString(
@@ -118,6 +139,40 @@ describe("a workout's sheet", () => {
     expect(html).toMatch(/<section class="card sheet"[^>]*>.*<p class="note failed" role="alert">Your choice was not saved: Error: 404 Not Found: No such workout<\/p>.*<\/section>/s);
   });
 
+  test('a Peloton ride shows one chart per metric it reported, labelled, with average, peak and its length', () => {
+    const section = performance(render(RIDE)) ?? '';
+    expect(section.match(/<svg/g)).toHaveLength(4);
+    expect(text(section)).toContain('Performance Output avg 158 · peak 200 W');
+    for (const label of ['Output', 'Cadence', 'Resistance', 'Heart rate']) expect(section).toContain(`aria-label="${label} over the workout`);
+    expect(text(section)).toContain('Heart rate avg 150 · peak 170 bpm');
+    expect(text(section)).toContain('0 min');
+    expect(text(section)).toContain('45 min');
+  });
+
+  test('a metric Peloton did not report has no chart', () => {
+    const section = performance(render({ ...RIDE, performance: ALL_FOUR.filter((m) => m.slug === 'heart_rate') })) ?? '';
+    expect(section.match(/<svg/g)).toHaveLength(1);
+    expect(section).toContain('Heart rate');
+    expect(section).not.toContain('Cadence');
+    expect(section).not.toContain('Output');
+  });
+
+  test('a Peloton recording with no performance detail says "No detail available"; a workout without one has no section', () => {
+    const empty = performance(render({ ...RIDE, performance: [] })) ?? '';
+    expect(text(empty)).toContain('No detail available');
+    expect(empty).not.toContain('<svg');
+    expect(render(RUN)).not.toContain('sheet-performance');
+    expect(render(RUN)).not.toContain('Performance');
+  });
+
+  test('a merged workout with a Peloton recording shows its charts as well as its sources, split and merge', () => {
+    const html = render({ ...RUN, performance: ALL_FOUR });
+    expect(performance(html)?.match(/<svg/g)).toHaveLength(4);
+    expect(text(html)).toContain('Recorded by Peloton and Oura');
+    expect(html).toContain('Split into separate workouts');
+    expect(html).toContain('Merge with…');
+  });
+
   // No browser runs in the tests: a static check of what would make the sheet wider than a phone.
   test('at 390 px wide: the sheet fills the screen, its rows wrap and nothing sets a fixed width', async () => {
     const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
@@ -130,5 +185,11 @@ describe("a workout's sheet", () => {
       expect(body).not.toContain('nowrap');
     }
     expect(render(RUN)).not.toContain('style=');
+    const charts = render(RIDE).match(/<svg[^>]*>/g) ?? [];
+    expect(charts).toHaveLength(4);
+    for (const svg of charts) {
+      expect(svg).toContain('viewBox=');
+      expect(svg).toContain('width="100%"');
+    }
   });
 });

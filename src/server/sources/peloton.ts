@@ -365,19 +365,49 @@ function workout(w: Item, detail: Item | undefined, classDetail: Item | undefine
   };
 }
 
+/** The performance graph's metrics the workout sheet charts, in chart order; any other slug is ignored. */
+export const PERFORMANCE_METRICS = ['output', 'cadence', 'resistance', 'heart_rate'] as const;
+export type PerformanceSlug = (typeof PERFORMANCE_METRICS)[number];
+/** One metric over the workout: [seconds since the start, value] pairs. */
+export type PerformanceMetric = { slug: PerformanceSlug; points: [number, number][] };
+
+/**
+ * The graph's metrics over time, one per PERFORMANCE_METRICS slug the workout reported with at
+ * least two samples. Each `values[i]` pairs with `seconds_since_pedaling_start[i]` (the time axis,
+ * a guess the field note asks the owner's data to confirm); a sample missing either is dropped, as
+ * is a heart rate of 0 or less (no reading). Other metrics keep 0: coasting is a real 0. A metric
+ * Peloton does not report, or a graph without a time axis, gives no entry, never an error.
+ */
+export function performanceMetrics(g: unknown): PerformanceMetric[] {
+  const seconds = Array.isArray(obj(g).seconds_since_pedaling_start) ? (obj(g).seconds_since_pedaling_start as unknown[]) : [];
+  const metrics = list(obj(g).metrics);
+  return PERFORMANCE_METRICS.flatMap((slug): PerformanceMetric[] => {
+    const values = metrics.find((m) => m.slug === slug)?.values;
+    const points = (Array.isArray(values) ? values : []).flatMap((v, i): [number, number][] => {
+      const s = num(seconds[i]);
+      const n = num(v);
+      return s !== null && n !== null && (slug !== 'heart_rate' || n > 0) ? [[s, n]] : [];
+    });
+    return points.length >= 2 ? [{ slug, points }] : [];
+  });
+}
+
+/** A workout's stored performance graph read by performanceMetrics; null when none was stored. */
+export function storedPerformance(db: Database, vendorId: string): PerformanceMetric[] | null {
+  const row = db
+    .query<{ payload: string }, [string, string]>(
+      "SELECT payload FROM raw_records WHERE source = ? AND kind = 'performance_graph' AND vendor_id = ?",
+    )
+    .get(SOURCE, vendorId);
+  return row ? performanceMetrics(JSON.parse(row.payload)) : null;
+}
+
 /** The performance graph's totals and heart rate. */
 function graph(g: Item | undefined) {
   const summary = (...slugs: string[]) => list(obj(g).summaries).find((s) => slugs.includes(String(s.slug)));
   const hr = list(obj(g).metrics).find((m) => m.slug === 'heart_rate');
   const distance = summary('distance');
   const perKm = KM_PER_UNIT[String(distance?.display_unit)];
-  const seconds = Array.isArray(obj(g).seconds_since_pedaling_start) ? (obj(g).seconds_since_pedaling_start as unknown[]) : [];
-  const values = Array.isArray(hr?.values) ? (hr.values as unknown[]) : [];
-  const series = values.flatMap((v, i): [number, number][] => {
-    const s = num(seconds[i]);
-    const bpm = num(v);
-    return s !== null && bpm !== null && bpm > 0 ? [[s, bpm]] : [];
-  });
   const distanceInUnit = positive(distance?.value);
   return {
     outputKj: positive(summary('total_output')?.value),
@@ -385,7 +415,7 @@ function graph(g: Item | undefined) {
     distanceM: distanceInUnit !== null && perKm !== undefined ? distanceInUnit * perKm * 1000 : null,
     avgHr: num(hr?.average_value),
     maxHr: num(hr?.max_value),
-    hrSeries: series.length ? series : null,
+    hrSeries: performanceMetrics(g).find((m) => m.slug === 'heart_rate')?.points ?? null,
     strive: num(obj(obj(g).effort_zones).total_effort_points),
   };
 }

@@ -9,7 +9,7 @@ import { seedMergeSessions } from './analytics/merge.fixture';
 import type { WorkoutDetail, WorkoutHistory } from './analytics/workouts';
 import { createApp } from './app';
 import { writeSettings } from './settings';
-import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from './db';
+import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertRaw, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
@@ -532,6 +532,31 @@ describe("a workout's sheet, split and merge", () => {
     expect((await post(app, path('oura:s4', '/merge'), { with: 'oura:s1' })).status).toBe(404);
     const history = (await (await app.request('/api/workouts')).json()) as WorkoutHistory;
     expect(history.workouts).toHaveLength(4);
+  });
+
+  test('with Peloton alone a ride opens its sheet with its performance; there is still no split or merge', async () => {
+    const db = openDb(tempDir());
+    seedMergeSessions(db);
+    upsertRaw(db, {
+      source: 'peloton',
+      kind: 'performance_graph',
+      vendorId: 's1',
+      payload: { seconds_since_pedaling_start: [0, 5], metrics: [{ slug: 'cadence', values: [80, 90] }] },
+      fetchedAt: NOW,
+    });
+    connectAll(db, ['peloton']);
+    const app = createApp(ctxFor(db));
+    const history = (await (await app.request('/api/workouts')).json()) as WorkoutHistory;
+    expect(history.workouts.map((w) => [w.id, w.opens])).toEqual([
+      ['peloton:s5', true],
+      ['peloton:s3', true],
+      ['peloton:s1', true],
+    ]);
+    const res = await app.request(path('peloton:s1'));
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as WorkoutDetail).performance).toEqual([{ slug: 'cadence', points: [[0, 80], [5, 90]] }]);
+    expect((await post(app, path('peloton:s1', '/split'))).status).toBe(404);
+    expect((await post(app, path('peloton:s1', '/merge'), { with: 'peloton:s5' })).status).toBe(404);
   });
 });
 

@@ -25,6 +25,7 @@ const base: HistoryWorkout = {
   day: '2026-06-15',
   daysAgo: 0,
   excluded: false,
+  opens: false,
 };
 
 const FULL: HistoryWorkout = {
@@ -211,10 +212,14 @@ describe('Workout History', () => {
     expect(run).toContain('running');
   });
 
-  test('below two sources that record workouts rows open nothing; from two each name opens the sheet, a merged one with its sources stacked', () => {
+  test("a row opens its sheet exactly when the server marks it `opens`, whatever the sources; a merged one has its sources stacked", () => {
     expect(render(of([base, OTHER]))).not.toContain('<button type="button" class="text-button workout-open"');
-    const merged: HistoryWorkout = { ...RIDE, sources: [{ id: 'peloton', label: 'Peloton' }, { id: 'oura', label: 'Oura' }] };
-    const html = render(of([FULL, merged], false, TWO_SOURCES));
+    const alone = render(of([{ ...RIDE, opens: true }, base], false, [{ id: 'peloton', label: 'Peloton' }]));
+    const [ride1, run] = rows(alone);
+    expect(ride1).toMatch(/<button type="button" class="text-button workout-open">30 min Climb Ride<\/button>/);
+    expect(run).not.toContain('workout-open');
+    const merged: HistoryWorkout = { ...RIDE, opens: true, sources: [{ id: 'peloton', label: 'Peloton' }, { id: 'oura', label: 'Oura' }] };
+    const html = render(of([{ ...FULL, opens: true }, merged], false, TWO_SOURCES));
     const [lift, ride] = rows(html);
     expect(lift).toMatch(/<button type="button" class="text-button workout-open">Upper Push<\/button>/);
     expect(lift).not.toContain('workout-sources');

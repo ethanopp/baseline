@@ -901,6 +901,52 @@ button:disabled {
   margin-top: 8px;
 }
 
+/* A Peloton recording's performance in the sheet: one full-width chart per metric. */
+.sheet-performance {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.sheet-performance h3 {
+  margin: 0;
+}
+
+.sheet-chart {
+  margin: 0;
+  min-width: 0;
+}
+
+.sheet-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.sheet-chart svg {
+  display: block;
+  height: auto;
+}
+
+.sheet-chart .grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.sheet-chart .axis {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.sheet-chart .line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
 /* Movements: the list and the chart side by side from 600 px, stacked (list first) below. */
 .movements {
   display: grid;

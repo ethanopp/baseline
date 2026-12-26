@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { daysBetween, localDate, placeWorkouts } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
+import { type PerformanceMetric, storedPerformance } from '../sources/peloton';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { type FigureColumn, type Member, type MergedWorkout, canMergeByHand } from './merge';
 import { MERGE_RULES } from './merge-rules';
@@ -44,6 +45,8 @@ export type HistoryWorkout = {
   daysAgo: number;
   /** Its kind is unticked in Settings, so no figure counts it; it is still listed. */
   excluded: boolean;
+  /** Choosing it opens its sheet (`hasSheet`). */
+  opens: boolean;
 };
 
 /**
@@ -107,13 +110,15 @@ export function workoutHistory(
     )
     .all(...params);
   const today = localDate(now);
+  const recording = workoutSources(db, connected);
   const workouts = rows.slice(0, opts.limit).map((r): HistoryWorkout => {
     const day = localDate(new Date(r.startedAt));
+    const members = JSON.parse(r.members) as Member[];
     return {
       id: r.id,
       source: r.source,
       sourceLabel: sourceLabel(r.source),
-      sources: labelled(JSON.parse(r.members) as Member[]),
+      sources: labelled(members),
       name: r.name ?? r.kind,
       kind: r.kind,
       custom: r.custom === null ? null : r.custom === 1,
@@ -127,9 +132,10 @@ export function workoutHistory(
       day,
       daysAgo: daysBetween(day, today),
       excluded: r.excluded === 1,
+      opens: hasSheet(members, recording.length),
     };
   });
-  const sources = workoutSources(db, connected).map((id) => ({ id, label: sourceLabel(id) }));
+  const sources = recording.map((id) => ({ id, label: sourceLabel(id) }));
   return { workouts, more: rows.length > opts.limit, sources };
 }
 
@@ -187,11 +193,27 @@ export type WorkoutDetail = {
   canSplit: boolean;
   /** Workouts of other sources only (`canMergeByHand`) starting within MERGE_RULES.handMergeWithinH, nearest first. */
   candidates: MergeCandidate[];
+  /**
+   * The Peloton member's performance over the workout, one entry per metric it reported; `[]` when
+   * no graph or no usable metric was stored ("No detail available"); null without a Peloton member.
+   */
+  performance: PerformanceMetric[] | null;
 };
+
+/** The sources whose workouts have a section of their own in the sheet. */
+const SECTION_SOURCES: readonly SourceId[] = ['peloton'];
+
+/**
+ * Whether a workout opens a sheet: when two or more connected sources record workouts (its
+ * sources, split and merge), or when a member's source has a section of its own.
+ */
+function hasSheet(members: readonly { source: SourceId }[], workoutSourceCount: number): boolean {
+  return workoutSourceCount >= 2 || members.some((m) => SECTION_SOURCES.includes(m.source));
+}
 
 /**
  * The merged workouts, or null when fewer than two connected sources record workouts: then
- * nothing can be merged, and there is no sheet, split or merge.
+ * nothing can be merged, so there is no split or merge.
  */
 function mergeable(db: Database, connected: readonly SourceId[]): MergedWorkout[] | null {
   return workoutSources(db, connected).length < 2 ? null : mergedWorkoutList(db, connected);
@@ -201,16 +223,21 @@ const startMs = (w: MergedWorkout) => Date.parse(w.started_at);
 const dayOf = (w: MergedWorkout) => localDate(new Date(w.started_at));
 const nameOf = (w: MergedWorkout) => (typeof w.name === 'string' ? w.name : w.kind);
 
-/** One workout's sheet; null when there is none by that id or fewer than two sources record workouts. */
+/**
+ * One workout's sheet; null when there is none by that id or it has no sheet (`hasSheet`). With one
+ * source recording workouts nothing can be split or merged, so `canSplit` is false and there are
+ * no candidates.
+ */
 export function workoutDetail(db: Database, connected: readonly SourceId[], id: string): WorkoutDetail | null {
-  const all = mergeable(db, connected);
-  const w = all?.find((x) => x.id === id);
-  if (!all || !w) return null;
+  const all = mergedWorkoutList(db, connected);
+  const w = all.find((x) => x.id === id);
+  if (!w || !hasSheet(w.members, workoutSources(db, connected).length)) return null;
   const within = MERGE_RULES.handMergeWithinH * 3_600_000;
   const candidates = all
     .filter((x) => canMergeByHand(w, x) && Math.abs(startMs(x) - startMs(w)) <= within)
     .sort((a, b) => Math.abs(startMs(a) - startMs(w)) - Math.abs(startMs(b) - startMs(w)))
     .map((x) => ({ id: x.id, name: nameOf(x), day: dayOf(x), sources: labelled(x.members) }));
+  const peloton = w.members.find((m) => m.source === 'peloton');
   return {
     id: w.id,
     name: nameOf(w),
@@ -230,6 +257,7 @@ export function workoutDetail(db: Database, connected: readonly SourceId[], id: 
     }),
     canSplit: w.members.length >= 2,
     candidates,
+    performance: peloton ? (storedPerformance(db, peloton.vendorId) ?? []) : null,
   };
 }
 

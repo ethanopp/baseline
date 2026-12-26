@@ -17,7 +17,7 @@ Every API call sends `Authorization: Bearer <access token>`, `Accept: applicatio
 
 ## What is stored
 
-Everything is stored as received in `raw_records` (`source = 'peloton'`). These kind names are stable; later views (the Phase 7 performance sheet) read them. The Cardio page reads only the common record.
+Everything is stored as received in `raw_records` (`source = 'peloton'`). These kind names are stable; later views read them (the workout sheet's Performance charts read `performance_graph`). The Cardio page reads only the common record.
 
 | Data | Endpoint | `raw_records.kind` | Keyed by | Source of the shape |
 | --- | --- | --- | --- | --- |
@@ -53,7 +53,7 @@ From those, each sync rebuilds `workout_summaries`: one common record per `COMPL
 | Total output (kJ) | notes | detail `total_work` in joules ÷ 1000, else the graph's `summaries[slug=total_output]` in kJ; 0 is no value |
 | Calories | notes | graph `summaries[slug=calories]` (or `total_calories`), kcal |
 | Distance | notes | graph `summaries[slug=distance]` with its `display_unit` (`mi`, `km`, `m`), stored in metres; 0 is no value |
-| Output, cadence, resistance over time | notes | graph `metrics[]` with `slug`, `values`, `average_value`, `max_value`; stored only |
+| **Output, cadence, resistance, heart rate over time** | **guess, open** | graph `metrics[]` with `slug` and `values`, each value paired with `seconds_since_pedaling_start` at the same index (a guess). Read by `performanceMetrics` for the workout sheet's Performance charts, only for the slugs in `PERFORMANCE_METRICS` (`output`, `cadence`, `resistance`, `heart_rate`); a heart rate of 0 is dropped, other zeros kept; a metric with fewer than two samples gets no chart |
 | **Effort score (Strive Score) on the workout?** | **guess, open** | detail `effort_zones.total_effort_points`, else the graph's. If neither exists, Peloton is not offered as an effort source in Measure sources and the muscle map uses its heart rate or duration |
 | **Heart rate with the workout, or only in the graph?** | **guess, open** | only the graph's `metrics[slug=heart_rate]` is read: `average_value` and `max_value` for the common record's average and maximum, and `values` paired with `seconds_since_pedaling_start` (a guess) for `hr_series` |
 | **Birthday or maximum heart rate?** | **guess, open** | `/api/me` `birthday` and `customized_max_heart_rate`, settings `max_heart_rate`: stored only, never used to fill the `maxHeartRate` setting |
@@ -72,6 +72,10 @@ Run each against `data/app.db` and fix the readers in `peloton.ts`, the fake and
   `SELECT json_extract(m.value, '$.slug') FROM raw_records, json_each(json_extract(payload, '$.metrics')) m WHERE source = 'peloton' AND kind = 'performance_graph' GROUP BY 1;`
 - [ ] Is the graph's clock `seconds_since_pedaling_start`, one entry per sample?
   `SELECT json_array_length(json_extract(payload, '$.seconds_since_pedaling_start')) FROM raw_records WHERE source = 'peloton' AND kind = 'performance_graph' LIMIT 3;`
+- [ ] Which performance metrics does each discipline carry (the sheet charts `output`, `cadence`, `resistance`, `heart_rate` only)?
+  `SELECT json_extract(w.payload, '$.fitness_discipline'), json_extract(m.value, '$.slug'), count(*) FROM raw_records g JOIN raw_records w ON w.source = 'peloton' AND w.kind = 'workout' AND w.vendor_id = g.vendor_id, json_each(json_extract(g.payload, '$.metrics')) m WHERE g.source = 'peloton' AND g.kind = 'performance_graph' GROUP BY 1, 2;`
+- [ ] Does each metric's `values` line up with the time axis, one value per entry? If not, the fix is in `performanceMetrics`.
+  `SELECT json_array_length(json_extract(payload, '$.seconds_since_pedaling_start')), json_array_length(json_extract(m.value, '$.values')), json_extract(m.value, '$.slug') FROM raw_records, json_each(json_extract(payload, '$.metrics')) m WHERE source = 'peloton' AND kind = 'performance_graph' LIMIT 12;`
 - [ ] Is a birthday or maximum heart rate available?
   `SELECT DISTINCT j.key FROM raw_records, json_each(payload) j WHERE source = 'peloton' AND kind IN ('user', 'settings');`
 - [ ] Which disciplines occur, so `workout-types.ts` covers them?

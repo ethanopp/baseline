@@ -84,8 +84,8 @@ function Filter<T extends string>({
 
 /**
  * Workout History: every connected training source's workouts, newest first, filterable by type,
- * and by source once two or more record workouts. Then too each workout's name opens its sheet
- * (merge details, split and merge), and a merged one lists its sources stacked. Built only from
+ * and by source once two or more record workouts. A workout's name opens its sheet when the server
+ * marks it `opens`, and a merged one lists its sources stacked. Built only from
  * the common workout records and the sources the server sends, so a new source needs no change here.
  */
 export function WorkoutHistoryCard({
@@ -110,8 +110,6 @@ export function WorkoutHistoryCard({
   onOpen: (id: string) => void;
 }) {
   const sources = history?.sources ?? [];
-  // The same gate as the source filter and the server's: below two sources nothing merges.
-  const open = sources.length >= 2 ? onOpen : null;
   const sourceLabel = sources.find((s) => s.id === source)?.label;
   const filtered = [type && TYPE_LABEL[type].toLowerCase(), 'workouts', sourceLabel && `from ${sourceLabel}`];
   return (
@@ -134,7 +132,7 @@ export function WorkoutHistoryCard({
         ) : (
           <ul className="workout-list">
             {history.workouts.map((w) => (
-              <Row key={w.id} w={w} units={units} onOpen={open} />
+              <Row key={w.id} w={w} units={units} onOpen={w.opens ? onOpen : null} />
             ))}
           </ul>
         ))}
