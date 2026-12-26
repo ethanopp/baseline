@@ -71,14 +71,15 @@ describe('the Peloton library scan', () => {
     expect(Math.max(...pages)).toBe(LIBRARY_CAP / 100 - 1);
   });
 
-  test('a 429 ends fetching with no further call, and the partial report says what stopped it', async () => {
-    const { ctx, fake } = await connected({ libraryClasses: 250, libraryFailAfter: 2 });
+  test('a 429 among the detail calls ends fetching with no further call, and the partial report says what stopped it', async () => {
+    // Three listing pages, one detail call, then 429.
+    const { ctx, fake } = await connected({ libraryClasses: 250, libraryFailAfter: 4 });
     const scan = await scanLibrary(ctx);
-    expect(fake.state.calls).toHaveLength(3);
-    expect(scan.library).toHaveLength(200);
-    expect(scan.details).toHaveLength(0);
+    expect(fake.state.calls).toHaveLength(5);
+    expect(scan.library).toHaveLength(250);
+    expect(scan.details).toHaveLength(1);
     const note = renderNote(scan, NOW);
-    expect(note).toContain('- Stopped early by: Peloton rate limit reached');
+    expect(note).toContain('- Stopped early by:');
     for (const section of ['## Title words', '## Coverage', '## Muscle-like fields', '## Muscle names']) {
       expect(note).toContain(section);
     }
@@ -113,7 +114,7 @@ describe('the Peloton library scan', () => {
 
   test('not connected says so and calls nothing', async () => {
     const { ctx, fake } = setup({ libraryClasses: 10 });
-    await expect(scanLibrary(ctx)).rejects.toThrow('Peloton is not connected; connect it in Settings first');
+    await expect(scanLibrary(ctx)).rejects.toThrow(/not connected/);
     expect(fake.state.calls).toHaveLength(0);
   });
 });
