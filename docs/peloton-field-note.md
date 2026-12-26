@@ -28,7 +28,7 @@ Everything is stored as received in `raw_records` (`source = 'peloton'`). These 
 | Workout details | `/api/workout/{workoutId}?joins=ride,ride.instructor` | `workout_detail` | workout id | notes |
 | Performance graph (output, cadence, resistance, heart rate over time) | `/api/workout/{workoutId}/performance_graph?every_n=5` | `performance_graph` | workout id | notes |
 
-From those, each sync rebuilds `workout_summaries`: one common record per `COMPLETE` workout, its kind the `fitness_discipline` slug as received (typed through `src/server/workout-types.ts`: `cycling`, `running`, `walking`, `caesar` (the Row), `caesar_bootcamp`, `bike_bootcamp`, `circuit` and `cardio` are cardio; `strength` is strength, its muscles from the class title; `yoga`, `stretching`, `meditation` and anything unlisted are other). Peloton records no sets, so it writes no `workout_sets` or `strength_sets`.
+From those, each sync rebuilds `workout_summaries`: one common record per `COMPLETE` workout, its kind the `fitness_discipline` slug as received (typed through `src/server/workout-types.ts`: `cycling`, `running`, `walking`, `caesar` (the Row), `caesar_bootcamp`, `bike_bootcamp`, `circuit` and `cardio` are cardio; `strength` is strength, its muscles from the class title; `yoga`, `stretching`, `meditation` and anything unlisted are other). Peloton records no sets, so it writes no `workout_sets` or `strength_sets`. What Peloton's strength class library holds (title words, muscle fields) is in `docs/peloton-strength-note.md`, produced by `scripts/peloton-scan.ts`.
 
 ## Throttle and resume
 

@@ -3,6 +3,11 @@
  * Shapes follow the community notes (docs/peloton-field-note.md); the fields the notes do not show
  * (the Strive Score, the heart-rate series' clock, the birthday and max heart rate) are guesses,
  * listed there. No test talks to the real one.
+ *
+ * The class library and class details (read only by scripts/peloton-scan.ts) are guesses in full,
+ * from the community notes' endpoint names. `muscle_group_score` on a class's details is invented:
+ * it exists to exercise the scan's generic field walk and an unknown muscle name, not to claim
+ * Peloton's real shape. Nothing in the adapter reads it.
  */
 import { API_BASE, AUTH_URL, CLIENT_ID, PAGE_SIZE, PATHS, USER_ID_CLAIM } from './peloton';
 
@@ -27,6 +32,10 @@ export type FakePelotonOptions = {
   errorsEverything?: boolean;
   /** The newest workout is still under way. */
   inProgressNewest?: boolean;
+  /** Strength classes in the class library; with none, the library is empty. */
+  libraryClasses?: number;
+  /** After this many library and class-details calls, both answer 429. */
+  libraryFailAfter?: number;
 };
 
 type Item = Record<string, unknown>;
@@ -41,6 +50,44 @@ const CLASSES: { discipline: string; title: string; duration: number }[] = [
   { discipline: 'caesar', title: '15 min Row', duration: 900 },
   { discipline: 'bike_bootcamp', title: '45 min Bike Bootcamp', duration: 2700 },
 ];
+
+/** Strength class titles in the library, in turn. */
+const LIBRARY_TITLES = [
+  '20 min Glutes & Legs Strength',
+  '10 min Core Strength',
+  '30 min Upper Body Push',
+  '20 min Full Body Strength',
+  '15 min Strength Basics',
+];
+
+function libraryClassAt(i: number): Item {
+  return {
+    id: `class-${String(i).padStart(4, '0')}`,
+    title: LIBRARY_TITLES[i % LIBRARY_TITLES.length],
+    fitness_discipline: 'strength',
+    duration: 1200,
+    original_air_time: FAKE_PELOTON_NEWEST - i * 86_400,
+  };
+}
+
+/** A class's details; every other class carries the invented muscle field (see the header). */
+function classDetails(ride: Item, i: number): Item {
+  return {
+    ride: {
+      ...ride,
+      ...(i % 2 === 0
+        ? {
+            muscle_group_score: [
+              { muscle_group: 'glutes', percentage: 40 },
+              { muscle_group: 'hip_flexors', percentage: 20 },
+            ],
+          }
+        : {}),
+    },
+    class_types: [{ name: String(ride.title).includes('Legs') ? 'Glutes & Legs' : 'Full Body' }],
+    segments: [],
+  };
+}
 
 const jwtPart = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 /** An unsigned, JWT-shaped access token carrying the user id claim. */
@@ -107,6 +154,8 @@ export function fakePeloton(opts: FakePelotonOptions = {}) {
     rateLimitAfter: opts.rateLimitAfter,
     refreshRejects: opts.refreshRejects ?? false,
     errorsEverything: opts.errorsEverything ?? false,
+    library: Array.from({ length: opts.libraryClasses ?? 0 }, (_, i) => libraryClassAt(i)),
+    libraryHits: 0,
   };
   if (opts.inProgressNewest && state.workouts[0]) state.workouts[0] = { ...state.workouts[0], status: 'IN_PROGRESS', end_time: null };
 
@@ -155,6 +204,20 @@ export function fakePeloton(opts: FakePelotonOptions = {}) {
         return json(200, { data, total: state.workouts.length, page, limit, page_count: Math.ceil(state.workouts.length / limit) });
       };
     }
+    if (path === PATHS.library) {
+      return (q) => {
+        const limit = Number(q.limit ?? PAGE_SIZE);
+        const page = Number(q.page ?? 0);
+        const data = state.library.slice(page * limit, page * limit + limit);
+        return json(200, { data, total: state.library.length, page, limit, page_count: Math.ceil(state.library.length / limit) });
+      };
+    }
+    const ride = /^\/api\/ride\/([^/]+)\/details$/.exec(path);
+    if (ride) {
+      const i = state.library.findIndex((c) => c.id === decodeURIComponent(ride[1] ?? ''));
+      const c = state.library[i];
+      return () => (c ? json(200, classDetails(c, i)) : json(404, { error: 'not found' }));
+    }
     const graph = /^\/api\/workout\/([^/]+)\/performance_graph$/.exec(path);
     if (graph) {
       const w = workoutById(decodeURIComponent(graph[1] ?? ''));
@@ -202,6 +265,10 @@ export function fakePeloton(opts: FakePelotonOptions = {}) {
     if (headers.get('peloton-platform') !== 'web') return json(403, { error: 'platform' });
     if (state.rateLimitAfter !== undefined && state.dataCalls > state.rateLimitAfter) return json(429, { error: 'slow down' });
     if (state.failAfter !== undefined && state.dataCalls > state.failAfter) return json(500, { error: 'boom' });
+    if (url.pathname === PATHS.library || url.pathname.startsWith('/api/ride/')) {
+      state.libraryHits++;
+      if (opts.libraryFailAfter !== undefined && state.libraryHits > opts.libraryFailAfter) return json(429, { error: 'slow down' });
+    }
     const handler = route(url.pathname);
     return handler ? handler(Object.fromEntries(url.searchParams)) : json(404, { error: 'not found' });
   };
@@ -220,6 +287,10 @@ export function fakePeloton(opts: FakePelotonOptions = {}) {
     /** Calls for one workout's details or performance graph. */
     perWorkoutCalls(): FakePelotonCall[] {
       return state.calls.filter((c) => c.path.startsWith('/api/workout/'));
+    },
+    /** Calls to the class library and class details, in order. */
+    libraryCalls(): FakePelotonCall[] {
+      return state.calls.filter((c) => c.path === PATHS.library || c.path.startsWith('/api/ride/'));
     },
     /** A new workout arrives at the top of the list. */
     addWorkout(): void {

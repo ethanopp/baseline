@@ -92,6 +92,12 @@ docker exec baseline bun run stats
 
 This prints the days you opened the dashboard in the last 28 days, and for each source how long ago it last synced.
 
+```sh
+docker exec baseline bun scripts/peloton-scan.ts > docs/peloton-strength-note.md
+```
+
+With Peloton connected, this scans Peloton's strength class library (about two minutes, throttled, no retries) and prints the note on its class titles and muscle data; see `docs/peloton-strength-note.md`.
+
 ## Develop
 
 ```sh
