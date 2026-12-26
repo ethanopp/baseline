@@ -25,7 +25,7 @@ export const AUTH_URL = 'https://auth.onepeloton.com/oauth/token';
 export const CLIENT_ID = 'mgsmWCD0A8Qn6uz6mmqI6qeBNHH9IPwS';
 const SCOPE = 'openid offline_access';
 export const API_BASE = 'https://api.onepeloton.com';
-/** Endpoint templates; `{userId}` and `{workoutId}` are filled in per call. */
+/** Endpoint templates; `{userId}`, `{workoutId}` and `{rideId}` are filled in per call. */
 export const PATHS = {
   me: '/api/me',
   settings: '/api/user/{userId}/settings',
@@ -34,6 +34,13 @@ export const PATHS = {
   workouts: '/api/user/{userId}/workouts',
   workout: '/api/workout/{workoutId}',
   graph: '/api/workout/{workoutId}/performance_graph',
+  /**
+   * Peloton's class library, read only by scripts/peloton-scan.ts. A guess from the community notes:
+   * paged with `page` and `limit`, the response carries `data` (classes), `total` and `page_count`.
+   */
+  library: '/api/v2/ride/archived',
+  /** One class's details (a guess, like the library); read only by scripts/peloton-scan.ts. */
+  rideDetails: '/api/ride/{rideId}/details',
 } as const;
 export const PAGE_SIZE = 100;
 /** Seconds per performance-graph sample. */
@@ -158,12 +165,16 @@ const notServed = (err: unknown) => err instanceof PelotonHttpError && (err.stat
 const fill = (template: string, vars: Record<string, string>) =>
   template.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(vars[name] ?? ''));
 
-/** One sync run: the token, the pause between calls and the streams. */
-class Run {
+/**
+ * How Baseline calls Peloton's API: the access token, the pause before every call after the first,
+ * one token refresh on the first 401, and 429 and HTTP errors as fixed messages. The sync and
+ * scripts/peloton-scan.ts both call through it, so neither is less gentle than the other.
+ */
+export class PelotonApi {
   private readonly tokens: TokenKeeper;
-  /** The token was refreshed in this run, so a 401 now is a refusal, not expiry. */
+  /** The token was refreshed by this caller, so a 401 now is a refusal, not expiry. */
   private refreshed = false;
-  /** The run has called the API, so the next call waits first. */
+  /** The API has been called, so the next call waits first. */
   private called = false;
 
   constructor(private readonly ctx: SourceContext) {
@@ -182,6 +193,41 @@ class Run {
     });
   }
 
+  /** One API call, after the pause; the first 401 refreshes the token and repeats the call once. */
+  private async call(template: string, vars: Record<string, string>, query: Record<string, string>): Promise<Response> {
+    const q = new URLSearchParams(query).toString();
+    const url = `${API_BASE}${fill(template, vars)}${q ? `?${q}` : ''}`;
+    const get = async (token: string) => {
+      if (this.called) await this.ctx.sleep(PAUSE_MS);
+      this.called = true;
+      return send(this.ctx, url, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Peloton-Platform': 'web' },
+      });
+    };
+    let res = await get(await this.tokens.get());
+    if (res.status === 401 && !this.refreshed) {
+      this.refreshed = true;
+      res = await get(await this.tokens.get(true));
+    }
+    if (res.status === 429) throw rateLimited();
+    if (!res.ok) throw new PelotonHttpError(res.status, template);
+    return res;
+  }
+
+  /** The parsed answer of one call to an endpoint template from PATHS. */
+  async json(template: string, vars: Record<string, string>, query: Record<string, string> = {}): Promise<unknown> {
+    return (await (await this.call(template, vars, query)).json()) as unknown;
+  }
+}
+
+/** One sync run: the streams, called through one PelotonApi. */
+class Run {
+  private readonly api: PelotonApi;
+
+  constructor(private readonly ctx: SourceContext) {
+    this.api = new PelotonApi(ctx);
+  }
+
   private get db(): Database {
     return this.ctx.db;
   }
@@ -193,11 +239,11 @@ class Run {
     if (!row?.vendor_user_id) throw new Error('Peloton has no saved account; connect again');
     const userId = row.vendor_user_id;
     const vars = { userId };
-    this.store('user', await this.json(PATHS.me, {}), userId);
+    this.store('user', await this.api.json(PATHS.me, {}), userId);
     const notOffered: string[] = [];
     for (const kind of ['settings', 'overview'] as const) {
       try {
-        this.store(kind, await this.json(PATHS[kind], vars), userId);
+        this.store(kind, await this.api.json(PATHS[kind], vars), userId);
       } catch (err) {
         if (!notServed(err)) throw err;
         notOffered.push(kind);
@@ -207,7 +253,7 @@ class Run {
       source: SOURCE,
       stream: 'workout',
       fetchPage: async (offset) => {
-        const body = (await this.json(PATHS.workouts, vars, {
+        const body = (await this.api.json(PATHS.workouts, vars, {
           joins: JOINS,
           limit: String(PAGE_SIZE),
           page: String(Math.floor(offset / PAGE_SIZE)),
@@ -220,9 +266,9 @@ class Run {
         for (const w of page) this.store('workout', w, String(w.id));
       },
     });
-    await this.eachMissing('workout_detail', (workoutId) => this.json(PATHS.workout, { workoutId }, { joins: JOINS }));
+    await this.eachMissing('workout_detail', (workoutId) => this.api.json(PATHS.workout, { workoutId }, { joins: JOINS }));
     await this.eachMissing('performance_graph', (workoutId) =>
-      this.json(PATHS.graph, { workoutId }, { every_n: String(GRAPH_EVERY_N) }),
+      this.api.json(PATHS.graph, { workoutId }, { every_n: String(GRAPH_EVERY_N) }),
     );
     return { message: notOffered.length ? `not offered: ${notOffered.join(', ')}` : null };
   }
@@ -247,31 +293,6 @@ class Run {
         if (!notServed(err)) throw err;
       }
     }
-  }
-
-  /** One API call, after the pause; the first 401 of a run refreshes the token and retries the call. */
-  private async call(template: string, vars: Record<string, string>, query: Record<string, string>): Promise<Response> {
-    const q = new URLSearchParams(query).toString();
-    const url = `${API_BASE}${fill(template, vars)}${q ? `?${q}` : ''}`;
-    const get = async (token: string) => {
-      if (this.called) await this.ctx.sleep(PAUSE_MS);
-      this.called = true;
-      return send(this.ctx, url, {
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Peloton-Platform': 'web' },
-      });
-    };
-    let res = await get(await this.tokens.get());
-    if (res.status === 401 && !this.refreshed) {
-      this.refreshed = true;
-      res = await get(await this.tokens.get(true));
-    }
-    if (res.status === 429) throw rateLimited();
-    if (!res.ok) throw new PelotonHttpError(res.status, template);
-    return res;
-  }
-
-  private async json(template: string, vars: Record<string, string>, query: Record<string, string> = {}) {
-    return (await (await this.call(template, vars, query)).json()) as unknown;
   }
 
   private store(kind: string, doc: unknown, vendorId: string): void {
