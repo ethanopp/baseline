@@ -17,7 +17,7 @@ Every API call sends `Authorization: Bearer <access token>`, `Accept: applicatio
 
 ## What is stored
 
-Everything is stored as received in `raw_records` (`source = 'peloton'`). These kind names are stable; later views (the Cardio page, the Phase 7 performance sheet) read them.
+Everything is stored as received in `raw_records` (`source = 'peloton'`). These kind names are stable; later views (the Phase 7 performance sheet) read them. The Cardio page reads only the common record.
 
 | Data | Endpoint | `raw_records.kind` | Keyed by | Source of the shape |
 | --- | --- | --- | --- | --- |

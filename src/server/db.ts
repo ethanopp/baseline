@@ -208,6 +208,7 @@ export type WorkoutSummary = {
   distanceM: number | null;
   avgHr: number | null;
   maxHr: number | null;
+  /** Total work, in kilojoules (what Peloton reports). */
   output: number | null;
   effort: number | null;
   /** Whether the person made the workout themselves rather than taking it from a program. */

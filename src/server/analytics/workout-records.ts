@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { nameKey } from '../muscles';
 import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
+import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 
 /**
  * A subquery of workout records to put in a FROM or JOIN as `${r.sql} w`, with the values for its
@@ -26,7 +27,8 @@ function excludedKinds(db: Database, connected: readonly SourceId[]): string[] {
 /**
  * Every workout record of the connected sources, each with `excluded` (1 when its kind is
  * unticked in Settings, else 0). For Workout History, which lists every workout, and for
- * "does this source record workouts at all", which an unticked kind does not change.
+ * "do the connected sources record workouts of a type" (`connectedWorkoutTypes`), which an
+ * unticked kind does not change.
  */
 export function connectedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
   const excluded = excludedKinds(db, connected);
@@ -35,6 +37,21 @@ export function connectedWorkouts(db: Database, connected: readonly SourceId[]):
     sql: `(SELECT *, ${flag} AS excluded FROM workout_summaries WHERE source IN (${marks(connected)}))`,
     params: [...excluded, ...connected],
   };
+}
+
+/**
+ * The workout types the connected sources have any record of, in WORKOUT_TYPES order. Read before
+ * unticking, so unticking a kind never hides a tab.
+ */
+export function connectedWorkoutTypes(db: Database, connected: readonly SourceId[]): WorkoutType[] {
+  const w = connectedWorkouts(db, connected);
+  const found = new Set(
+    db
+      .query<{ type: string }, string[]>(`SELECT DISTINCT workout_type AS type FROM ${w.sql} w`)
+      .all(...w.params)
+      .map((r) => r.type),
+  );
+  return WORKOUT_TYPES.filter((t) => found.has(t));
 }
 
 /**
@@ -55,7 +72,7 @@ type Timed = { source: SourceId; startedAt: string; endedAt: string };
  * overlap) a record kept from a different source earlier in `order`, so Tonal's stands for a
  * session Oura recorded too. Records of one source never drop each other, and a record dropped
  * never drops another. Returned in input order. Phase 6 replaces this with merged workouts; until
- * then only the muscle map reads it.
+ * then the muscle map and the Weekly view read it.
  */
 export function oneRecordPerSession<T extends Timed>(rows: readonly T[], order: readonly SourceId[]): T[] {
   const span = (r: T) => [Date.parse(r.startedAt), Date.parse(r.endedAt)] as const;

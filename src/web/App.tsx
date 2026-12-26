@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import type { CardioEffort } from '../server/analytics/cardio';
+import type { CardioEffort, CardioPage } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
 import type { MuscleMap } from '../server/analytics/muscles';
@@ -11,11 +11,13 @@ import {
 import type { RangeId } from '../server/analytics/ranges';
 import type { KpiSection } from '../server/analytics/overview';
 import type { StrengthPage } from '../server/analytics/strength';
+import type { Weekly } from '../server/analytics/weekly';
 import type { WorkoutKind } from '../server/analytics/workout-records';
 import type { WorkoutHistory } from '../server/analytics/workouts';
 import type { MaxHeartRate, Settings, Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
+import { Cardio } from './Cardio';
 import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
 import { MuscleMapCard } from './MuscleMap';
@@ -25,6 +27,7 @@ import { type PageId, tabsFor, viewFor } from './pages';
 import { SettingsScreen } from './Settings';
 import { Shell } from './Shell';
 import { Strength } from './Strength';
+import { WeeklyCard } from './Weekly';
 import { WorkoutHistoryCard } from './WorkoutHistory';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
@@ -101,8 +104,12 @@ export function App() {
   const [weights, setWeights] = useState<WeightReading[]>([]);
   const [kpis, setKpis] = useState<KpiSection[]>([]);
   const [effort, setEffort] = useState<CardioEffort | null>(null);
+  const [cardio, setCardio] = useState<CardioPage | null>(null);
+  // The workout types the connected sources have records of (before unticking): which tabs exist.
+  const [workoutTypes, setWorkoutTypes] = useState<WorkoutType[]>([]);
   const [activity, setActivity] = useState<ActivityYear | null>(null);
   const [strength, setStrength] = useState<StrengthPage | null>(null);
+  const [weeklyData, setWeekly] = useState<Weekly | null>(null);
   const [muscles, setMuscles] = useState<MuscleMap | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
@@ -168,12 +175,15 @@ export function App() {
     const savesBefore = saveCount.current;
     try {
       const s = await getJson<SourceStatus[]>('/api/sources');
+      const wt = await getJson<WorkoutType[]>('/api/workout-types');
       await loadHistory();
       const w = await getJson<WeightReading[]>('/api/weights');
       const k = await getJson<KpiSection[]>('/api/kpis');
       const e = await getJson<CardioEffort | null>('/api/cardio-effort');
+      const c = await getJson<CardioPage>('/api/cardio');
       const a = await getJson<ActivityYear | null>('/api/activity');
       const sp = await getJson<StrengthPage>('/api/strength');
+      const wy = await getJson<Weekly | null>('/api/weekly');
       const m = await getJson<MuscleMap | null>('/api/muscles');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
@@ -182,12 +192,15 @@ export function App() {
       movementsRef.current = mv;
       await loadMovement();
       setSources(s);
+      setWorkoutTypes(wt);
       setMovements(mv);
       setWeights(w);
       setKpis(k);
       setEffort(e);
+      setCardio(c);
       setActivity(a);
       setStrength(sp);
+      setWeekly(wy);
       setMuscles(m);
       if (saveCount.current === savesBefore) {
         setSettings(st);
@@ -333,7 +346,7 @@ export function App() {
     void load();
   };
 
-  const tabs = tabsFor(sources?.filter((s) => s.connected).map((s) => s.id) ?? []);
+  const tabs = tabsFor(sources?.filter((s) => s.connected).map((s) => s.id) ?? [], workoutTypes);
   const view = viewFor(hash, tabs);
 
   return (
@@ -375,8 +388,10 @@ export function App() {
                 sources={sources}
                 kpis={kpis}
                 effort={effort}
+                cardio={cardio}
                 activity={activity}
                 strength={strength}
+                weekly={weeklyData}
                 muscles={muscles}
                 weights={weights}
                 units={settings.units}
@@ -418,8 +433,10 @@ function PageView({
   sources,
   kpis,
   effort,
+  cardio,
   activity,
   strength,
+  weekly,
   muscles,
   weights,
   units,
@@ -431,8 +448,10 @@ function PageView({
   sources: SourceStatus[];
   kpis: KpiSection[];
   effort: CardioEffort | null;
+  cardio: CardioPage | null;
   activity: ActivityYear | null;
   strength: StrengthPage | null;
+  weekly: Weekly | null;
   muscles: MuscleMap | null;
   weights: WeightReading[];
   units: Units;
@@ -454,8 +473,12 @@ function PageView({
           cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
         />
       );
+    case 'weekly':
+      return <WeeklyCard weekly={weekly} units={units} />;
     case 'strength':
       return strength && <Strength data={strength} units={units} />;
+    case 'cardio':
+      return cardio && <Cardio data={cardio} />;
     case 'movements':
       return movements;
     case 'workouts':
