@@ -44,7 +44,10 @@ export function refreshMs(sources: SourceStatus[] | null): number {
 
 /** A JSON answer, or an error naming the status and the server's own `error` text when it sent one. */
 async function getJson<T>(path: string, init?: RequestInit, fetchImpl: typeof fetch = fetch): Promise<T> {
-  const res = await fetchImpl(path, init);
+  return readJson<T>(await fetchImpl(path, init));
+}
+
+async function readJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
     const detail = typeof body?.error === 'string' ? `: ${body.error}` : '';
@@ -72,9 +75,10 @@ export function saveMeasureOrder(
 /** A workout's address under /api/workouts; its id holds a ':', so it is encoded. */
 const workoutPath = (id: string) => `/api/workouts/${encodeURIComponent(id)}`;
 
-/** A workout's sheet, as the server has it now. */
-export function fetchWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<WorkoutDetail> {
-  return getJson<WorkoutDetail>(workoutPath(id), undefined, fetchImpl);
+/** A workout's sheet, as the server has it now; null when there is no such workout any more. */
+export async function fetchWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<WorkoutDetail | null> {
+  const res = await fetchImpl(workoutPath(id));
+  return res.status === 404 ? null : readJson<WorkoutDetail>(res);
 }
 
 /** Split a merged workout into its sources' workouts, or merge it by hand with another (`withId`). */
@@ -147,6 +151,8 @@ export function App() {
   // The open workout's sheet, as the server sent it; null when none is open.
   const [sheet, setSheet] = useState<WorkoutDetail | null>(null);
   const [sheetBusy, setSheetBusy] = useState(false);
+  // Why the last choice made in the sheet was not saved, shown inside it (the page's error is behind it).
+  const [sheetError, setSheetError] = useState<string | null>(null);
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [movementQuery, setMovementQuery] = useState<MovementQuery>({ id: null, range: DEFAULT_MOVEMENT_RANGE });
   const [progress, setProgress] = useState<MovementProgress | null>(null);
@@ -391,29 +397,46 @@ export function App() {
     void load();
   };
 
+  const gone = { title: 'Could not load', message: 'That workout is no longer listed; the list has been re-read.' };
+
   const openWorkout = async (id: string) => {
     try {
-      setSheet(await fetchWorkout(id));
+      const detail = await fetchWorkout(id);
+      setSheetError(null);
+      setSheet(detail);
+      if (!detail) {
+        setError(gone);
+        void load();
+      }
     } catch (err) {
       setError({ title: 'Could not load', message: `The workout could not be loaded: ${String(err)}` });
     }
   };
 
-  // Every total reads the choice on request, so closing the sheet and re-reading is all it takes;
-  // a refused choice keeps the sheet and says why.
+  // Every total reads the choice on request, so closing the sheet and re-reading is all it takes.
+  // A refused choice says why inside the sheet, which is re-read: a workout that has changed
+  // shows as it now is, and one that no longer exists closes, with the page saying so.
   const choose = async (choice: { split: true } | { mergeWith: string }) => {
     if (!sheet) return;
     setSheetBusy(true);
     try {
       await chooseByHand(sheet.id, choice);
-      setError(null);
     } catch (err) {
-      setError({ title: 'Could not save', message: `Your choice was not saved: ${String(err)}` });
+      setSheetError(`Your choice was not saved: ${String(err)}`);
+      try {
+        const now = await fetchWorkout(sheet.id);
+        setSheet(now);
+        if (!now) setError(gone);
+      } catch {
+        // The server cannot be reached: keep the sheet as it was, with the reason shown.
+      }
+      void load();
       return;
     } finally {
       setSheetBusy(false);
     }
     setSheet(null);
+    setError(null);
     void load();
   };
 
@@ -499,6 +522,7 @@ export function App() {
                         detail={sheet}
                         units={settings.units}
                         busy={sheetBusy}
+                        error={sheetError}
                         onSplit={() => void choose({ split: true })}
                         onMerge={(mergeWith) => void choose({ mergeWith })}
                         onClose={() => setSheet(null)}

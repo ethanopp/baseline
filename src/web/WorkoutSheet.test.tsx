@@ -55,9 +55,9 @@ const RUN: WorkoutDetail = {
   ],
 };
 
-const render = (detail: WorkoutDetail, units: Units = 'kg') =>
+const render = (detail: WorkoutDetail, units: Units = 'kg', error: string | null = null) =>
   renderToString(
-    <WorkoutSheet detail={detail} units={units} busy={false} onSplit={() => {}} onMerge={() => {}} onClose={() => {}} />,
+    <WorkoutSheet detail={detail} units={units} busy={false} error={error} onSplit={() => {}} onMerge={() => {}} onClose={() => {}} />,
   );
 
 const text = (html: string) =>
@@ -110,6 +110,12 @@ describe("a workout's sheet", () => {
     expect(single).not.toContain('Merge with');
     expect(text(single)).toContain('Recorded by Peloton');
     expect(single).toContain('>Close</button>');
+  });
+
+  test('a split or merge that was not saved says why inside the sheet', () => {
+    expect(render(RUN)).not.toContain('role="alert"');
+    const html = render(RUN, 'kg', 'Your choice was not saved: Error: 404 Not Found: No such workout');
+    expect(html).toMatch(/<section class="card sheet"[^>]*>.*<p class="note failed" role="alert">Your choice was not saved: Error: 404 Not Found: No such workout<\/p>.*<\/section>/s);
   });
 
   // No browser runs in the tests: a static check of what would make the sheet wider than a phone.

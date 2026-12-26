@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import type { MeasureSources } from '../server/analytics/measures';
 import type { Settings } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
-import { chooseByHand, connectWithCredentials, refreshMs, saveMeasureOrder, saveSettings } from './App';
+import { chooseByHand, connectWithCredentials, fetchWorkout, refreshMs, saveMeasureOrder, saveSettings } from './App';
 
 const statuses = (syncing: string[]): SourceStatus[] =>
   SOURCES.map(({ id, label }) => ({
@@ -90,4 +90,10 @@ test("a split or merge goes to the workout's encoded address; a refusal rejects 
   ]);
   const refused = answering(400, { error: 'Only workouts from different sources can be merged' });
   await expect(chooseByHand('oura:s4', { mergeWith: 'oura:s1' }, refused)).rejects.toThrow('Only workouts from different sources');
+});
+
+test('a workout that no longer exists reads as null, so its sheet closes; any other failure rejects', async () => {
+  expect(await fetchWorkout('oura:s1', answering(404, { error: 'No such workout' }))).toBeNull();
+  expect(await fetchWorkout('oura:s1', answering(200, { id: 'oura:s1' }))).toEqual({ id: 'oura:s1' } as never);
+  await expect(fetchWorkout('oura:s1', answering(500, { error: 'disk full' }))).rejects.toThrow('500');
 });

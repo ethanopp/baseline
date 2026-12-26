@@ -49,6 +49,7 @@ export function WorkoutSheet({
   detail,
   units,
   busy,
+  error,
   onSplit,
   onMerge,
   onClose,
@@ -56,6 +57,8 @@ export function WorkoutSheet({
   detail: WorkoutDetail;
   units: Units;
   busy: boolean;
+  /** Why the last split or merge was not saved; null when none failed. */
+  error: string | null;
   onSplit: () => void;
   onMerge: (withId: string) => void;
   onClose: () => void;
@@ -126,6 +129,11 @@ export function WorkoutSheet({
               ))}
             </ul>
           </details>
+        )}
+        {error && (
+          <p className="note failed" role="alert">
+            {error}
+          </p>
         )}
         <button type="button" ref={close} className="sheet-close" onClick={onClose}>
           Close

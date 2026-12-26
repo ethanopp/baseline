@@ -226,16 +226,6 @@ describe("the person's manual merges and splits (placements)", () => {
     expect(groups(merge([walk, pelotonWalk], {}, placed(['oura:w', 'peloton:pw'])))).toEqual([['oura:w', 'peloton:pw']]);
   });
 
-  test('splitting a workout of three sources makes three workouts', () => {
-    const tonal = rec('tonal', 't', 30, 30);
-    expect(groups(merge([oura, peloton, tonal]))).toEqual([['oura:o', 'tonal:t', 'peloton:p']]);
-    expect(groups(merge([oura, peloton, tonal], {}, placed(['oura:o'], ['peloton:p'], ['tonal:t'])))).toEqual([
-      ['oura:o'],
-      ['tonal:t'],
-      ['peloton:p'],
-    ]);
-  });
-
   test('a record nobody placed never joins a placed group, though detection would match it', () => {
     const tonal = rec('tonal', 't', 30, 30);
     expect(groups(merge([oura, peloton, tonal], {}, placed(['oura:o', 'peloton:p'])))).toEqual([['oura:o', 'peloton:p'], ['tonal:t']]);

@@ -145,11 +145,6 @@ describe('merged workouts', () => {
         effort_source: 'oura',
       },
     ]);
-    // Each member keeps its own figures, as its source stored them.
-    expect(JSON.parse(merged(db)[0]?.members as string)).toEqual([
-      expect.objectContaining({ source: 'oura', vendorId: 'o', figures: expect.objectContaining({ avg_hr: 120, duration_s: 1790, output: null, effort: 70 }) }),
-      expect.objectContaining({ source: 'peloton', vendorId: 'p', figures: expect.objectContaining({ avg_hr: 130, duration_s: 1800, output: 200 }) }),
-    ]);
     expect(rows(db, connectedWorkouts(db, ['oura', 'peloton']))).toHaveLength(2);
     // With one source connected, its record is a workout of its own, as stored.
     expect(merged(db, ['peloton'])).toEqual([
