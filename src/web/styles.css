@@ -1369,48 +1369,73 @@ button:disabled {
   border-bottom: none;
 }
 
-/* Settings' Muscle names: a name and its sources, then its muscle; wraps to two lines on a phone. */
+/* Settings' Muscle names: the body figure and muscle tags, the chosen muscle's names as pills, then the
+   names not counted and ignored. Everything wraps rather than widens. */
 .muscle-names {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
-.muscle-name {
+.muscle-names p,
+.muscle-names h3 {
+  margin: 0;
+}
+
+.muscle-names .muscle[aria-pressed='true'] path {
+  fill: var(--accent);
+}
+
+.muscle-detail,
+.muscle-other,
+.muscle-group {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 16px;
-  padding: 8px 0;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.muscle-other {
+  gap: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--border);
 }
 
-.muscle-name label {
-  flex: 1 1 12em;
-  display: flex;
+.muscle-pill {
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
-  min-width: 0;
-}
-
-.muscle-name select {
-  flex: 1 1 12em;
-  font: inherit;
-  font-size: 0.9rem;
-  min-width: 0;
-  min-height: 40px;
-  padding: 6px 10px;
-  color: var(--text);
-  background: transparent;
+  gap: 2px 8px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: var(--text);
+  background: var(--muscle-fresh);
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 
-.muscle-name-new {
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--accent);
+.muscle-pill[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.muscle-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.muscle-move {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.muscle-move button {
+  min-height: 32px;
+  font-size: 0.8rem;
 }
