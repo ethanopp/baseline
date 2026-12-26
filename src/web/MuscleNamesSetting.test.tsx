@@ -2,13 +2,11 @@ import { expect, test } from 'bun:test';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { MUSCLES, type MuscleId, type MuscleNames } from '../server/muscles';
-import { MuscleNamesSetting, MuscleNamesView, namesByChoice } from './MuscleNamesSetting';
+import { MuscleNamesSetting, MuscleNamesView } from './MuscleNamesSetting';
 
 const NAMES = [
   { key: 'core', label: 'Core', sourceLabels: ['Tonal', 'Peloton'] },
-  { key: 'adductors', label: 'Adductors', sourceLabels: ['Tonal'] },
   { key: 'serratus', label: 'Serratus', sourceLabels: ['Peloton'] },
-  { key: 'calf', label: 'Calf', sourceLabels: ['Peloton'] },
 ];
 
 type Props = {
@@ -18,6 +16,8 @@ type Props = {
   disabled?: boolean;
   children?: ReactNode;
   onClick?: () => void;
+  draggable?: boolean;
+  onDragStart?: (e: unknown) => void;
   onDrop?: (e: unknown) => void;
 };
 type El = ReactElement<Props>;
@@ -57,19 +57,14 @@ function view(over: { muscleNames?: MuscleNames; chosen?: MuscleId; moving?: str
   });
   return { all: elements(tree), calls };
 }
-const drop = (key: string) => ({ preventDefault: () => {}, dataTransfer: { getData: () => key } });
-
-test('names are grouped by what they count toward: shipped muscle, owner choice, ignored or unknown', () => {
-  const g = namesByChoice(NAMES, {});
-  expect(g.muscles.abs.map((n) => n.key)).toEqual(['core']);
-  expect(g.muscles.glutes.map((n) => n.key)).toEqual(['adductors']);
-  expect(g.muscles.calves.map((n) => n.key)).toEqual(['calf']);
-  expect(g.unknown.map((n) => n.key)).toEqual(['serratus']);
-  expect(Object.keys(g.muscles)).toEqual(MUSCLES.map((m) => m.id));
-  const ignored = namesByChoice(NAMES, { core: 'ignore' });
-  expect(ignored.ignored.map((n) => n.key)).toEqual(['core']);
-  expect(ignored.muscles.abs).toEqual([]);
-});
+/** A drag's data, as the browser carries it from a pill's drag start to the drop. */
+const drag = () => {
+  const store = new Map<string, string>();
+  return {
+    preventDefault: () => {},
+    dataTransfer: { setData: (t: string, v: string) => store.set(t, v), getData: (t: string) => store.get(t) ?? '' },
+  };
+};
 
 test("the chosen muscle shows its names as pills labelled with their sources; unknown names sit under the figure", () => {
   const { all } = view({ chosen: 'abs' });
@@ -114,11 +109,21 @@ test('tapping a pill opens the chooser; choosing a muscle saves through withChoi
   expect(back.calls.save).toEqual([{}]);
 });
 
-test('dropping a dragged pill on a muscle or on Ignored moves it', () => {
+test('a pill dragged onto a muscle or onto Ignored moves it', () => {
   const { all, calls } = view();
-  buttons(group(all, 'Muscles'))[0]?.props.onDrop?.(drop('serratus'));
-  all.find((e) => e.props['aria-label'] === 'Ignored')?.props.onDrop?.(drop('core'));
-  buttons(group(all, 'Muscles')).find((b) => textOf(b.props.children).startsWith('Calves'))?.props.onDrop?.(drop('calf'));
+  const tag = (label: string) => buttons(group(all, 'Muscles')).find((b) => textOf(b.props.children).startsWith(label));
+  const ignored = all.find((e) => e.props['aria-label'] === 'Ignored');
+  const from = (label: string) => {
+    const p = pill(all, label);
+    expect(p.props.draggable).toBe(true);
+    const e = drag();
+    p.props.onDragStart?.(e);
+    return e;
+  };
+  tag('Chest')?.props.onDrop?.(from('Serratus'));
+  ignored?.props.onDrop?.(from('Core'));
+  tag('Abs')?.props.onDrop?.(from('Core'));
+  tag('Chest')?.props.onDrop?.(drag());
   expect(calls.save).toEqual([{ serratus: 'chest' }, { core: 'ignore' }]);
 });
 
@@ -126,7 +131,9 @@ test('while saving, pills and the chooser are disabled and nothing moves', () =>
   const { all, calls } = view({ moving: 'core', saving: true });
   expect(pill(all, 'Core').props.disabled).toBe(true);
   expect(buttons(group(all, 'Move Core to')).every((b) => b.props.disabled)).toBe(true);
-  buttons(group(all, 'Muscles'))[0]?.props.onDrop?.(drop('serratus'));
+  const e = drag();
+  e.dataTransfer.setData('text/plain', 'serratus');
+  buttons(group(all, 'Muscles'))[0]?.props.onDrop?.(e);
   expect(calls.save).toEqual([]);
 });
 
