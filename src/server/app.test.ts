@@ -504,11 +504,11 @@ describe("a workout's sheet, split and merge", () => {
     connectAll(db, ['oura', 'peloton', 'tonal']);
     const app = createApp(ctxFor(db));
     const detail = (await (await app.request(path('oura:s1'))).json()) as WorkoutDetail;
-    expect(detail).toMatchObject({ id: 'oura:s1', canSplit: true });
+    expect(detail).toMatchObject({ id: 'oura:s1', merge: { canSplit: true } });
     expect((await app.request(path('oura:nope'))).status).toBe(404);
 
     expect(await (await post(app, path('oura:s1', '/split'))).json()).toEqual({ ok: true });
-    expect(((await (await app.request(path('oura:s1'))).json()) as WorkoutDetail).canSplit).toBe(false);
+    expect(((await (await app.request(path('oura:s1'))).json()) as WorkoutDetail).merge?.canSplit).toBe(false);
     const again = await post(app, path('oura:s1', '/split'));
     expect(again.status).toBe(400);
 
@@ -519,10 +519,10 @@ describe("a workout's sheet, split and merge", () => {
     expect((await post(app, path('oura:s4', '/merge'), { with: 'peloton:nope' })).status).toBe(404);
     expect(await (await post(app, path('oura:s4', '/merge'), { with: 'peloton:s5' })).json()).toEqual({ ok: true });
     const merged = (await (await app.request(path('oura:s4'))).json()) as WorkoutDetail;
-    expect(merged.sources.map((s) => s.id)).toEqual(['oura', 'peloton']);
+    expect(merged.merge?.sources.map((s) => s.id)).toEqual(['oura', 'peloton']);
   });
 
-  test('below two sources that record workouts there is no sheet, split or merge', async () => {
+  test('below two sources that record workouts there is no split or merge, and no sheet without a source part', async () => {
     const db = openDb(tempDir());
     seedMergeSessions(db);
     connectAll(db, ['oura', 'withings']);
@@ -532,6 +532,7 @@ describe("a workout's sheet, split and merge", () => {
     expect((await post(app, path('oura:s4', '/merge'), { with: 'oura:s1' })).status).toBe(404);
     const history = (await (await app.request('/api/workouts')).json()) as WorkoutHistory;
     expect(history.workouts).toHaveLength(4);
+    expect(history.workouts.some((w) => w.opens)).toBe(false);
   });
 });
 

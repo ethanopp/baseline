@@ -62,7 +62,8 @@ function setsOf(db: Database, id?: string): SetRow[] {
     .all(...(id === undefined ? [] : [id]));
 }
 
-function infoOf(db: Database, id: string) {
+/** A Tonal movement's name, muscle groups and equipment; null and [] when Tonal gave no movement record. */
+export function movementInfo(db: Database, id: string) {
   const r = db
     .query<InfoRow, [string]>(
       `SELECT name, muscle_groups AS muscleGroups, equipment FROM movements WHERE source = 'tonal' AND vendor_id = ?`,
@@ -119,7 +120,7 @@ export function movementList(db: Database, connected: readonly SourceId[]): Move
     const best = points.reduce<MovementPoint | null>((b, p) => (b === null || p.valueKg > b.valueKg ? p : b), null);
     if (!best) continue;
     const last = sets.at(-1)?.startedAt ?? best.startedAt;
-    rows.push({ id, ...infoOf(db, id), basis, bestKg: best.valueKg, bestDay: best.day, lastDay: localDate(new Date(last)) });
+    rows.push({ id, ...movementInfo(db, id), basis, bestKg: best.valueKg, bestDay: best.day, lastDay: localDate(new Date(last)) });
   }
   return rows.sort(
     (a, b) =>
@@ -148,7 +149,7 @@ export function movementProgress(
   const last = points.at(-1);
   return {
     id,
-    name: infoOf(db, id).name,
+    name: movementInfo(db, id).name,
     basis,
     range,
     points,

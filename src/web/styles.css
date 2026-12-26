@@ -7,6 +7,7 @@
   --accent: #5b84b1;
   --increase: #5fa877;
   --decrease: #e08a3c;
+  --amber: #e3b341;
   /* The muscle map: grey for what is not a muscle, muscles in the accent's blues, dim to bright. */
   --body: #2a2d33;
   --muscle-fresh: #23303f;
@@ -899,6 +900,141 @@ button:disabled {
 .sheet-close {
   align-self: center;
   margin-top: 8px;
+}
+
+/* A Tonal workout's part of the sheet: pill, change since last time, tiles, then exercises whose
+   per-set table scrolls inside its card at 390 px, never the page. */
+.tonal-workout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tonal-times {
+  align-self: flex-start;
+}
+
+.tonal-last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.tonal-change {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tonal-change.up {
+  color: var(--increase);
+}
+
+.tonal-change.down {
+  color: var(--decrease);
+}
+
+.tonal-tiles,
+.tonal-exercises {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tonal-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tonal-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--border);
+  overflow-wrap: anywhere;
+}
+
+.tonal-compact {
+  align-self: flex-end;
+}
+
+.tonal-exercise {
+  min-width: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.tonal-exercise summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.tonal-exercise-name {
+  font-weight: 600;
+}
+
+.tonal-table-wrap {
+  max-width: 100%;
+  margin-top: 8px;
+  overflow-x: auto;
+}
+
+.tonal-table {
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tonal-table th,
+.tonal-table td {
+  padding: 6px 8px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border);
+}
+
+.tonal-table thead th {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.tonal-table th[scope='row'] {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.tonal-table tfoot > tr > * {
+  border-bottom: none;
+  font-weight: 600;
+}
+
+.tonal-mode,
+.tonal-effort {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  background: var(--border);
+}
+
+.tonal-effort {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* Effort at or above HIGH_EFFORT_PCT (effort-zones.ts). */
+.tonal-effort.high {
+  background: color-mix(in srgb, var(--amber) 35%, transparent);
 }
 
 /* Movements: the list and the chart side by side from 600 px, stacked (list first) below. */
