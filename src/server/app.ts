@@ -7,6 +7,7 @@ import { activity } from './analytics/activity';
 import { muscleMap } from './analytics/muscles';
 import { kpiTiles } from './analytics/overview';
 import { strengthPage } from './analytics/strength';
+import { weekly } from './analytics/weekly';
 import { connectedWorkoutTypes, workoutKinds } from './analytics/workout-records';
 import { parseHistoryQuery, workoutHistory } from './analytics/workouts';
 import { movementList, movementProgress, parseMovementRange } from './analytics/movements';
@@ -124,6 +125,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
   // The Strength page: every range's figures at once, from stored data only.
   app.get('/api/strength', (c) => c.json(strengthPage(db, connectedIds(), ctx.now())));
+  // The Weekly view: the last 12 weeks of the connected sources' figures, side by side.
+  app.get('/api/weekly', (c) => c.json(weekly(db, connectedIds(), ctx.now())));
   // The Overview's muscle load map, from stored records only; JSON null when no connected source has workouts with muscles.
   app.get('/api/muscles', (c) => c.json(muscleMap(db, connectedIds(), ctx.now())));
 

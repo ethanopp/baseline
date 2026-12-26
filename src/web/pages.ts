@@ -1,8 +1,8 @@
 import type { SourceId } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 
-export type PageId = 'overview' | 'movements' | 'strength' | 'cardio' | 'workouts';
-export type IconName = 'overview' | 'settings' | 'cardio' | 'workouts' | 'movements' | 'strength';
+export type PageId = 'overview' | 'weekly' | 'movements' | 'strength' | 'cardio' | 'workouts';
+export type IconName = 'overview' | 'weekly' | 'settings' | 'cardio' | 'workouts' | 'movements' | 'strength';
 
 /**
  * When a page has a tab, its one rule: none means always; `anyOf` when one of those sources is
@@ -16,6 +16,8 @@ export type Page = { id: PageId; label: string; icon: IconName } & Shown;
 /** The one list of pages, in tab order. */
 export const PAGES: readonly Page[] = [
   { id: 'overview', label: 'Overview', icon: 'overview' },
+  // Every source provides at least one of its columns.
+  { id: 'weekly', label: 'Weekly', icon: 'weekly', anyOf: ['oura', 'tonal', 'peloton', 'withings'] },
   { id: 'movements', label: 'Movements', icon: 'movements', anyOf: ['tonal'] },
   { id: 'strength', label: 'Strength', icon: 'strength', workouts: 'strength' },
   { id: 'cardio', label: 'Cardio', icon: 'cardio', workouts: 'cardio' },

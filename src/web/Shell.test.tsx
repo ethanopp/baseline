@@ -25,8 +25,9 @@ test('every tab is a link, so Tab reaches it, and only the current one is marked
   const extra: Page = { id: 'body' as Page['id'], label: 'Body', icon: 'overview', anyOf: ['withings'] };
   const html = renderToString(<Shell tabs={tabsFor(['withings'], [], [...PAGES, extra])} view="overview">{null}</Shell>);
   const tabs = tabLinks(html);
-  expect(tabs).toHaveLength(2);
+  // Overview, Weekly (Withings has a column there) and the extra page.
+  expect(tabs).toHaveLength(3);
   for (const a of tabs) expect(a).toMatch(/href="#[a-z]+"/);
   expect(tabs.filter((a) => a.includes('aria-current="page"'))).toHaveLength(1);
-  expect(tabs[1]).toMatch(/class="tab" href="#body"/);
+  expect(tabs[2]).toMatch(/class="tab" href="#body"/);
 });

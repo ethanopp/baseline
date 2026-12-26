@@ -138,6 +138,16 @@ describe('app', () => {
     expect((await get()).scores).toMatchObject({ tiles: [{ region: 'overall', current: 487.4 }] });
   });
 
+  test('GET /api/weekly reads the connected sources only', async () => {
+    const db = openDb(tempDir());
+    const app = createApp(ctxFor(db));
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-14', sleep: 80 });
+    const get = async () => (await app.request('/api/weekly')).json() as Promise<{ columns: { id: string }[] } | null>;
+    expect(await get()).toBeNull();
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
+    expect((await get())?.columns.map((c) => c.id)).toEqual(['sleepScore']);
+  });
+
   test('unknown /api routes are 404, not the UI', async () => {
     const dir = tempDir();
     await Bun.write(join(dir, 'index.html'), '<html>ui</html>');
