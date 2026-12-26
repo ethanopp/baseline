@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ALL_MUSCLES, MUSCLES, muscleOf, musclesInTitle } from './muscles';
+import { ALL_MUSCLES, MUSCLES, muscleOf, musclesInTitle, sharesOf } from './muscles';
 import { muscleLoads, workoutType } from './workout-types';
 
 test('an activity maps to its workout type whatever its spelling; unknown kinds are other', () => {
@@ -13,9 +13,9 @@ test('an activity maps to its workout type whatever its spelling; unknown kinds 
 });
 
 test('an activity loads its muscles from the same table; strength loads every muscle, unknown kinds none', () => {
-  expect(muscleLoads('Running')).toEqual(['quads', 'hamstrings', 'glutes', 'calves']);
-  expect(muscleLoads('strength_training')).toEqual(ALL_MUSCLES);
-  expect(muscleLoads('yoga')).toEqual([]);
+  expect(muscleLoads('Running').muscles).toEqual(['quads', 'hamstrings', 'glutes', 'calves']);
+  expect(muscleLoads('strength_training').muscles).toEqual(ALL_MUSCLES);
+  expect(muscleLoads('yoga').muscles).toEqual([]);
 });
 
 test("a vendor's muscle name maps to a muscle id whatever its spelling; unknown names are null", () => {
@@ -30,6 +30,27 @@ test('one Back muscle: traps, lats, lower back and the old ids all mean back', (
     expect(muscleOf(name)).toBe('back');
   }
   expect(MUSCLES.filter((m) => /back|lats|traps/i.test(m.id))).toEqual([{ id: 'back', label: 'Back' }]);
+});
+
+test("Peloton's muscle names map: low and mid back are back, hips are glutes", () => {
+  for (const name of ['low_back', 'Low Back', 'mid_back', 'Mid Back']) expect(muscleOf(name)).toBe('back');
+  for (const name of ['hips', 'Hips']) expect(muscleOf(name)).toBe('glutes');
+});
+
+test('reported muscle weights become shares of 1: names of one muscle add up, unknown names and no weight drop out', () => {
+  const shares = sharesOf([
+    { name: 'glutes', weight: 30 },
+    { name: 'low_back', weight: 10 },
+    { name: 'mid_back', weight: 5 },
+    { name: 'traps', weight: 3 },
+    { name: 'lats', weight: 2 },
+    { name: 'hip_flexors', weight: 25 },
+    { name: 'calves', weight: 0 },
+  ]);
+  expect(shares).toEqual({ glutes: 0.6, back: 0.4 });
+  expect(sharesOf([{ name: 'hips', weight: 1 }, { name: 'glutes', weight: 1 }])).toEqual({ glutes: 1 });
+  expect(sharesOf([{ name: 'hip_flexors', weight: 20 }])).toBeNull();
+  expect(sharesOf([])).toBeNull();
 });
 
 const UPPER = ['chest', 'shoulders', 'biceps', 'triceps', 'forearms', 'back'];
@@ -50,6 +71,7 @@ test('each title word names its muscles', () => {
     ['Arm Blast', ['biceps', 'triceps', 'forearms']],
     ['Full Body', [...ALL_MUSCLES]],
     ['Total Body', [...ALL_MUSCLES]],
+    ['20 min Barre', [...LOWER, 'abs']],
   ];
   for (const [title, muscles] of words) expect(musclesInTitle(title)).toEqual(ordered(muscles));
 });
@@ -63,10 +85,12 @@ test("several words in a title combine, a muscle's own name counts, and two word
 });
 
 test('a strength workout loads the muscles its title names, else every muscle; cardio ignores its title', () => {
-  expect(muscleLoads('Strength training', 'Push & Pull')).toEqual(ordered(['chest', 'shoulders', 'triceps', 'back', 'biceps', 'forearms']));
-  expect(muscleLoads('Strength training', 'Power Hour')).toEqual(ALL_MUSCLES);
-  expect(muscleLoads('Strength training', null)).toEqual(ALL_MUSCLES);
-  expect(muscleLoads('Running', 'Legs and Arms')).toEqual(muscleLoads('Running'));
+  expect(muscleLoads('Strength training', 'Push & Pull').muscles).toEqual(ordered(['chest', 'shoulders', 'triceps', 'back', 'biceps', 'forearms']));
+  expect(muscleLoads('Strength training', 'Power Hour').muscles).toEqual(ALL_MUSCLES);
+  expect(muscleLoads('Strength training', null).muscles).toEqual(ALL_MUSCLES);
+  expect(muscleLoads('Running', 'Legs and Arms').muscles).toEqual(muscleLoads('Running').muscles);
+  expect(muscleLoads('Strength training', 'Push & Pull').from).toBe('title');
+  expect(muscleLoads('Strength training', 'Power Hour').from).toBe('activity');
 });
 
 test("Peloton's discipline slugs map to their type and muscles", () => {
@@ -78,6 +102,6 @@ test("Peloton's discipline slugs map to their type and muscles", () => {
     ['circuit', 'cardio', ['quads', 'glutes', 'hamstrings', 'calves', 'abs', 'shoulders']],
     ['cardio', 'cardio', ['quads', 'glutes', 'hamstrings', 'calves', 'abs', 'shoulders']],
   ];
-  for (const [kind, type, loads] of rows) expect<unknown>([kind, workoutType(kind), muscleLoads(kind)]).toEqual([kind, type, loads]);
-  expect(muscleLoads('strength', '20 min Upper Body Strength')).toEqual(ordered(UPPER));
+  for (const [kind, type, loads] of rows) expect<unknown>([kind, workoutType(kind), muscleLoads(kind).muscles]).toEqual([kind, type, loads]);
+  expect(muscleLoads('strength', '20 min Upper Body Strength').muscles).toEqual(ordered(UPPER));
 });

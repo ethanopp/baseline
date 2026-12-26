@@ -14,6 +14,7 @@
  */
 import type { Database } from 'bun:sqlite';
 import { upsertRaw, upsertWorkoutSummary } from '../db';
+import { type MuscleShares, sharesOf } from '../muscles';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { SignInRefused, type TokenSet, TokenKeeper, saveConnection } from './tokens';
@@ -39,7 +40,10 @@ export const PATHS = {
    * paged with `page` and `limit`, the response carries `data` (classes), `total` and `page_count`.
    */
   library: '/api/v2/ride/archived',
-  /** One class's details (a guess, like the library); read only by scripts/peloton-scan.ts. */
+  /**
+   * One class's details, with the muscles it works (`ride.muscle_group_score`); read by the sync
+   * for each class taken, and by scripts/peloton-scan.ts. Served (docs/peloton-strength-note.md).
+   */
   rideDetails: '/api/ride/{rideId}/details',
 } as const;
 export const PAGE_SIZE = 100;
@@ -51,6 +55,9 @@ export const PAUSE_MS = 500;
 export const USER_ID_CLAIM = 'http://onepeloton.com/user_id';
 /** Joins that put the class (ride) and its instructor on each workout. */
 const JOINS = 'ride,ride.instructor';
+/** The keys a per-workout record is stored under (SQL on a stored list workout `w`): the workout's id, or its class's. */
+const WORKOUT_ID = 'w.vendor_id';
+const RIDE_ID = "COALESCE(json_extract(w.payload, '$.ride.id'), json_extract(w.payload, '$.ride_id'))";
 const SOURCE = 'peloton';
 const LABEL = 'Peloton';
 /** Shown when Peloton refuses a password sign-in; built from the status, never from Peloton's text. */
@@ -266,24 +273,29 @@ class Run {
         for (const w of page) this.store('workout', w, String(w.id));
       },
     });
-    await this.eachMissing('workout_detail', (workoutId) => this.api.json(PATHS.workout, { workoutId }, { joins: JOINS }));
-    await this.eachMissing('performance_graph', (workoutId) =>
+    await this.eachMissing('workout_detail', WORKOUT_ID, (workoutId) =>
+      this.api.json(PATHS.workout, { workoutId }, { joins: JOINS }),
+    );
+    await this.eachMissing('performance_graph', WORKOUT_ID, (workoutId) =>
       this.api.json(PATHS.graph, { workoutId }, { every_n: String(GRAPH_EVERY_N) }),
     );
+    await this.eachMissing('ride_details', RIDE_ID, (rideId) => this.api.json(PATHS.rideDetails, { rideId }));
     return { message: notOffered.length ? `not offered: ${notOffered.join(', ')}` : null };
   }
 
   /**
-   * One record of `kind` for each completed workout that has none yet, newest first, each stored
-   * as it arrives: the stored records are the resume point. A workout Peloton does not serve is skipped.
+   * One record of `kind` for each distinct `key` (WORKOUT_ID or RIDE_ID) of the completed workouts
+   * that has none yet, newest first, each stored as it arrives under that key: the stored records
+   * are the resume point. A record Peloton does not serve is skipped.
    */
-  private async eachMissing(kind: string, fetchOne: (workoutId: string) => Promise<unknown>): Promise<void> {
+  private async eachMissing(kind: string, key: string, fetchOne: (id: string) => Promise<unknown>): Promise<void> {
     const missing = this.db
       .query<{ id: string }, [string]>(
-        `SELECT w.vendor_id AS id FROM raw_records w
+        `SELECT ${key} AS id FROM raw_records w
          WHERE w.source = 'peloton' AND w.kind = 'workout' AND json_extract(w.payload, '$.status') = 'COMPLETE'
-           AND NOT EXISTS (SELECT 1 FROM raw_records d WHERE d.source = 'peloton' AND d.kind = ? AND d.vendor_id = w.vendor_id)
-         ORDER BY json_extract(w.payload, '$.start_time') DESC`,
+           AND COALESCE(${key}, '') != ''
+           AND NOT EXISTS (SELECT 1 FROM raw_records d WHERE d.source = 'peloton' AND d.kind = ? AND d.vendor_id = ${key})
+         GROUP BY id ORDER BY MAX(json_extract(w.payload, '$.start_time')) DESC`,
       )
       .all(kind);
     for (const { id } of missing) {
@@ -311,8 +323,21 @@ const positive = (v: unknown): number | null => {
   return n !== null && n > 0 ? n : null;
 };
 
-/** A workout from the list, with its details when fetched; times are unix seconds. */
-function workout(w: Item, detail: Item | undefined) {
+/** The share of a class each muscle takes, from its muscle scores' percentages; null without them. */
+function muscleScores(ride: Item): MuscleShares | null {
+  return sharesOf(
+    list(ride.muscle_group_score).map((s) => ({
+      name: str(s.muscle_group) ?? str(s.display_name) ?? '',
+      weight: num(s.percentage) ?? 0,
+    })),
+  );
+}
+
+/** The class id a workout from the list took; RIDE_ID reads the same fields in SQL. */
+const rideIdOf = (w: Item): string | null => str(obj(w.ride).id) ?? str(w.ride_id);
+
+/** A workout from the list, with its details and its class's details when fetched; times are unix seconds. */
+function workout(w: Item, detail: Item | undefined, classDetail: Item | undefined) {
   const ride = obj((detail ?? w).ride);
   const start = (num(w.start_time) ?? Number.NaN) * 1000;
   const ended = (num(w.end_time) ?? 0) * 1000;
@@ -329,6 +354,7 @@ function workout(w: Item, detail: Item | undefined) {
     /** Joules, as Peloton reports work. */
     workJ: work,
     strive: num(obj(obj(detail).effort_zones).total_effort_points),
+    muscleShares: muscleScores(obj(obj(classDetail).ride)) ?? muscleScores(ride),
   };
 }
 
@@ -358,7 +384,10 @@ function graph(g: Item | undefined) {
 }
 // ---------------------------------------------------------------------------------
 
-/** Rebuild Peloton's common workout records from its raw records; idempotent. Peloton records no sets. */
+/**
+ * Rebuild Peloton's common workout records from its raw records; idempotent. Peloton records no
+ * sets; it reports the share of each class every muscle takes, from the class's details.
+ */
 function normalize(db: Database): void {
   const raw = (kind: string) =>
     db
@@ -369,9 +398,12 @@ function normalize(db: Database): void {
   const byId = (kind: string) => new Map(raw(kind).map((r) => [r.vendor_id, JSON.parse(r.payload) as Item]));
   const details = byId('workout_detail');
   const graphs = byId('performance_graph');
+  const classes = byId('ride_details');
   db.transaction(() => {
     for (const r of raw('workout')) {
-      const w = workout(JSON.parse(r.payload) as Item, details.get(r.vendor_id));
+      const listed = JSON.parse(r.payload) as Item;
+      const rideId = rideIdOf(listed);
+      const w = workout(listed, details.get(r.vendor_id), rideId ? classes.get(rideId) : undefined);
       if (!w.complete || Number.isNaN(w.start)) continue;
       const g = graph(graphs.get(r.vendor_id));
       upsertWorkoutSummary(db, {
@@ -395,6 +427,7 @@ function normalize(db: Database): void {
         volumeKg: null,
         hrSeries: g.hrSeries,
         intensity: null,
+        muscleShares: w.muscleShares,
       });
     }
   })();

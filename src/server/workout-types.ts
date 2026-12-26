@@ -61,16 +61,16 @@ export function workoutType(kind: string): WorkoutType {
 }
 
 /**
- * The muscles a workout loads: for a strength workout, those its title names (muscles.ts
- * TITLE_WORDS), else the activity's, so only a strength title with no clue loads every muscle;
- * none for an activity not listed.
+ * The muscles a workout loads, and whether its title decided them: for a strength workout, those
+ * its title names (muscles.ts TITLE_WORDS), else the activity's, so only a strength title with no
+ * clue loads every muscle; none for an activity not listed.
  */
-export function muscleLoads(kind: string, title?: string | null): readonly MuscleId[] {
+export function muscleLoads(kind: string, title?: string | null): { from: 'title' | 'activity'; muscles: readonly MuscleId[] } {
   const activity = ACTIVITIES[nameKey(kind)];
-  if (!activity) return [];
+  if (!activity) return { from: 'activity', muscles: [] };
   if (activity.type === 'strength' && title) {
     const named = musclesInTitle(title);
-    if (named.length > 0) return named;
+    if (named.length > 0) return { from: 'title', muscles: named };
   }
-  return activity.loads;
+  return { from: 'activity', muscles: activity.loads };
 }

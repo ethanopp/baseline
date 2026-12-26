@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { type Intensity, addDays, localDate } from '../db';
-import { MUSCLES, type MuscleId, muscleOf } from '../muscles';
+import { MUSCLES, type MuscleId, type MuscleShares, muscleOf } from '../muscles';
 import { type MaxHeartRate, readSettings } from '../settings';
 import { type SourceId, sourceLabel } from '../sources';
 import { muscleLoads } from '../workout-types';
@@ -18,7 +18,7 @@ import {
   ZONE_POINTS_PER_MIN,
   levelOf,
 } from './muscle-load';
-import { connectedWorkouts, countedWorkouts, oneRecordPerSession } from './workout-records';
+import { type Relation, connectedWorkouts, countedWorkouts, oneRecordPerSession } from './workout-records';
 
 /**
  * How a workout's sets were found: counted from its recorded sets, or estimated from its ranked
@@ -64,6 +64,7 @@ export type LoadRow = {
   effort: number | null;
   hrSeries: [number, number][] | null;
   intensity: Intensity | null;
+  muscleShares: MuscleShares | null;
 };
 
 export type LoadInput = {
@@ -141,17 +142,41 @@ function durationPoints(w: LoadRow): number {
   return MODERATE_POINTS * (minutes / MODERATE_MINUTES) * INTENSITY_FACTOR[w.intensity ?? 'moderate'];
 }
 
-/** The sets one workout puts on each muscle, and how they were found; null when it loads none. */
-function workoutLoad(w: LoadRow, input: LoadInput): { basis: MuscleBasis; sets: Map<MuscleId, number> } | null {
-  const sets = new Map<MuscleId, number>();
-  const recorded = (input.sets.get(keyOf(w)) ?? []).filter((muscles) => muscles.length > 0);
-  if (recorded.length > 0) {
+/** Each recorded set's muscles, for a workout's recorded sets. */
+type RecordedSets = readonly (readonly MuscleId[])[];
+
+/**
+ * Which muscles a workout worked, in the one order every view reads: its recorded sets with
+ * muscles, counted whole; else, for an activity that loads muscles, the shares its source reported;
+ * else equal shares over the muscles its title names, else its activity's. Null when it loads none
+ * (an activity not listed loads nothing, even with reported shares).
+ */
+export function muscleSplit(
+  w: { kind: string; name: string | null; muscleShares: MuscleShares | null },
+  recorded: RecordedSets,
+):
+  | { from: 'recorded'; sets: Map<MuscleId, number> }
+  | { from: 'reported' | 'title' | 'activity'; shares: Map<MuscleId, number> }
+  | null {
+  const withMuscles = recorded.filter((muscles) => muscles.length > 0);
+  if (withMuscles.length > 0) {
     // Each set counts once for each muscle its movement works.
-    for (const muscles of recorded) for (const m of muscles) sets.set(m, (sets.get(m) ?? 0) + 1);
-    return { basis: 'recorded', sets };
+    const sets = new Map<MuscleId, number>();
+    for (const muscles of withMuscles) for (const m of muscles) sets.set(m, (sets.get(m) ?? 0) + 1);
+    return { from: 'recorded', sets };
   }
   const loads = muscleLoads(w.kind, w.name);
-  if (loads.length === 0) return null;
+  if (loads.muscles.length === 0) return null;
+  const reported = Object.entries(w.muscleShares ?? {}) as [MuscleId, number][];
+  if (reported.length > 0) return { from: 'reported', shares: new Map(reported) };
+  return { from: loads.from, shares: new Map(loads.muscles.map((m) => [m, 1 / loads.muscles.length])) };
+}
+
+/** The sets one workout puts on each muscle, and how they were found; null when it loads none. */
+function workoutLoad(w: LoadRow, input: LoadInput): { basis: MuscleBasis; sets: Map<MuscleId, number> } | null {
+  const split = muscleSplit(w, input.sets.get(keyOf(w)) ?? []);
+  if (!split) return null;
+  if (split.from === 'recorded') return { basis: 'recorded', sets: split.sets };
   let basis: MuscleBasis = 'effort';
   let points = effortPoints(w, input);
   if (points === null) {
@@ -162,9 +187,36 @@ function workoutLoad(w: LoadRow, input: LoadInput): { basis: MuscleBasis; sets: 
     basis = 'duration';
     points = durationPoints(w);
   }
-  // The estimate is spread in equal shares over the muscles the workout loads.
-  for (const m of loads) sets.set(m, points / POINTS_PER_SET / loads.length);
+  // The estimate is spread over the muscles by their shares.
+  const sets = new Map<MuscleId, number>();
+  for (const [m, share] of split.shares) sets.set(m, (points / POINTS_PER_SET) * share);
   return { basis, sets };
+}
+
+/** A stored `muscle_shares` value. */
+export const parseShares = (json: string | null): MuscleShares | null =>
+  json === null ? null : (JSON.parse(json) as MuscleShares);
+
+/**
+ * The recorded sets of the workouts in `relation` started at or after `fromIso`, by
+ * `${source}:${vendorId}`: each set's muscles, in order. Read through muscleOf, so a set stored
+ * with an old id (lats, traps, lowerBack) counts once on back.
+ */
+export function recordedSets(db: Database, relation: Relation, fromIso: string): Map<string, MuscleId[][]> {
+  const sets = new Map<string, MuscleId[][]>();
+  for (const s of db
+    .query<{ source: string; vendorId: string; muscles: string }, string[]>(
+      `SELECT s.source, s.vendor_id AS vendorId, s.muscles FROM workout_sets s
+       JOIN ${relation.sql} w ON w.source = s.source AND w.vendor_id = s.vendor_id
+       WHERE w.started_at >= ? ORDER BY s.idx`,
+    )
+    .all(...relation.params, fromIso)) {
+    const list = sets.get(keyOf(s)) ?? [];
+    const names = JSON.parse(s.muscles) as string[];
+    list.push([...new Set(names.map(muscleOf).filter((m) => m !== null))]);
+    sets.set(keyOf(s), list);
+  }
+  return sets;
 }
 
 /**
@@ -224,7 +276,7 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
   const loading = db
     .query<{ kind: string }, string[]>(`SELECT DISTINCT kind FROM ${all.sql} w`)
     .all(...all.params)
-    .some((r) => muscleLoads(r.kind).length > 0);
+    .some((r) => muscleLoads(r.kind).muscles.length > 0);
   if (muscled === 0 && !loading) return null;
 
   const today = localDate(now);
@@ -232,13 +284,19 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
   const fetchFrom = new Date(`${addDays(firstDay(today), -1)}T00:00:00`);
   const w = countedWorkouts(db, connected);
   const rows = db
-    .query<Omit<LoadRow, 'hrSeries'> & { hrSeries: string | null }, string[]>(
+    .query<Omit<LoadRow, 'hrSeries' | 'muscleShares'> & { hrSeries: string | null; muscleShares: string | null }, string[]>(
       `SELECT source, vendor_id AS vendorId, started_at AS startedAt, ended_at AS endedAt, duration_s AS durationS,
-         kind, name, effort, hr_series AS hrSeries, intensity
+         kind, name, effort, hr_series AS hrSeries, intensity, muscle_shares AS muscleShares
        FROM ${w.sql} w WHERE started_at >= ?`,
     )
     .all(...w.params, fetchFrom.toISOString())
-    .map((r): LoadRow => ({ ...r, hrSeries: r.hrSeries === null ? null : (JSON.parse(r.hrSeries) as [number, number][]) }));
+    .map(
+      (r): LoadRow => ({
+        ...r,
+        hrSeries: r.hrSeries === null ? null : (JSON.parse(r.hrSeries) as [number, number][]),
+        muscleShares: parseShares(r.muscleShares),
+      }),
+    );
 
   const historyFrom = new Date(fetchFrom.getTime() - EFFORT_NORMAL.days * DAY_MS).toISOString();
   const effortHistory: Partial<Record<SourceId, { startedAt: string; effort: number }[]>> = {};
@@ -251,20 +309,7 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     (effortHistory[h.source] ??= []).push(h);
   }
 
-  const sets = new Map<string, MuscleId[][]>();
-  for (const s of db
-    .query<{ source: string; vendorId: string; muscles: string }, string[]>(
-      `SELECT s.source, s.vendor_id AS vendorId, s.muscles FROM workout_sets s
-       JOIN ${w.sql} w ON w.source = s.source AND w.vendor_id = s.vendor_id
-       WHERE w.started_at >= ? ORDER BY s.idx`,
-    )
-    .all(...w.params, fetchFrom.toISOString())) {
-    const list = sets.get(keyOf(s)) ?? [];
-    // Read through muscleOf, so a set stored with an old id (lats, traps, lowerBack) counts once on back.
-    const names = JSON.parse(s.muscles) as string[];
-    list.push([...new Set(names.map(muscleOf).filter((m) => m !== null))]);
-    sets.set(keyOf(s), list);
-  }
+  const sets = recordedSets(db, w, fetchFrom.toISOString());
 
   const settings = readSettings(db);
   return muscleLoad({

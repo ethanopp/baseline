@@ -1,10 +1,19 @@
 import { useId, useState } from 'react';
 import type { RangeId } from '../server/analytics/ranges';
-import type { RankedMuscle, RegionId, ScorePoint, ScoreTile, StrengthPage, TrainingFigures } from '../server/analytics/strength';
+import type {
+  RankedMuscle,
+  RegionId,
+  ScorePoint,
+  ScoreTile,
+  StrengthPage,
+  StrengthWorkout,
+  TrainingFigures,
+} from '../server/analytics/strength';
+import { MUSCLES } from '../server/muscles';
 import type { Units } from '../server/settings';
 import { niceStep, smoothPath } from './chart';
 import { changeTone, formatChange } from './KpiBar';
-import { formatHours, formatWeightCompact } from './units';
+import { formatDay, formatHours, formatMinutes, formatWeightCompact } from './units';
 
 type Range = StrengthPage['ranges'][number];
 
@@ -94,6 +103,36 @@ function TrainingCard({ figures, units, range, ranges, onRange }: {
           )}
         </>
       )}
+    </section>
+  );
+}
+
+const MUSCLE_LABEL = new Map<string, string>(MUSCLES.map((m) => [m.id, m.label]));
+
+/** The newest strength workouts from every connected source, each with the muscles it worked when known. */
+function WorkoutsCard({ workouts }: { workouts: StrengthWorkout[] }) {
+  return (
+    <section className="card strength-card" aria-label="Strength workouts">
+      <h2 className="label">Workouts</h2>
+      <ul className="workout-list">
+        {workouts.map((w) => (
+          <li key={w.id} className="workout-row">
+            <div className="workout-main">
+              <p className="workout-name">{w.name ?? w.kind}</p>
+              <p className="workout-facts">
+                {w.durationS !== null && <span className="workout-duration">{formatMinutes(w.durationS)}</span>}
+                {w.muscles.length > 0 && (
+                  <span className="workout-muscles">{w.muscles.map((m) => MUSCLE_LABEL.get(m)).join(', ')}</span>
+                )}
+              </p>
+            </div>
+            <div className="workout-when">
+              <p>{formatDay(w.day)}</p>
+              <span className="workout-source">{w.sourceLabel}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -192,7 +231,7 @@ export type StrengthViewProps = {
 /**
  * The Strength page: every connected source's strength training, then, when the server sends
  * scores, the score tiles, the progress chart with its series toggle, a small chart per region and
- * the muscle ranking. One range governs every ranged figure. Every number comes from the server.
+ * the muscle ranking, then the newest strength workouts from every source. One range governs every ranged figure. Every number comes from the server.
  */
 export function StrengthView({ data, units, range: rangeId, series, onRange, onSeries }: StrengthViewProps) {
   const range = data.ranges.find((r) => r.id === rangeId) ?? data.ranges[0];
@@ -277,6 +316,7 @@ export function StrengthView({ data, units, range: rangeId, series, onRange, onS
           ))}
         </section>
       )}
+      {data.workouts && <WorkoutsCard workouts={data.workouts} />}
     </>
   );
 }

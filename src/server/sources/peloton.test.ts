@@ -121,9 +121,12 @@ describe('sync', () => {
     expect(await pelotonAdapter.sync(ctx)).toEqual({ message: null });
     expect(
       Object.fromEntries(
-        ['user', 'settings', 'overview', 'workout', 'workout_detail', 'performance_graph'].map((k) => [k, rawCount(ctx, k)]),
+        ['user', 'settings', 'overview', 'workout', 'workout_detail', 'performance_graph', 'ride_details'].map((k) => [
+          k,
+          rawCount(ctx, k),
+        ]),
       ),
-    ).toEqual({ user: 1, settings: 1, overview: 1, workout: 6, workout_detail: 6, performance_graph: 6 });
+    ).toEqual({ user: 1, settings: 1, overview: 1, workout: 6, workout_detail: 6, performance_graph: 6, ride_details: 6 });
     expect(raw(ctx, 'workout', 'wo-0000')).toEqual(fake.state.workouts[0] as object);
     expect(raw(ctx, 'user', FAKE_PELOTON_USER_ID)).toMatchObject({ birthday: 631_152_000, customized_max_heart_rate: 182 });
     expect(raw(ctx, 'performance_graph', 'wo-0000').metrics.map((m: { slug: string }) => m.slug)).toEqual([
@@ -219,8 +222,8 @@ describe('sync', () => {
   test('waits between API calls: once before each call after the first', async () => {
     const { ctx, fake, sleeps } = await connected();
     await pelotonAdapter.sync(ctx);
-    expect(fake.state.dataCalls).toBe(16);
-    expect(sleeps).toEqual(Array(15).fill(PAUSE_MS));
+    expect(fake.state.dataCalls).toBe(22);
+    expect(sleeps).toEqual(Array(21).fill(PAUSE_MS));
   });
 });
 
@@ -287,6 +290,64 @@ describe('common records', () => {
     ]);
     expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(0);
     expect(count(ctx, 'SELECT count(*) AS n FROM strength_sets')).toBe(0);
+  });
+});
+
+describe('class muscles', () => {
+  const shares = (ctx: SourceContext, id: string) =>
+    (ctx.db.query('SELECT muscle_shares AS s FROM workout_summaries WHERE vendor_id = ?').get(id) as { s: string | null }).s;
+  /** FAKE_STRENGTH_SCORE as shares: the back names add up, hips is glutes, core is abs. */
+  const STRENGTH_SHARES = {
+    abs: 0.35,
+    quads: 0.16,
+    glutes: 0.19,
+    back: 0.26,
+    hamstrings: 0.02,
+    calves: 0.02,
+  };
+  const expectStrengthShares = (json: string | null) => {
+    const got = JSON.parse(json ?? 'null') as Record<string, number>;
+    expect(Object.keys(got).sort()).toEqual(Object.keys(STRENGTH_SHARES).sort());
+    for (const [m, v] of Object.entries(STRENGTH_SHARES)) expect(got[m]).toBeCloseTo(v, 6);
+  };
+
+  test("each class's details are fetched once, however many workouts took it, and never again", async () => {
+    const { ctx, fake } = await connected({ workouts: 12 });
+    await pelotonAdapter.sync(ctx);
+    // Twelve workouts of six classes.
+    expect(fake.libraryCalls().map((c) => c.path).sort()).toEqual(
+      ['bike_bootcamp', 'caesar', 'cycling', 'running', 'strength', 'yoga'].map((d) => `/api/ride/ride-${d}/details`),
+    );
+    expect(rawCount(ctx, 'ride_details')).toBe(6);
+    const first = everything(ctx);
+
+    fake.state.calls.length = 0;
+    await pelotonAdapter.sync(ctx);
+    expect(fake.libraryCalls()).toEqual([]);
+    expect(everything(ctx)).toEqual(first);
+  });
+
+  test("a class's muscle scores are stored as shares on its workouts; the stored workout details lack them", async () => {
+    const { ctx } = await connected({ workouts: 12 });
+    await pelotonAdapter.sync(ctx);
+    expect(raw(ctx, 'workout_detail', 'wo-0001').ride.muscle_group_score).toBeUndefined();
+    expectStrengthShares(shares(ctx, 'wo-0001'));
+    expectStrengthShares(shares(ctx, 'wo-0007'));
+    // A class whose details carry no scores.
+    expect(shares(ctx, 'wo-0000')).toBeNull();
+  });
+
+  test("scores on the workout's own class are used when the class's details are not served", async () => {
+    const { ctx } = await connected({ rideDetailsNotServed: true, joinedRideScore: true });
+    expect(await pelotonAdapter.sync(ctx)).toEqual({ message: null });
+    expect(rawCount(ctx, 'ride_details')).toBe(0);
+    expectStrengthShares(shares(ctx, 'wo-0001'));
+  });
+
+  test('with no scores anywhere a class has none, and the run still succeeds', async () => {
+    const { ctx } = await connected({ rideDetailsNotServed: true });
+    expect(await pelotonAdapter.sync(ctx)).toEqual({ message: null });
+    expect(shares(ctx, 'wo-0001')).toBeNull();
   });
 });
 

@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import type { RangeId } from '../server/analytics/ranges';
 import { type RegionId, strengthPage } from '../server/analytics/strength';
-import { localDate, openDb, replaceMuscleScores, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from '../server/db';
+import { type WorkoutSummary, localDate, openDb, replaceMuscleScores, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from '../server/db';
 import type { Units } from '../server/settings';
 import type { SourceId } from '../server/sources';
 import { StrengthView } from './Strength';
+import { formatDay } from './units';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -25,7 +26,14 @@ const NOW = new Date('2026-06-15T12:00:00Z');
 const noon = (n: number) => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - n, 12);
 const dayAgo = (n: number) => localDate(noon(n));
 
-function workout(db: Database, source: SourceId, daysAgo: number, durationS: number, volumeKg: number | null): string {
+function workout(
+  db: Database,
+  source: SourceId,
+  daysAgo: number,
+  durationS: number,
+  volumeKg: number | null,
+  extra: Partial<WorkoutSummary> = {},
+): string {
   const vendorId = `${source}-${daysAgo}`;
   const start = noon(daysAgo);
   upsertWorkoutSummary(db, {
@@ -49,6 +57,7 @@ function workout(db: Database, source: SourceId, daysAgo: number, durationS: num
     volumeKg,
     hrSeries: null,
     intensity: null,
+    ...extra,
   });
   return vendorId;
 }
@@ -104,6 +113,7 @@ const text = (html: string) =>
     .replace(/<!-- -->/g, '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&#x27;/g, "'")
+    .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ');
 
 /** One section's markup, by its aria-label. */
@@ -128,8 +138,24 @@ describe('Strength', () => {
     expect(quarter).not.toContain('<svg class="strength-chart"');
   });
 
-  test('no strength workouts says so', () => {
-    expect(text(render(tempDb(), ['oura']))).toContain('No strength workouts yet');
+  test('no strength workouts says so, and lists none', () => {
+    const html = render(tempDb(), ['oura']);
+    expect(text(html)).toContain('No strength workouts yet');
+    expect(html).not.toContain('aria-label="Strength workouts"');
+  });
+
+  test('the workouts list: name (else the kind), day, duration, source and the muscles where known', () => {
+    const db = tempDb();
+    workout(db, 'peloton', 1, 1200, null, {
+      kind: 'strength',
+      name: '20 min Glutes & Legs Strength',
+      muscleShares: { glutes: 0.5, quads: 0.3, abs: 0.2 },
+    });
+    workout(db, 'oura', 4, 1800, null);
+    const t = text(section(render(db, ['oura', 'peloton']), 'Strength workouts'));
+    expect(t).toContain(`Workouts 20 min Glutes & Legs Strength 20 min Abs, Quads, Glutes ${formatDay(dayAgo(1))} Peloton`);
+    // No name, and a kind with no clue to its muscles.
+    expect(t).toContain(`Strength training 30 min ${formatDay(dayAgo(4))} Oura`);
   });
 
   test('with Tonal: volume by muscle group, and four tiles with the current score and its change over the range', () => {

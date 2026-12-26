@@ -27,14 +27,15 @@ Everything is stored as received in `raw_records` (`source = 'peloton'`). These 
 | Workouts, with the class and instructor joined | `/api/user/{userId}/workouts?joins=ride,ride.instructor&limit=100&page=<n>&sort_by=-created`, `data` and `total` in the response | `workout` | workout `id` | notes |
 | Workout details | `/api/workout/{workoutId}?joins=ride,ride.instructor` | `workout_detail` | workout id | notes |
 | Performance graph (output, cadence, resistance, heart rate over time) | `/api/workout/{workoutId}/performance_graph?every_n=5` | `performance_graph` | workout id | notes |
+| Class details, with the muscles the class works (`ride.muscle_group_score`) | `/api/ride/{rideId}/details`, for each distinct class a completed workout took (the list workout's `ride.id`, else `ride_id`) | `ride_details` | class (ride) id | the library scan (`docs/peloton-strength-note.md`): served, 197 of 200 sampled strength classes carry muscle scores |
 
-From those, each sync rebuilds `workout_summaries`: one common record per `COMPLETE` workout, its kind the `fitness_discipline` slug as received (typed through `src/server/workout-types.ts`: `cycling`, `running`, `walking`, `caesar` (the Row), `caesar_bootcamp`, `bike_bootcamp`, `circuit` and `cardio` are cardio; `strength` is strength, its muscles from the class title; `yoga`, `stretching`, `meditation` and anything unlisted are other). Peloton records no sets, so it writes no `workout_sets` or `strength_sets`. What Peloton's strength class library holds (title words, muscle fields) is in `docs/peloton-strength-note.md`, produced by `scripts/peloton-scan.ts`.
+From those, each sync rebuilds `workout_summaries`: one common record per `COMPLETE` workout, its kind the `fitness_discipline` slug as received (typed through `src/server/workout-types.ts`: `cycling`, `running`, `walking`, `caesar` (the Row), `caesar_bootcamp`, `bike_bootcamp`, `circuit` and `cardio` are cardio; `strength` is strength; `yoga`, `stretching`, `meditation` and anything unlisted are other). Peloton records no sets, so it writes no `workout_sets` or `strength_sets`; it writes the class's muscle scores as `muscle_shares` (see Muscles below), and the soreness map and Strength page split a class's estimated sets by them, falling back to the class title only when there are none. What Peloton's strength class library holds (title words, muscle fields) is in `docs/peloton-strength-note.md`, produced by `scripts/peloton-scan.ts`.
 
 ## Throttle and resume
 
-- One pause of 500 ms (`PAUSE_MS`) before every API call after a run's first, through `ctx.sleep`, to keep the load on the unofficial API gentle. With about 1,000 workouts and two calls each, the first sync takes roughly 17 minutes; later syncs fetch only what is new.
+- One pause of 500 ms (`PAUSE_MS`) before every API call after a run's first, through `ctx.sleep`, to keep the load on the unofficial API gentle. With about 1,000 workouts, two calls each plus one per distinct class, the first sync takes roughly 17 to 25 minutes; later syncs fetch only what is new.
 - The workout list is walked through `sources/walk.ts`, as Tonal's is: once in full with its offset saved per page in `sync_cursors` (`peloton`, `workout`), then from the newest, stopping at the first page with nothing new. **That assumes `sort_by=-created` lists newest first.**
-- Details and graphs are fetched once per completed workout, newest first, each stored as it arrives: the stored records are the resume point, so a run cut short (an error, a 429) never fetches them again. A 403 or 404 skips that workout.
+- Details and graphs are fetched once per completed workout, and class details once per distinct class, newest first, each stored as it arrives: the stored records are the resume point, so a run cut short (an error, a 429) never fetches them again. A 403 or 404 skips that workout or class.
 - A workout still in progress gets no details or graph. It is the newest, so the next run's first page stores it again as `COMPLETE`, and then its details are fetched.
 - A 429 fails the run with "Peloton rate limit reached; the sync resumes where it stopped next time".
 
@@ -47,6 +48,7 @@ From those, each sync rebuilds `workout_summaries`: one common record per `COMPL
 | Discipline | notes | workout `fitness_discipline` (slug) |
 | Class name | notes | `ride.title` (detail, else list) |
 | Instructor | notes | `ride.instructor`, stored only |
+| Muscles | the library scan | `ride.muscle_group_score[]`: `muscle_group` (else `display_name`) and `percentage`, from the class details, else the workout's joined `ride`; each name read by `muscleOf` in `src/server/muscles.ts` (`core` is abs, `low_back`, `mid_back`, `traps` and `lats` are back, `hips` is glutes) and stored as shares of 1 in `workout_summaries.muscle_shares`. With neither, the class title decides (`TITLE_WORDS`) |
 | Total output (kJ) | notes | detail `total_work` in joules ÷ 1000, else the graph's `summaries[slug=total_output]` in kJ; 0 is no value |
 | Calories | notes | graph `summaries[slug=calories]` (or `total_calories`), kcal |
 | Distance | notes | graph `summaries[slug=distance]` with its `display_unit` (`mi`, `km`, `m`), stored in metres; 0 is no value |
@@ -74,3 +76,5 @@ Run each against `data/app.db` and fix the readers in `peloton.ts`, the fake and
 - [ ] Which disciplines occur, so `workout-types.ts` covers them?
   `SELECT json_extract(payload, '$.fitness_discipline'), count(*) FROM raw_records WHERE source = 'peloton' AND kind = 'workout' GROUP BY 1;`
 - [ ] Are settings and overview served? The last Peloton row of `sync_runs` says `not offered: …` when not.
+- [ ] Do the owner's strength classes get their muscles? Close to the count of Peloton strength workouts (about 98% by the scan) when class details are served for them; 0 means neither the class details nor the joined ride carry scores for stored classes:
+  `SELECT count(*) FROM workout_summaries WHERE source = 'peloton' AND workout_type = 'strength' AND muscle_shares IS NOT NULL;`

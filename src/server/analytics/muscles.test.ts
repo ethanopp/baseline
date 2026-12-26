@@ -54,6 +54,7 @@ const row = (source: SourceId, n: number, extra: Partial<LoadRow> = {}): LoadRow
   effort: null,
   hrSeries: null,
   intensity: null,
+  muscleShares: null,
   ...extra,
 });
 
@@ -72,7 +73,7 @@ const muscle = (map: MuscleMap | null, id: MuscleId) => map?.muscles.find((m) =>
 /** Sets and level of every muscle with any load. */
 const loaded = (map: MuscleMap) =>
   Object.fromEntries(map.muscles.filter((m) => m.sets > 0).map((m) => [m.id, [m.sets, m.level]]));
-const RUN = muscleLoads('running');
+const RUN = muscleLoads('running').muscles;
 
 describe('recorded sets', () => {
   // A Tonal set lands on each muscle its movement works; the counts sit on the level thresholds.
@@ -126,7 +127,7 @@ describe('recorded sets', () => {
   test('sets with no muscles (Tonal did not say) leave the workout to be estimated', () => {
     const w = row('tonal', 0, { kind: 'Strength training' });
     const map = muscleLoad(input({ workouts: [w], sets: new Map([[`tonal:${w.vendorId}`, [[], []]]]) }));
-    const share = MODERATE_POINTS / POINTS_PER_SET / muscleLoads('Strength training').length;
+    const share = MODERATE_POINTS / POINTS_PER_SET / muscleLoads('Strength training').muscles.length;
     expect(muscle(map, 'chest')?.workouts[0]).toMatchObject({ basis: 'duration', sets: oneDecimal(share) });
   });
 });
@@ -205,7 +206,7 @@ describe('an estimated workout', () => {
 
   test('a strength workout loads the muscles its title names; only a title with no clue loads every muscle', () => {
     const sets = MODERATE_POINTS / POINTS_PER_SET;
-    const upper = muscleLoads('Strength training', 'Upper Body');
+    const upper = muscleLoads('Strength training', 'Upper Body').muscles;
     const map = muscleLoad(input({ workouts: [row('tonal', 0, { kind: 'Strength training', name: 'Upper Body' })] }));
     expect(Object.keys(loaded(map))).toEqual([...upper]);
     expect(muscle(map, 'chest')?.sets).toBe(oneDecimal(sets / upper.length));
@@ -221,6 +222,30 @@ describe('an estimated workout', () => {
 
   test('an activity that loads no muscles adds nothing', () => {
     const map = muscleLoad(input({ workouts: [row('oura', 0, { kind: 'yoga' })] }));
+    expect(loaded(map)).toEqual({});
+  });
+});
+
+describe('reported muscle shares', () => {
+  const sets = MODERATE_POINTS / POINTS_PER_SET;
+  const sharesOnly = (map: MuscleMap) => Object.fromEntries(map.muscles.filter((m) => m.sets > 0).map((m) => [m.id, m.sets]));
+
+  test("a strength workout's reported shares split its estimate in proportion, ahead of its title", () => {
+    const w = row('peloton', 0, { kind: 'strength', name: '20 min Upper Body Strength', muscleShares: { glutes: 0.4, quads: 0.6 } });
+    const map = muscleLoad(input({ workouts: [w] }));
+    expect(sharesOnly(map)).toEqual({ glutes: oneDecimal(sets * 0.4), quads: oneDecimal(sets * 0.6) });
+    expect(muscle(map, 'glutes')?.workouts[0]).toMatchObject({ basis: 'duration', sets: oneDecimal(sets * 0.4) });
+  });
+
+  test('recorded sets still win over reported shares', () => {
+    const w = row('tonal', 0, { kind: 'Strength training', muscleShares: { glutes: 1 } });
+    const map = muscleLoad(input({ workouts: [w], sets: new Map([[`tonal:${w.vendorId}`, [['chest'], ['chest']] as MuscleId[][]]]) }));
+    expect(loaded(map)).toEqual({ chest: [2, 'fresh'] });
+    expect(muscle(map, 'chest')?.workouts[0]?.basis).toBe('recorded');
+  });
+
+  test('an activity that loads no muscles adds nothing, even with reported shares', () => {
+    const map = muscleLoad(input({ workouts: [row('peloton', 0, { kind: 'yoga', muscleShares: { abs: 1 } })] }));
     expect(loaded(map)).toEqual({});
   });
 });
@@ -287,8 +312,8 @@ test("choosing a muscle lists the workouts that loaded it, newest first, each wi
   const sets = new Map([[`tonal:${lift.vendorId}`, [['quads'], ['quads', 'glutes'], ['chest']] as MuscleId[][]]]);
   const map = muscleLoad(input({ workouts: [lift, run, ride], sets }));
   const moderate = MODERATE_POINTS / POINTS_PER_SET;
-  const runShare = moderate / muscleLoads('running').length;
-  const rideShare = moderate / muscleLoads('cycling').length;
+  const runShare = moderate / muscleLoads('running').muscles.length;
+  const rideShare = moderate / muscleLoads('cycling').muscles.length;
   expect(muscle(map, 'quads')?.workouts.map((w) => [w.name, w.sets, w.basis])).toEqual([
     ['Evening run', oneDecimal(runShare), 'duration'],
     ['Ride', oneDecimal(rideShare), 'duration'],
@@ -370,6 +395,14 @@ describe('muscleMap', () => {
       ['Upper Body Burn', 2, 'recorded'],
       ['My Push Day', 2, 'recorded'],
     ]);
+  });
+
+  test("a stored workout's reported shares are read back and split its estimate", () => {
+    const db = tempDb();
+    store(db, 'peloton', 0, { kind: 'strength', name: 'Full Body Strength', muscleShares: { glutes: 0.25, abs: 0.75 } });
+    const map = muscleMap(db, ['peloton'], NOW) as MuscleMap;
+    const sets = MODERATE_POINTS / POINTS_PER_SET;
+    expect(loaded(map)).toEqual({ abs: [oneDecimal(sets * 0.75), 'fresh'], glutes: [oneDecimal(sets * 0.25), 'fresh'] });
   });
 
   test('a max heart rate set in Settings estimates stored heart rate at once, without a re-sync', () => {

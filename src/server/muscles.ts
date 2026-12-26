@@ -63,6 +63,11 @@ const ALIASES: Readonly<Record<string, MuscleId>> = {
   upperback: 'back',
   lowerback: 'back',
   rhomboids: 'back',
+  // Peloton's class muscle scores name these (docs/peloton-strength-note.md).
+  lowback: 'back',
+  midback: 'back',
+  // Peloton's `hips` is hip-dominant and abduction work (bridges, thrusts, lateral moves): glute work.
+  hips: 'glutes',
   glute: 'glutes',
   hamstring: 'hamstrings',
   hams: 'hamstrings',
@@ -79,14 +84,36 @@ export function muscleOf(name: string): MuscleId | null {
   return BY_NAME[nameKey(name)] ?? null;
 }
 
+/** The share of a workout each muscle took; the shares sum to 1. */
+export type MuscleShares = Partial<Record<MuscleId, number>>;
+
+/**
+ * Shares from a source's weighted muscle names (Peloton's class muscle scores): each name read by
+ * `muscleOf`, so names meaning one muscle add up (low_back, mid_back, traps and lats are all back);
+ * unknown names and weights of 0 or less are dropped. Null when nothing is left.
+ */
+export function sharesOf(named: readonly { name: string; weight: number }[]): MuscleShares | null {
+  const weights = new Map<MuscleId, number>();
+  for (const { name, weight } of named) {
+    const m = muscleOf(name);
+    if (m && weight > 0) weights.set(m, (weights.get(m) ?? 0) + weight);
+  }
+  const total = [...weights.values()].reduce((a, b) => a + b, 0);
+  if (total <= 0) return null;
+  return Object.fromEntries([...weights].map(([m, w]) => [m, w / total])) as MuscleShares;
+}
+
 const LOWER_BODY: readonly MuscleId[] = ['quads', 'adductors', 'glutes', 'hamstrings', 'calves'];
 const ARMS: readonly MuscleId[] = ['biceps', 'triceps', 'forearms'];
 
 /**
  * The one table of words in a workout's title that name the muscles it trains, keyed by
  * `nameKey`; a muscle's own name and its aliases count too. Read by `musclesInTitle` for a
- * strength workout without recorded sets. A draft: Phase 5 extends it with the words Peloton's
- * class titles use.
+ * strength workout with neither recorded sets nor reported muscle shares. Checked against the
+ * Peloton class titles in docs/peloton-strength-note.md: Barre is lower body and abs; Bodyweight,
+ * Kettlebell, Total Strength, Strength for Sport and Strength Warm Up name no region, so they are
+ * left out on purpose and such a class loads every muscle, as Full Body does (a warm-up's short
+ * duration keeps its estimate small, and 'Upper Body Warm Up' maps by its region).
  */
 const TITLE_WORDS: Readonly<Record<string, readonly MuscleId[]>> = {
   upperbody: ['chest', 'shoulders', 'back', 'biceps', 'triceps', 'forearms'],
@@ -98,6 +125,7 @@ const TITLE_WORDS: Readonly<Record<string, readonly MuscleId[]>> = {
   core: ['abs', 'obliques'],
   arms: ARMS,
   arm: ARMS,
+  barre: [...LOWER_BODY, 'abs'],
   fullbody: ALL_MUSCLES,
   totalbody: ALL_MUSCLES,
 };
