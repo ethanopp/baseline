@@ -209,6 +209,16 @@ button:disabled {
   color: var(--accent);
 }
 
+/* A plain text button (design.md: split and merge in the workout sheet, a workout's name in the list). */
+.text-button {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+
 .choices {
   margin: 16px 0 0;
   padding: 0;
@@ -768,6 +778,127 @@ button:disabled {
 
 .workouts-more {
   align-self: center;
+}
+
+.workout-open {
+  overflow-wrap: anywhere;
+}
+
+/* A merged workout's sources, stacked small labels. */
+.workout-sources {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+/* A workout's sheet: full screen on a phone, a centred card from 600 px. */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background: rgb(0 0 0 / 60%);
+  overflow-y: auto;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 560px;
+  min-height: 100%;
+  min-width: 0;
+  border-radius: 0;
+}
+
+@media (min-width: 600px) {
+  .sheet-backdrop {
+    padding: 48px 16px;
+  }
+
+  .sheet {
+    min-height: 0;
+    border-radius: 16px;
+  }
+}
+
+.sheet p,
+.sheet-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sheet-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.sheet-figures,
+.sheet-candidates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sheet-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.sheet-figure .label {
+  flex: 1 1 8em;
+}
+
+.sheet-used {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.sheet-from {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  background: var(--border);
+}
+
+.sheet-others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  flex-basis: 100%;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.sheet-merge summary {
+  display: inline-block;
+}
+
+.sheet-candidates li {
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.sheet-close {
+  align-self: center;
+  margin-top: 8px;
 }
 
 /* Movements: the list and the chart side by side from 600 px, stacked (list first) below. */

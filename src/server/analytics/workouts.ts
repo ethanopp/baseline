@@ -1,9 +1,11 @@
 import type { Database } from 'bun:sqlite';
-import { daysBetween, localDate } from '../db';
+import { daysBetween, localDate, placeWorkouts } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { type FigureColumn, type Member, type MergedWorkout, canMergeByHand } from './merge';
+import { MERGE_RULES } from './merge-rules';
 import { workoutSources } from './overview';
-import { mergedWorkouts } from './workout-records';
+import { mergedWorkoutList, mergedWorkouts } from './workout-records';
 
 /** How many workouts the list shows first, and how many more each "Show more" adds. */
 export const HISTORY_PAGE = 20;
@@ -20,6 +22,8 @@ export type HistoryWorkout = {
   /** The lead record's source. */
   source: SourceId;
   sourceLabel: string;
+  /** The sources that recorded it, one per member, in member order. */
+  sources: SourceLabel[];
   /** The workout's name, else the source's activity name. */
   name: string;
   /** The source's own activity name (a discipline, say), as received. */
@@ -52,9 +56,14 @@ export type WorkoutHistory = {
   sources: { id: SourceId; label: string }[];
 };
 
+type SourceLabel = { id: SourceId; label: string };
+const labelled = (members: readonly { source: SourceId }[]): SourceLabel[] =>
+  members.map((m) => ({ id: m.source, label: sourceLabel(m.source) }));
+
 type Row = {
   id: string;
   source: SourceId;
+  members: string;
   startedAt: string;
   kind: string;
   workoutType: WorkoutType;
@@ -89,7 +98,7 @@ export function workoutHistory(
   const params: (string | number)[] = [...w.params, ...filters.map(([, value]) => value), opts.limit + 1];
   const rows = db
     .query<Row, (string | number)[]>(
-      `SELECT id, source, started_at AS startedAt, kind, workout_type AS workoutType, name,
+      `SELECT id, source, members, started_at AS startedAt, kind, workout_type AS workoutType, name,
          duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg, output, excluded
        FROM ${w.sql} w
        ${where}
@@ -104,6 +113,7 @@ export function workoutHistory(
       id: r.id,
       source: r.source,
       sourceLabel: sourceLabel(r.source),
+      sources: labelled(JSON.parse(r.members) as Member[]),
       name: r.name ?? r.kind,
       kind: r.kind,
       custom: r.custom === null ? null : r.custom === 1,
@@ -140,4 +150,109 @@ export function parseHistoryQuery(q: { type?: string; source?: string; pages?: s
   const pages = q.pages ? Number(q.pages) : 1;
   if (!Number.isInteger(pages) || pages < 1) return { ok: false, error: `Invalid pages: ${q.pages}` };
   return { ok: true, type, source, limit: Math.min(pages, HISTORY_MAX_PAGES) * HISTORY_PAGE };
+}
+
+/** The measures a workout's sheet shows, each by the resolved column that holds it. */
+const SHOWN = [
+  ['heartRate', 'avg_hr'],
+  ['calories', 'calories'],
+  ['duration', 'duration_s'],
+  ['distance', 'distance_m'],
+  ['output', 'output'],
+  ['effort', 'effort'],
+] as const satisfies readonly (readonly [string, FigureColumn])[];
+
+/** Another workout the person may merge this one with. */
+export type MergeCandidate = { id: string; name: string; day: string; sources: SourceLabel[] };
+
+/**
+ * A workout's sheet: the sources that recorded it, each source's own record and figures, the value
+ * used for each measure with the source it came from (as merging resolved it, never worked out
+ * again), whether it can be split, and the workouts it may be merged with by hand.
+ */
+export type WorkoutDetail = {
+  id: string;
+  name: string;
+  day: string;
+  workoutType: WorkoutType;
+  sources: SourceLabel[];
+  members: (Pick<Member, 'source' | 'imported' | 'figures'> & { sourceLabel: string })[];
+  used: {
+    measure: (typeof SHOWN)[number][0];
+    column: FigureColumn;
+    value: number | null;
+    source: SourceId | null;
+    sourceLabel: string | null;
+  }[];
+  canSplit: boolean;
+  /** Workouts of other sources only (`canMergeByHand`) starting within MERGE_RULES.handMergeWithinH, nearest first. */
+  candidates: MergeCandidate[];
+};
+
+/**
+ * The merged workouts, or null when fewer than two connected sources record workouts: then
+ * nothing can be merged, and there is no sheet, split or merge.
+ */
+function mergeable(db: Database, connected: readonly SourceId[]): MergedWorkout[] | null {
+  return workoutSources(db, connected).length < 2 ? null : mergedWorkoutList(db, connected);
+}
+
+const startMs = (w: MergedWorkout) => Date.parse(w.started_at);
+const dayOf = (w: MergedWorkout) => localDate(new Date(w.started_at));
+const nameOf = (w: MergedWorkout) => (typeof w.name === 'string' ? w.name : w.kind);
+
+/** One workout's sheet; null when there is none by that id or fewer than two sources record workouts. */
+export function workoutDetail(db: Database, connected: readonly SourceId[], id: string): WorkoutDetail | null {
+  const all = mergeable(db, connected);
+  const w = all?.find((x) => x.id === id);
+  if (!all || !w) return null;
+  const within = MERGE_RULES.handMergeWithinH * 3_600_000;
+  const candidates = all
+    .filter((x) => canMergeByHand(w, x) && Math.abs(startMs(x) - startMs(w)) <= within)
+    .sort((a, b) => Math.abs(startMs(a) - startMs(w)) - Math.abs(startMs(b) - startMs(w)))
+    .map((x) => ({ id: x.id, name: nameOf(x), day: dayOf(x), sources: labelled(x.members) }));
+  return {
+    id: w.id,
+    name: nameOf(w),
+    day: dayOf(w),
+    workoutType: w.workout_type as WorkoutType,
+    sources: labelled(w.members),
+    members: w.members.map((m) => ({ source: m.source, sourceLabel: sourceLabel(m.source), imported: m.imported, figures: m.figures })),
+    used: SHOWN.map(([measure, column]) => {
+      const source = w[`${column}_source`];
+      return {
+        measure,
+        column,
+        value: typeof w[column] === 'number' ? (w[column] as number) : null,
+        source,
+        sourceLabel: source && sourceLabel(source),
+      };
+    }),
+    canSplit: w.members.length >= 2,
+    candidates,
+  };
+}
+
+export type HandChoice = { ok: true } | { ok: false; status: 400 | 404; error: string };
+
+/**
+ * Split a merged workout into its sources' workouts: every member becomes a workout of its own,
+ * however many there are, and stays so through later syncs, re-imports and rank changes.
+ */
+export function splitWorkout(db: Database, connected: readonly SourceId[], id: string): HandChoice {
+  const w = mergeable(db, connected)?.find((x) => x.id === id);
+  if (!w) return { ok: false, status: 404, error: 'No such workout' };
+  if (w.members.length < 2) return { ok: false, status: 400, error: 'Only a merged workout can be split' };
+  placeWorkouts(db, w.members.map((m) => [m]));
+  return { ok: true };
+}
+
+/** Merge two workouts by hand into one, which stays so; only workouts from different sources (`canMergeByHand`). */
+export function mergeWorkoutsByHand(db: Database, connected: readonly SourceId[], id: string, withId: string): HandChoice {
+  const all = mergeable(db, connected);
+  const [a, b] = [id, withId].map((x) => all?.find((w) => w.id === x));
+  if (!a || !b) return { ok: false, status: 404, error: 'No such workout' };
+  if (!canMergeByHand(a, b)) return { ok: false, status: 400, error: 'Only workouts from different sources can be merged' };
+  placeWorkouts(db, [[...a.members, ...b.members]]);
+  return { ok: true };
 }

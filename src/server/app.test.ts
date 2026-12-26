@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CardioPage } from './analytics/cardio';
 import type { MovementProgress, MovementRow } from './analytics/movements';
-import type { WorkoutHistory } from './analytics/workouts';
+import { seedMergeSessions } from './analytics/merge.fixture';
+import type { WorkoutDetail, WorkoutHistory } from './analytics/workouts';
 import { createApp } from './app';
 import { writeSettings } from './settings';
 import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from './db';
@@ -486,6 +487,51 @@ describe('settings', () => {
       expect(((await res.json()) as { error: string }).error).toBeTruthy();
     }
     expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [], muscleNames: {} });
+  });
+});
+
+describe("a workout's sheet, split and merge", () => {
+  const connectAll = (db: Database, ids: SourceId[]) => {
+    for (const id of ids) db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(id, NOW.toISOString());
+  };
+  const path = (id: string, action = '') => `/api/workouts/${encodeURIComponent(id)}${action}`;
+  const post = (app: ReturnType<typeof createApp>, url: string, body?: unknown) =>
+    app.request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+  test('GET answers the sheet or 404; split and merge answer ok, or refuse with a reason', async () => {
+    const db = openDb(tempDir());
+    seedMergeSessions(db);
+    connectAll(db, ['oura', 'peloton', 'tonal']);
+    const app = createApp(ctxFor(db));
+    const detail = (await (await app.request(path('oura:s1'))).json()) as WorkoutDetail;
+    expect(detail).toMatchObject({ id: 'oura:s1', canSplit: true });
+    expect((await app.request(path('oura:nope'))).status).toBe(404);
+
+    expect(await (await post(app, path('oura:s1', '/split'))).json()).toEqual({ ok: true });
+    expect(((await (await app.request(path('oura:s1'))).json()) as WorkoutDetail).canSplit).toBe(false);
+    const again = await post(app, path('oura:s1', '/split'));
+    expect(again.status).toBe(400);
+
+    const shared = await post(app, path('oura:s4', '/merge'), { with: 'oura:s1' });
+    expect(shared.status).toBe(400);
+    expect(await shared.json()).toEqual({ error: 'Only workouts from different sources can be merged' });
+    expect((await post(app, path('oura:s4', '/merge'), {})).status).toBe(400);
+    expect((await post(app, path('oura:s4', '/merge'), { with: 'peloton:nope' })).status).toBe(404);
+    expect(await (await post(app, path('oura:s4', '/merge'), { with: 'peloton:s5' })).json()).toEqual({ ok: true });
+    const merged = (await (await app.request(path('oura:s4'))).json()) as WorkoutDetail;
+    expect(merged.sources.map((s) => s.id)).toEqual(['oura', 'peloton']);
+  });
+
+  test('below two sources that record workouts there is no sheet, split or merge', async () => {
+    const db = openDb(tempDir());
+    seedMergeSessions(db);
+    connectAll(db, ['oura', 'withings']);
+    const app = createApp(ctxFor(db));
+    expect((await app.request(path('oura:s1'))).status).toBe(404);
+    expect((await post(app, path('oura:s1', '/split'))).status).toBe(404);
+    expect((await post(app, path('oura:s4', '/merge'), { with: 'oura:s1' })).status).toBe(404);
+    const history = (await (await app.request('/api/workouts')).json()) as WorkoutHistory;
+    expect(history.workouts).toHaveLength(4);
   });
 });
 

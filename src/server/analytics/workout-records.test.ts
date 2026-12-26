@@ -135,10 +135,7 @@ describe('merged workouts', () => {
         id: 'oura:o',
         source: 'peloton',
         name: '30 min Walk',
-        members: JSON.stringify([
-          { source: 'oura', vendorId: 'o' },
-          { source: 'peloton', vendorId: 'p' },
-        ]),
+        members: expect.any(String),
         avg_hr: 120,
         avg_hr_source: 'oura',
         duration_s: 1800,
@@ -198,10 +195,11 @@ describe('connectedWorkoutTypes', () => {
   });
 });
 
-// The one place that decides which workouts count: no other analytics module reads the table.
-test('only workout-records.ts reads workout_summaries among the analytics', () => {
+// The one place that decides which workouts count, and how they merge: no other analytics module
+// reads the records or the person's manual merges and splits.
+test('only workout-records.ts reads workout_summaries and workout_placements among the analytics', () => {
   const offenders = readdirSync(import.meta.dir)
     .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'workout-records.ts')
-    .filter((f) => /\b(FROM|JOIN)\s+workout_summaries\b/.test(readFileSync(join(import.meta.dir, f), 'utf8')));
+    .filter((f) => /\b(FROM|JOIN)\s+workout_(summaries|placements)\b/.test(readFileSync(join(import.meta.dir, f), 'utf8')));
   expect(offenders).toEqual([]);
 });

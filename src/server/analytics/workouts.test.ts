@@ -7,7 +7,16 @@ import { type WorkoutSummary, localDate, openDb, upsertWorkoutSummary } from '..
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
-import { HISTORY_MAX_PAGES, HISTORY_PAGE, parseHistoryQuery, workoutHistory } from './workouts';
+import { NOW as SESSIONS_NOW, seedMergeSessions } from './merge.fixture';
+import {
+  HISTORY_MAX_PAGES,
+  HISTORY_PAGE,
+  mergeWorkoutsByHand,
+  parseHistoryQuery,
+  splitWorkout,
+  workoutDetail,
+  workoutHistory,
+} from './workouts';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -159,6 +168,82 @@ describe('workoutHistory', () => {
       SOURCES.map((s) => s.id).filter((id) => connected.includes(id)),
     );
     expect(workoutHistory(db, [], NOW, all)).toEqual({ workouts: [], more: false, sources: [] });
+  });
+});
+
+describe("a workout's sheet, split and merge", () => {
+  const ALL: SourceId[] = SOURCES.map((s) => s.id);
+
+  test('a merged workout lists its sources, in History too, and each source\'s own figures', () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    const run = workoutHistory(db, ALL, SESSIONS_NOW, all).workouts.find((w) => w.id === 'oura:s1');
+    expect(run?.sources).toEqual([
+      { id: 'oura', label: 'Oura' },
+      { id: 'peloton', label: 'Peloton' },
+    ]);
+    const detail = workoutDetail(db, ALL, 'oura:s1');
+    expect(detail).toMatchObject({ id: 'oura:s1', workoutType: 'cardio', sources: run?.sources, canSplit: true });
+    expect(detail?.members).toEqual([
+      expect.objectContaining({ source: 'oura', sourceLabel: 'Oura', imported: false, figures: expect.objectContaining({ avg_hr: 148, effort: 80, output: null }) }),
+      expect.objectContaining({ source: 'peloton', sourceLabel: 'Peloton', imported: false, figures: expect.objectContaining({ avg_hr: 150, effort: 50, output: 300 }) }),
+    ]);
+    // Peloton's imported copy of Oura's yardwork is marked so.
+    expect(workoutDetail(db, ALL, 'oura:s3')?.members.map((m) => [m.source, m.imported])).toEqual([
+      ['oura', false],
+      ['peloton', true],
+    ]);
+    // A workout of one record has nothing to split.
+    expect(workoutDetail(db, ALL, 'oura:s4')?.canSplit).toBe(false);
+    expect(workoutDetail(db, ALL, 'oura:nope')).toBeNull();
+  });
+
+  test('each measure marks the value used with its source, and follows a rank change', () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    const used = () => Object.fromEntries((workoutDetail(db, ALL, 'oura:s1')?.used ?? []).map((u) => [u.measure, [u.value, u.sourceLabel]]));
+    expect(used()).toEqual({
+      heartRate: [148, 'Oura'],
+      calories: [null, null],
+      duration: [1800, 'Peloton'],
+      distance: [null, null],
+      output: [300, 'Peloton'],
+      effort: [80, 'Oura'],
+    });
+    writeSettings(db, { measureSources: { heartRate: ['peloton'], effort: ['peloton'] } });
+    expect(used()).toMatchObject({ heartRate: [150, 'Peloton'], effort: [50, 'Peloton'] });
+  });
+
+  test('it may be merged only with workouts of other sources starting within the window, nearest first', () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    // A Tonal workout 13 hours after Peloton's 17:30 walk is outside the 12-hour window.
+    const far = new Date(2026, 5, 14, 6, 30);
+    workout(db, 'tonal', 0, { vendorId: 'far', startedAt: far.toISOString(), endedAt: new Date(far.getTime() + 1_800_000).toISOString() });
+    const ids = (id: string) => workoutDetail(db, ALL, id)?.candidates.map((c) => c.id);
+    // Oura's walk: only Peloton's walk right after it; every other workout that day has Oura in it.
+    expect(ids('oura:s4')).toEqual(['peloton:s5']);
+    // Peloton's walk: Oura's walk, then the Tonal-and-Oura lift at 11:00; never a workout Peloton recorded.
+    expect(ids('peloton:s5')).toEqual(['oura:s4', 'tonal:s2']);
+  });
+
+  test('two workouts sharing a source are refused; nothing is ever deleted from the records', () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    const records = () => db.query('SELECT * FROM workout_summaries ORDER BY source, vendor_id').all();
+    const stored = records();
+    expect(mergeWorkoutsByHand(db, ALL, 'oura:s1', 'oura:s4')).toEqual({
+      ok: false,
+      status: 400,
+      error: 'Only workouts from different sources can be merged',
+    });
+    expect(mergeWorkoutsByHand(db, ALL, 'oura:s4', 'oura:s4').ok).toBe(false);
+    expect(mergeWorkoutsByHand(db, ALL, 'oura:s4', 'oura:nope')).toMatchObject({ ok: false, status: 404 });
+    expect(splitWorkout(db, ALL, 'oura:s4')).toMatchObject({ ok: false, status: 400 });
+    expect(splitWorkout(db, ALL, 'oura:s1')).toEqual({ ok: true });
+    expect(mergeWorkoutsByHand(db, ALL, 'oura:s4', 'peloton:s5')).toEqual({ ok: true });
+    expect(mergeWorkoutsByHand(db, ALL, 'oura:s1', 'peloton:s1')).toEqual({ ok: true });
+    expect(records()).toEqual(stored);
   });
 });
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { SOURCES, type SourceId } from '../sources';
 import { workoutType } from '../workout-types';
 import { MEASURES, type MeasureId, type Overrides } from './measures';
-import { type MergeRecord, type MergedWorkout, RESOLVED, mergeWorkouts } from './merge';
+import { type MergeRecord, type MergedWorkout, type Placements, RESOLVED, canMergeByHand, mergeWorkouts } from './merge';
 import { MERGE_RULES } from './merge-rules';
 
 const NOON = Date.parse('2026-06-14T12:00:00.000Z');
@@ -34,7 +34,10 @@ function rec(source: SourceId, vendorId: string, start: number, minutes: number,
   };
 }
 
-const merge = (records: MergeRecord[], overrides: Overrides = {}) => mergeWorkouts(records, overrides);
+const merge = (records: MergeRecord[], overrides: Overrides = {}, placements?: Placements) =>
+  mergeWorkouts(records, overrides, placements);
+/** Placements from groups of record keys, each group under its own id. */
+const placed = (...groups: string[][]): Placements => new Map(groups.flatMap((g, i) => g.map((key) => [key, `g${i}`] as const)));
 const groups = (merged: MergedWorkout[]) => merged.map((w) => w.members.map((m) => `${m.source}:${m.vendorId}`));
 
 describe('which records are one session', () => {
@@ -206,5 +209,71 @@ describe('each measure', () => {
   test("the lead's excluded flag is the workout's", () => {
     const [w] = merge([rec('tonal', 't', 0, 30, { excluded: 1 }), rec('oura', 'o', 0, 30)]);
     expect(w?.excluded).toBe(1);
+  });
+});
+
+describe("the person's manual merges and splits (placements)", () => {
+  const oura = rec('oura', 'o', 0, 30, { avg_hr: 140, duration_s: 1800 });
+  const peloton = rec('peloton', 'p', 60, 30, { avg_hr: 150, output: 300, name: 'Tempo Run', imported: 0 });
+  // Back to back: detection keeps these apart.
+  const walk = rec('oura', 'w', 3600, 30, { kind: 'walking' });
+  const pelotonWalk = rec('peloton', 'pw', 3600 + 30 * 60, 30, { kind: 'walking', imported: 0 });
+
+  test('records placed apart stay apart and records placed together are one, whatever detection says', () => {
+    expect(groups(merge([oura, peloton]))).toEqual([['oura:o', 'peloton:p']]);
+    expect(groups(merge([oura, peloton], {}, placed(['oura:o'], ['peloton:p'])))).toEqual([['oura:o'], ['peloton:p']]);
+    expect(groups(merge([walk, pelotonWalk]))).toEqual([['oura:w'], ['peloton:pw']]);
+    expect(groups(merge([walk, pelotonWalk], {}, placed(['oura:w', 'peloton:pw'])))).toEqual([['oura:w', 'peloton:pw']]);
+  });
+
+  test('a record nobody placed never joins a placed group, though detection would match it', () => {
+    const tonal = rec('tonal', 't', 30, 30);
+    expect(groups(merge([oura, peloton, tonal], {}, placed(['oura:o', 'peloton:p'])))).toEqual([['oura:o', 'peloton:p'], ['tonal:t']]);
+    // Unplaced records still merge among themselves.
+    expect(groups(merge([oura, peloton, tonal], {}, placed(['tonal:t'])))).toEqual([['oura:o', 'peloton:p'], ['tonal:t']]);
+  });
+
+  test('a placed group resolves its values and lead by the ranks, and an imported copy in it never wins', () => {
+    const together = placed(['oura:w', 'peloton:pw']);
+    const walkHr = { ...walk, avg_hr: 100 };
+    const pelotonHr = { ...pelotonWalk, avg_hr: 110, name: 'Walk' };
+    expect(merge([walkHr, pelotonHr], {}, together)[0]).toMatchObject({ id: 'oura:w', source: 'peloton', avg_hr: 100, avg_hr_source: 'oura' });
+    expect(merge([walkHr, pelotonHr], { heartRate: ['peloton'] }, together)[0]).toMatchObject({ avg_hr: 110, avg_hr_source: 'peloton' });
+    const copy = { ...pelotonHr, imported: 1 };
+    expect(merge([walkHr, copy], { heartRate: ['peloton'], workoutName: ['peloton'] }, together)[0]).toMatchObject({
+      source: 'oura',
+      avg_hr: 100,
+      avg_hr_source: 'oura',
+    });
+  });
+
+  test('placed and detected workouts together come out oldest first', () => {
+    const later = rec('tonal', 'late', 7200, 30, { kind: 'Strength training' });
+    const merged = merge([later, pelotonWalk, peloton, walk, oura], {}, placed(['oura:w', 'peloton:pw'], ['tonal:late']));
+    expect(groups(merged)).toEqual([['oura:o', 'peloton:p'], ['oura:w', 'peloton:pw'], ['tonal:late']]);
+  });
+
+  test('each member carries its own figures', () => {
+    const [w] = merge([oura, peloton]);
+    expect(w?.members).toEqual([
+      {
+        source: 'oura',
+        vendorId: 'o',
+        imported: false,
+        figures: { avg_hr: 140, max_hr: null, calories: null, duration_s: 1800, distance_m: null, output: null, effort: null, volume_kg: null },
+      },
+      expect.objectContaining({ source: 'peloton', imported: false, figures: expect.objectContaining({ avg_hr: 150, output: 300 }) }),
+    ]);
+  });
+
+  test('only two different workouts with no source in common can be merged by hand', () => {
+    const [run] = merge([oura, peloton]);
+    const [ouraWalk, pelotonWalkAlone] = merge([walk, pelotonWalk]);
+    const [tonal] = merge([rec('tonal', 't', 9000, 30)]);
+    if (!run || !ouraWalk || !pelotonWalkAlone || !tonal) throw new Error('fixture');
+    expect(canMergeByHand(ouraWalk, pelotonWalkAlone)).toBe(true);
+    expect(canMergeByHand(run, tonal)).toBe(true);
+    expect(canMergeByHand(run, ouraWalk)).toBe(false);
+    expect(canMergeByHand(ouraWalk, ouraWalk)).toBe(false);
   });
 });

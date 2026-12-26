@@ -34,8 +34,27 @@ export const RESOLVED = {
 } as const satisfies Record<string, MeasureId>;
 type ResolvedColumn = keyof typeof RESOLVED;
 
-/** A source record that is part of a merged workout. */
-export type Member = { source: SourceId; vendorId: string };
+/** The resolved columns a member carries as its own figures: all but the heart-rate series, kept out to stay small. */
+const FIGURES = ['avg_hr', 'max_hr', 'calories', 'duration_s', 'distance_m', 'output', 'effort', 'volume_kg'] as const;
+export type FigureColumn = (typeof FIGURES)[number];
+
+/** A source record that is part of a merged workout, with its own figures as that source stored them. */
+export type Member = {
+  source: SourceId;
+  vendorId: string;
+  imported: boolean;
+  figures: Record<FigureColumn, number | null>;
+};
+
+/** `${source}:${vendorId}`: a record's identity, and a merged workout's id. The one place the key is formatted. */
+export const recordKey = (source: string, vendorId: string) => `${source}:${vendorId}`;
+
+/**
+ * The person's own groupings, by `recordKey` to a group id. A record listed here is placed: it
+ * forms exactly the group the person made with the records sharing its group id, whatever
+ * detection or the ranks say. Written only by `placeWorkouts` in db.ts.
+ */
+export type Placements = ReadonlyMap<string, string>;
 
 /**
  * One real-world workout: its lead record's columns, each resolved column taken from the best-ranked
@@ -50,9 +69,25 @@ export type MergedWorkout = MergeRecord & {
 /** The columns a merged workout has beyond a stored record's and `excluded`. */
 export const MERGED_COLUMNS = ['id', 'members', ...Object.keys(RESOLVED).map((c) => `${c}_source`)] as const;
 
+/**
+ * Whether the person may merge two workouts by hand: two different workouts with no source in
+ * common, so the result still holds at most one record per source. The one owner of that rule.
+ */
+export function canMergeByHand(a: MergedWorkout, b: MergedWorkout): boolean {
+  return a.id !== b.id && !a.members.some((m) => b.members.some((n) => n.source === m.source));
+}
+
 const ms = (iso: string) => Date.parse(iso);
 const sourceIndex = (s: string) => SOURCES.findIndex((x) => x.id === s);
 const isImported = (r: MergeRecord) => r.imported === 1;
+const byStart = (a: MergeRecord, b: MergeRecord) =>
+  ms(a.started_at) - ms(b.started_at) || sourceIndex(a.source) - sourceIndex(b.source) || a.vendor_id.localeCompare(b.vendor_id);
+const asMember = (r: MergeRecord): Member => ({
+  source: r.source,
+  vendorId: r.vendor_id,
+  imported: isImported(r),
+  figures: Object.fromEntries(FIGURES.map((c) => [c, typeof r[c] === 'number' ? r[c] : null])) as Member['figures'],
+});
 
 /** The same kind of activity: one workout type, and for an activity the table does not list, one name. */
 const sameKind = (a: MergeRecord, b: MergeRecord) =>
@@ -76,9 +111,9 @@ export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
 }
 
 /**
- * The connected sources' workout records as real-world workouts, oldest first. Nothing is stored:
- * this runs on read, from the stored records and the current ranks, so a ranking change reaches
- * every merged workout at once.
+ * The connected sources' workout records as real-world workouts, oldest first. Nothing it decides
+ * is stored: this runs on read, from the stored records, the person's manual choices and the
+ * current ranks, so a ranking change or a manual choice reaches every merged workout at once.
  *
  * Records are taken oldest first (then SOURCES order, then vendor id). Each joins the earliest
  * workout that has no record from its source yet and holds a record it is one session with
@@ -91,20 +126,33 @@ export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
  * the Workout name measure, its own row in Measure sources: with shipped defaults Tonal, then
  * Peloton's own recordings, then Oura and the rest, then imported copies, whatever the figures'
  * ranks. A workout of one record is that record as it is.
+ *
+ * The person's manual merges and splits come in as `placements`. A placed record is grouped exactly
+ * as stored, with the other present records of its group, and detection never moves it; records
+ * nobody placed are merged by detection among themselves only, so one never joins a placed group.
+ * Splitting a workout places each of its members alone, however many there are. Values and the
+ * lead of a placed group are resolved by the ranks like any other.
  */
-export function mergeWorkouts(records: readonly MergeRecord[], overrides: Overrides): MergedWorkout[] {
-  const sorted = [...records].sort(
-    (a, b) =>
-      ms(a.started_at) - ms(b.started_at) ||
-      sourceIndex(a.source) - sourceIndex(b.source) ||
-      a.vendor_id.localeCompare(b.vendor_id),
-  );
+export function mergeWorkouts(
+  records: readonly MergeRecord[],
+  overrides: Overrides,
+  placements: Placements = new Map(),
+): MergedWorkout[] {
+  const sorted = [...records].sort(byStart);
+  const placed = new Map<string, MergeRecord[]>();
+  const unplaced: MergeRecord[] = [];
+  for (const r of sorted) {
+    const group = placements.get(recordKey(r.source, r.vendor_id));
+    if (group === undefined) unplaced.push(r);
+    else placed.set(group, [...(placed.get(group) ?? []), r]);
+  }
+
   const reach = MERGE_RULES.importedMatchS * 1000;
-  const groups: MergeRecord[][] = [];
+  const groups: MergeRecord[][] = [...placed.values()];
   // Workouts a later record can still join: one ending before its start, less the import
   // tolerance, can match nothing that starts later.
   let open: { members: MergeRecord[]; end: number }[] = [];
-  for (const r of sorted) {
+  for (const r of unplaced) {
     open = open.filter((g) => g.end >= ms(r.started_at) - reach);
     const joined = open.find((g) => g.members.every((m) => m.source !== r.source) && g.members.some((m) => sameSession(m, r)));
     if (joined) {
@@ -126,13 +174,15 @@ export function mergeWorkouts(records: readonly MergeRecord[], overrides: Overri
     );
   };
 
+  // Oldest first by each workout's first member, placed and detected alike.
+  groups.sort((a, b) => byStart(a[0] as MergeRecord, b[0] as MergeRecord));
   return groups.map((members) => {
     const first = members[0] as MergeRecord;
     const lead = ranked(members, 'workoutName')[0] as MergeRecord;
     const out: Record<string, unknown> = {
       ...lead,
-      id: `${first.source}:${first.vendor_id}`,
-      members: members.map((m) => ({ source: m.source, vendorId: m.vendor_id })),
+      id: recordKey(first.source, first.vendor_id),
+      members: members.map(asMember),
     };
     for (const [column, measure] of Object.entries(RESOLVED)) {
       const won = resolve(

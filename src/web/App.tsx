@@ -13,7 +13,7 @@ import type { KpiSection } from '../server/analytics/overview';
 import type { StrengthPage } from '../server/analytics/strength';
 import type { Weekly } from '../server/analytics/weekly';
 import type { WorkoutKind } from '../server/analytics/workout-records';
-import type { WorkoutHistory } from '../server/analytics/workouts';
+import type { WorkoutDetail, WorkoutHistory } from '../server/analytics/workouts';
 import type { MuscleNames } from '../server/muscles';
 import type { MaxHeartRate, Settings, Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
@@ -30,6 +30,7 @@ import { Shell } from './Shell';
 import { Strength } from './Strength';
 import { WeeklyCard } from './Weekly';
 import { WorkoutHistoryCard } from './WorkoutHistory';
+import { WorkoutSheet } from './WorkoutSheet';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
 const REFRESH_MS = 60_000;
@@ -43,7 +44,10 @@ export function refreshMs(sources: SourceStatus[] | null): number {
 
 /** A JSON answer, or an error naming the status and the server's own `error` text when it sent one. */
 async function getJson<T>(path: string, init?: RequestInit, fetchImpl: typeof fetch = fetch): Promise<T> {
-  const res = await fetchImpl(path, init);
+  return readJson<T>(await fetchImpl(path, init));
+}
+
+async function readJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
     const detail = typeof body?.error === 'string' ? `: ${body.error}` : '';
@@ -66,6 +70,28 @@ export function saveMeasureOrder(
 ): Promise<MeasureSources[]> {
   const init = { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ order }) };
   return getJson<MeasureSources[]>(`/api/measure-sources/${id}`, init, fetchImpl);
+}
+
+/** A workout's address under /api/workouts; its id holds a ':', so it is encoded. */
+const workoutPath = (id: string) => `/api/workouts/${encodeURIComponent(id)}`;
+
+/** A workout's sheet, as the server has it now; null when there is no such workout any more. */
+export async function fetchWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<WorkoutDetail | null> {
+  const res = await fetchImpl(workoutPath(id));
+  return res.status === 404 ? null : readJson<WorkoutDetail>(res);
+}
+
+/** Split a merged workout into its sources' workouts, or merge it by hand with another (`withId`). */
+export function chooseByHand(
+  id: string,
+  choice: { split: true } | { mergeWith: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true }> {
+  const init: RequestInit =
+    'split' in choice
+      ? { method: 'POST' }
+      : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ with: choice.mergeWith }) };
+  return getJson<{ ok: true }>(`${workoutPath(id)}/${'split' in choice ? 'split' : 'merge'}`, init, fetchImpl);
 }
 
 /** Connect a source with a password; resolves to every source's status as the server now has it. */
@@ -122,6 +148,11 @@ export function App() {
   // The query the timer's refresh asks for, and a count of requests so only the latest is shown.
   const historyQueryRef = useRef(historyQuery);
   const historyRequest = useRef(0);
+  // The open workout's sheet, as the server sent it; null when none is open.
+  const [sheet, setSheet] = useState<WorkoutDetail | null>(null);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  // Why the last choice made in the sheet was not saved, shown inside it (the page's error is behind it).
+  const [sheetError, setSheetError] = useState<string | null>(null);
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [movementQuery, setMovementQuery] = useState<MovementQuery>({ id: null, range: DEFAULT_MOVEMENT_RANGE });
   const [progress, setProgress] = useState<MovementProgress | null>(null);
@@ -366,6 +397,49 @@ export function App() {
     void load();
   };
 
+  const gone = { title: 'Could not load', message: 'That workout is no longer listed; the list has been re-read.' };
+
+  const openWorkout = async (id: string) => {
+    try {
+      const detail = await fetchWorkout(id);
+      setSheetError(null);
+      setSheet(detail);
+      if (!detail) {
+        setError(gone);
+        void load();
+      }
+    } catch (err) {
+      setError({ title: 'Could not load', message: `The workout could not be loaded: ${String(err)}` });
+    }
+  };
+
+  // Every total reads the choice on request, so closing the sheet and re-reading is all it takes.
+  // A refused choice says why inside the sheet, which is re-read: a workout that has changed
+  // shows as it now is, and one that no longer exists closes, with the page saying so.
+  const choose = async (choice: { split: true } | { mergeWith: string }) => {
+    if (!sheet) return;
+    setSheetBusy(true);
+    try {
+      await chooseByHand(sheet.id, choice);
+    } catch (err) {
+      setSheetError(`Your choice was not saved: ${String(err)}`);
+      try {
+        const now = await fetchWorkout(sheet.id);
+        setSheet(now);
+        if (!now) setError(gone);
+      } catch {
+        // The server cannot be reached: keep the sheet as it was, with the reason shown.
+      }
+      void load();
+      return;
+    } finally {
+      setSheetBusy(false);
+    }
+    setSheet(null);
+    setError(null);
+    void load();
+  };
+
   const tabs = tabsFor(sources?.filter((s) => s.connected).map((s) => s.id) ?? [], workoutTypes);
   const view = viewFor(hash, tabs);
 
@@ -431,16 +505,30 @@ export function App() {
                   />
                 }
                 history={
-                  <WorkoutHistoryCard
-                    history={history}
-                    type={historyQuery.type}
-                    onType={(type) => setHistoryQuery((q) => ({ ...q, type, pages: 1 }))}
-                    source={historyQuery.source}
-                    onSource={(source) => setHistoryQuery((q) => ({ ...q, source, pages: 1 }))}
-                    onMore={() => setHistoryQuery((q) => ({ ...q, pages: q.pages + 1 }))}
-                    loading={historyLoading}
-                    units={settings.units}
-                  />
+                  <>
+                    <WorkoutHistoryCard
+                      history={history}
+                      type={historyQuery.type}
+                      onType={(type) => setHistoryQuery((q) => ({ ...q, type, pages: 1 }))}
+                      source={historyQuery.source}
+                      onSource={(source) => setHistoryQuery((q) => ({ ...q, source, pages: 1 }))}
+                      onMore={() => setHistoryQuery((q) => ({ ...q, pages: q.pages + 1 }))}
+                      loading={historyLoading}
+                      units={settings.units}
+                      onOpen={(id) => void openWorkout(id)}
+                    />
+                    {sheet && (
+                      <WorkoutSheet
+                        detail={sheet}
+                        units={settings.units}
+                        busy={sheetBusy}
+                        error={sheetError}
+                        onSplit={() => void choose({ split: true })}
+                        onMerge={(mergeWith) => void choose({ mergeWith })}
+                        onClose={() => setSheet(null)}
+                      />
+                    )}
+                  </>
                 }
               />
             )
