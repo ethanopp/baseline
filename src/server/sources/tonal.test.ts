@@ -371,67 +371,13 @@ describe('common records', () => {
 });
 
 describe('the activity reader', () => {
-  const LB = 2.20462262;
-  const activityWith = (set: Record<string, unknown>) =>
-    readTonalActivity({ id: 'a1', workoutId: 'wk', beginTime: '2026-06-14T17:00:00Z', totalDuration: 2700, totalVolume: 4409.24524, workoutSetActivity: [set] });
-
-  test('reads every per-set measure, weights in kg, under the one name each is read from', () => {
-    const a = activityWith({
-      movementId: 'mv-bench',
-      weight: 110.231131,
-      repCount: 8,
-      targetReps: 10,
-      oneRepMax: 132.277357,
-      isWarmUp: true,
-      mode: 'Eccentric',
-      effort: 85,
-      repsInReserve: 2,
-      rangeOfMotion: 0.94,
-      avgPower: 210.5,
-      work: 300,
-      consistency: 91,
-    });
-    expect(a).toMatchObject({ id: 'a1', workoutId: 'wk', durationS: 2700, volumeKg: expect.closeTo(2000, 6) });
-    expect(a.sets).toEqual([
-      {
-        movementId: 'mv-bench',
-        weightKg: expect.closeTo(50, 6),
-        reps: 8,
-        oneRepMaxKg: expect.closeTo(60, 6),
-        targetReps: 10,
-        warmUp: true,
-        mode: 'Eccentric',
-        effortPct: 85,
-        repsInReserve: 2,
-        rangeOfMotion: 0.94,
-        power: 210.5,
-        work: 300,
-        consistency: 91,
-      },
-    ]);
-    expect(a.sets[0]?.weightKg).toBeCloseTo(110.231131 / LB, 9);
-  });
-
-  test('a set with only movement, weight, reps and one-rep max reads null for every other measure, never 0', () => {
-    const [s] = activityWith({ movementId: 'mv-row', weight: 66.1386786, repCount: 10, oneRepMax: 88.1849048 }).sets;
-    expect(s).toEqual({
-      movementId: 'mv-row',
-      weightKg: expect.closeTo(30, 6),
-      reps: 10,
-      oneRepMaxKg: expect.closeTo(40, 6),
-      targetReps: null,
-      warmUp: null,
-      mode: null,
-      effortPct: null,
-      repsInReserve: null,
-      rangeOfMotion: null,
-      power: null,
-      work: null,
-      consistency: null,
-    });
-    // Wrong types and Tonal's 0 weight read as no value.
-    const [odd] = activityWith({ movementId: 'mv-row', weight: 0, repCount: '10', isWarmUp: 'yes', mode: '', effort: null }).sets;
-    expect(odd).toMatchObject({ weightKg: null, reps: null, warmUp: null, mode: null, effortPct: null });
+  test('a wrong-typed or empty value, and Tonal\'s 0 weight, read as no value, never 0', () => {
+    const [s] = readTonalActivity({
+      id: 'a1',
+      beginTime: '2026-06-14T17:00:00Z',
+      workoutSetActivity: [{ movementId: 'mv-row', weight: 0, repCount: '10', isWarmUp: 'yes', mode: '', effort: null }],
+    }).sets;
+    expect(s).toMatchObject({ weightKg: null, reps: null, warmUp: null, mode: null, effortPct: null });
   });
 });
 

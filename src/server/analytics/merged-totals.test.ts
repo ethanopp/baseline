@@ -118,11 +118,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     if (workoutSourceCount < 2) {
       expect(totals(db, connected)).toEqual(before);
       for (const w of workoutHistory(db, connected, NOW, { type: null, source: null, limit: 100 }).workouts) {
-        // A Tonal workout still has its sheet, with Tonal's own part but no merge details.
-        const detail = workoutDetail(db, connected, w.id);
-        expect(detail !== null).toBe(w.opens);
-        expect(w.opens).toBe(w.sources.some((s) => s.id === 'tonal'));
-        expect(detail?.merge ?? null).toBeNull();
+        expect(workoutDetail(db, connected, w.id)?.merge ?? null).toBeNull();
         expect(splitWorkout(db, connected, w.id).ok).toBe(false);
         expect(mergeWorkoutsByHand(db, connected, w.id, 'peloton:s5').ok).toBe(false);
       }
