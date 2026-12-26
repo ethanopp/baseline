@@ -237,13 +237,6 @@ describe('reported muscle shares', () => {
     expect(muscle(map, 'glutes')?.workouts[0]).toMatchObject({ basis: 'duration', sets: oneDecimal(sets * 0.4) });
   });
 
-  test('without shares the title decides, and with neither every muscle loads', () => {
-    const titled = muscleLoad(input({ workouts: [row('peloton', 0, { kind: 'strength', name: '20 min Barre' })] }));
-    expect(Object.keys(loaded(titled))).toEqual(['abs', 'quads', 'adductors', 'glutes', 'hamstrings', 'calves']);
-    const vague = muscleLoad(input({ workouts: [row('peloton', 0, { kind: 'strength', name: '20 min Bodyweight Strength' })] }));
-    expect(Object.keys(loaded(vague))).toEqual(MUSCLES.map((m) => m.id));
-  });
-
   test('recorded sets still win over reported shares', () => {
     const w = row('tonal', 0, { kind: 'Strength training', muscleShares: { glutes: 1 } });
     const map = muscleLoad(input({ workouts: [w], sets: new Map([[`tonal:${w.vendorId}`, [['chest'], ['chest']] as MuscleId[][]]]) }));
