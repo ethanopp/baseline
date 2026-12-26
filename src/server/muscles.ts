@@ -24,9 +24,7 @@ export const MUSCLES = [
   { id: 'obliques', label: 'Obliques' },
   { id: 'quads', label: 'Quads' },
   { id: 'adductors', label: 'Adductors' },
-  { id: 'traps', label: 'Traps' },
-  { id: 'lats', label: 'Lats' },
-  { id: 'lowerBack', label: 'Lower back' },
+  { id: 'back', label: 'Back' },
   { id: 'glutes', label: 'Glutes' },
   { id: 'hamstrings', label: 'Hamstrings' },
   { id: 'calves', label: 'Calves' },
@@ -56,11 +54,15 @@ const ALIASES: Readonly<Record<string, MuscleId>> = {
   quad: 'quads',
   adductor: 'adductors',
   innerthighs: 'adductors',
-  trapezius: 'traps',
-  back: 'lats',
-  upperback: 'lats',
-  latissimusdorsi: 'lats',
-  lowerback: 'lowerBack',
+  // One Back muscle, as Tonal reports it. The old ids (traps, lats, lowerBack) stay here so sets
+  // stored with them before the change still read as back.
+  trapezius: 'back',
+  traps: 'back',
+  lats: 'back',
+  latissimusdorsi: 'back',
+  upperback: 'back',
+  lowerback: 'back',
+  rhomboids: 'back',
   glute: 'glutes',
   hamstring: 'hamstrings',
   hams: 'hamstrings',
@@ -75,4 +77,52 @@ const BY_NAME: Readonly<Record<string, MuscleId>> = {
 /** The muscle a vendor's muscle name means, whatever its spelling; null for a name not listed. */
 export function muscleOf(name: string): MuscleId | null {
   return BY_NAME[nameKey(name)] ?? null;
+}
+
+const LOWER_BODY: readonly MuscleId[] = ['quads', 'adductors', 'glutes', 'hamstrings', 'calves'];
+const ARMS: readonly MuscleId[] = ['biceps', 'triceps', 'forearms'];
+
+/**
+ * The one table of words in a workout's title that name the muscles it trains, keyed by
+ * `nameKey`; a muscle's own name and its aliases count too. Read by `musclesInTitle` for a
+ * strength workout without recorded sets. A draft: Phase 5 extends it with the words Peloton's
+ * class titles use.
+ */
+const TITLE_WORDS: Readonly<Record<string, readonly MuscleId[]>> = {
+  upperbody: ['chest', 'shoulders', 'back', 'biceps', 'triceps', 'forearms'],
+  lowerbody: LOWER_BODY,
+  legs: LOWER_BODY,
+  leg: LOWER_BODY,
+  push: ['chest', 'shoulders', 'triceps'],
+  pull: ['back', 'biceps', 'forearms'],
+  core: ['abs', 'obliques'],
+  arms: ARMS,
+  arm: ARMS,
+  fullbody: ALL_MUSCLES,
+  totalbody: ALL_MUSCLES,
+};
+
+/** What one title word, or two read as one ('Upper Body', 'Lower Back'), names; null for no clue. */
+const wordMuscles = (key: string): readonly MuscleId[] | null => {
+  const muscles = TITLE_WORDS[key];
+  if (muscles) return muscles;
+  const muscle = BY_NAME[key];
+  return muscle ? [muscle] : null;
+};
+
+/**
+ * The muscles a workout's title names, in MUSCLES order: every word from TITLE_WORDS or a muscle's
+ * name, combined ('Upper Body Push', 'Core & Arms'). A pair of words is tried before each word on
+ * its own, so 'Lower Back' is back, not lower body. Empty when the title has no clue.
+ */
+export function musclesInTitle(title: string): MuscleId[] {
+  const words = title.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const found = new Set<MuscleId>();
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i] ?? '';
+    const pair = i + 1 < words.length ? wordMuscles(word + words[i + 1]) : null;
+    if (pair) i++;
+    for (const m of pair ?? wordMuscles(word) ?? []) found.add(m);
+  }
+  return ALL_MUSCLES.filter((m) => found.has(m));
 }

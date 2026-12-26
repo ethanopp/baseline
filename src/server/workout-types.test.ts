@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ALL_MUSCLES, muscleOf } from './muscles';
+import { ALL_MUSCLES, MUSCLES, muscleOf, musclesInTitle } from './muscles';
 import { muscleLoads, workoutType } from './workout-types';
 
 test('an activity maps to its workout type whatever its spelling; unknown kinds are other', () => {
@@ -21,9 +21,50 @@ test('an activity loads its muscles from the same table; strength loads every mu
 test("a vendor's muscle name maps to a muscle id whatever its spelling; unknown names are null", () => {
   expect(muscleOf('Chest')).toBe('chest');
   expect(muscleOf('Quadriceps')).toBe('quads');
-  expect(muscleOf('Lower Back')).toBe('lowerBack');
-  expect(muscleOf('lower_back')).toBe('lowerBack');
-  expect(muscleOf('Back')).toBe('lats');
   expect(muscleOf('Core')).toBe('abs');
   expect(muscleOf('Wings')).toBeNull();
+});
+
+test('one Back muscle: traps, lats, lower back and the old ids all mean back', () => {
+  for (const name of ['Back', 'Lower Back', 'lower_back', 'lowerBack', 'Upper Back', 'Lats', 'Latissimus Dorsi', 'Traps', 'Trapezius', 'Rhomboids']) {
+    expect(muscleOf(name)).toBe('back');
+  }
+  expect(MUSCLES.filter((m) => /back|lats|traps/i.test(m.id))).toEqual([{ id: 'back', label: 'Back' }]);
+});
+
+const UPPER = ['chest', 'shoulders', 'biceps', 'triceps', 'forearms', 'back'];
+const LOWER = ['quads', 'adductors', 'glutes', 'hamstrings', 'calves'];
+/** In MUSCLES order, as musclesInTitle returns them. */
+const ordered = (ids: string[]) => ALL_MUSCLES.filter((m) => ids.includes(m));
+
+test('each title word names its muscles', () => {
+  const words: [string, string[]][] = [
+    ['Upper Body', UPPER],
+    ['Lower Body', LOWER],
+    ['Legs', LOWER],
+    ['Leg Day', LOWER],
+    ['Push', ['chest', 'shoulders', 'triceps']],
+    ['Pull', ['back', 'biceps', 'forearms']],
+    ['Core', ['abs', 'obliques']],
+    ['Arms', ['biceps', 'triceps', 'forearms']],
+    ['Arm Blast', ['biceps', 'triceps', 'forearms']],
+    ['Full Body', [...ALL_MUSCLES]],
+    ['Total Body', [...ALL_MUSCLES]],
+  ];
+  for (const [title, muscles] of words) expect(musclesInTitle(title)).toEqual(ordered(muscles));
+});
+
+test("several words in a title combine, a muscle's own name counts, and two words are read before one", () => {
+  expect(musclesInTitle('Upper Body Push')).toEqual(ordered(UPPER));
+  expect(musclesInTitle('Core & Arms')).toEqual(['biceps', 'triceps', 'forearms', 'abs', 'obliques']);
+  expect(musclesInTitle('Glutes and Hamstrings')).toEqual(['glutes', 'hamstrings']);
+  expect(musclesInTitle('Lower Back Rescue')).toEqual(['back']);
+  expect(musclesInTitle('Power Hour')).toEqual([]);
+});
+
+test('a strength workout loads the muscles its title names, else every muscle; cardio ignores its title', () => {
+  expect(muscleLoads('Strength training', 'Push & Pull')).toEqual(ordered(['chest', 'shoulders', 'triceps', 'back', 'biceps', 'forearms']));
+  expect(muscleLoads('Strength training', 'Power Hour')).toEqual(ALL_MUSCLES);
+  expect(muscleLoads('Strength training', null)).toEqual(ALL_MUSCLES);
+  expect(muscleLoads('Running', 'Legs and Arms')).toEqual(muscleLoads('Running'));
 });

@@ -159,6 +159,7 @@ describe('cardioEffort', () => {
       exerciseCount: null,
       volumeKg: null,
       hrSeries: null,
+      intensity: null,
     });
   }
 

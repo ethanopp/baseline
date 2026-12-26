@@ -1,4 +1,4 @@
-import { ALL_MUSCLES, type MuscleId, nameKey } from './muscles';
+import { ALL_MUSCLES, type MuscleId, musclesInTitle, nameKey } from './muscles';
 
 /**
  * The one table of activities: what type of workout each is and which muscles it loads. Every
@@ -14,7 +14,7 @@ type Activity = { type: WorkoutType; loads: readonly MuscleId[] };
 
 const LEGS: readonly MuscleId[] = ['quads', 'hamstrings', 'glutes', 'calves'];
 const RIDE: readonly MuscleId[] = ['quads', 'glutes', 'calves'];
-const ROW: readonly MuscleId[] = ['lats', 'quads', 'glutes', 'hamstrings', 'biceps'];
+const ROW: readonly MuscleId[] = ['back', 'quads', 'glutes', 'hamstrings', 'biceps'];
 const strength: Activity = { type: 'strength', loads: ALL_MUSCLES };
 const cardio = (loads: readonly MuscleId[]): Activity => ({ type: 'cardio', loads });
 
@@ -39,9 +39,9 @@ const ACTIVITIES: Readonly<Record<string, Activity>> = {
   indoorcycling: cardio(RIDE),
   mountainbiking: cardio(RIDE),
   rowing: cardio(ROW),
-  swimming: cardio(['shoulders', 'lats', 'triceps', 'abs']),
+  swimming: cardio(['shoulders', 'back', 'triceps', 'abs']),
   hiit: cardio(['quads', 'glutes', 'hamstrings', 'calves', 'abs', 'shoulders']),
-  crosscountryskiing: cardio(['quads', 'glutes', 'hamstrings', 'lats', 'triceps', 'abs']),
+  crosscountryskiing: cardio(['quads', 'glutes', 'hamstrings', 'back', 'triceps', 'abs']),
   dancing: cardio(['quads', 'glutes', 'calves']),
   boxing: cardio(['shoulders', 'chest', 'triceps', 'abs', 'obliques', 'calves']),
   jumpingrope: cardio(['calves', 'quads', 'shoulders', 'forearms']),
@@ -51,7 +51,17 @@ export function workoutType(kind: string): WorkoutType {
   return ACTIVITIES[nameKey(kind)]?.type ?? 'other';
 }
 
-/** The muscles an activity loads; none for an activity not listed. */
-export function muscleLoads(kind: string): readonly MuscleId[] {
-  return ACTIVITIES[nameKey(kind)]?.loads ?? [];
+/**
+ * The muscles a workout loads: for a strength workout, those its title names (muscles.ts
+ * TITLE_WORDS), else the activity's, so only a strength title with no clue loads every muscle;
+ * none for an activity not listed.
+ */
+export function muscleLoads(kind: string, title?: string | null): readonly MuscleId[] {
+  const activity = ACTIVITIES[nameKey(kind)];
+  if (!activity) return [];
+  if (activity.type === 'strength' && title) {
+    const named = musclesInTitle(title);
+    if (named.length > 0) return named;
+  }
+  return activity.loads;
 }

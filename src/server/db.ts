@@ -121,6 +121,7 @@ export function openDb(dir: string): Database {
   addColumnIfMissing(db, 'workout_summaries', 'exercise_count', 'INTEGER');
   addColumnIfMissing(db, 'workout_summaries', 'volume_kg', 'REAL');
   addColumnIfMissing(db, 'workout_summaries', 'hr_series', 'TEXT');
+  addColumnIfMissing(db, 'workout_summaries', 'intensity', 'TEXT');
   db.run('CREATE INDEX IF NOT EXISTS workout_summaries_started ON workout_summaries (started_at)');
   // The common per-set record: one row per recorded set of a workout in workout_summaries (see WorkoutSet).
   db.run(`CREATE TABLE IF NOT EXISTS workout_sets (
@@ -185,6 +186,10 @@ export function upsertRaw(
   });
 }
 
+/** How hard a workout was, in the words a source reports it (Oura's `intensity`). */
+export const INTENSITIES = ['easy', 'moderate', 'hard'] as const;
+export type Intensity = (typeof INTENSITIES)[number];
+
 /**
  * The common workout record every source writes (Oura and Tonal now, Peloton later), so shared
  * views read one place. Times are ISO-8601 UTC; a field the source does not report is null.
@@ -214,6 +219,8 @@ export type WorkoutSummary = {
   volumeKg: number | null;
   /** Heart rate during the workout as [seconds from start, bpm], oldest first. */
   hrSeries: [number, number][] | null;
+  /** How hard the source says the workout was. */
+  intensity: Intensity | null;
 };
 
 /** The one writer of the common workout record; a repeat replaces it. */
@@ -221,10 +228,10 @@ export function upsertWorkoutSummary(db: Database, w: WorkoutSummary): void {
   db.query(
     `INSERT OR REPLACE INTO workout_summaries (source, vendor_id, started_at, ended_at, kind, workout_type, name,
        duration_s, calories, distance_m, avg_hr, max_hr, output, effort, custom, program, exercise_count, volume_kg,
-       hr_series)
+       hr_series, intensity)
      VALUES ($source, $vendorId, $startedAt, $endedAt, $kind, $workoutType, $name,
        $durationS, $calories, $distanceM, $avgHr, $maxHr, $output, $effort, $custom, $program, $exerciseCount, $volumeKg,
-       $hrSeries)`,
+       $hrSeries, $intensity)`,
   ).run({
     ...w,
     custom: w.custom === null ? null : w.custom ? 1 : 0,

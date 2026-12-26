@@ -75,6 +75,7 @@ function workout(
     exerciseCount: null,
     volumeKg,
     hrSeries: null,
+    intensity: null,
   });
 }
 

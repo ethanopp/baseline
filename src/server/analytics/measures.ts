@@ -80,6 +80,13 @@ const isSourceId = (id: string): id is SourceId => (SOURCE_IDS as readonly strin
 const measureOf = (id: string): Measure | undefined => MEASURES.find((m) => m.id === id);
 
 /**
+ * Which source's record stands for a session two sources recorded: the training platforms first
+ * (Tonal, then Peloton), then the rest in `SOURCES` order. Read by the muscle map until Phase 6's
+ * merged workouts replace it with per-measure ranking.
+ */
+export const SESSION_ORDER: readonly SourceId[] = [...new Set([...TRAINING, ...SOURCE_IDS])];
+
+/**
  * Every source, best first, for one measure: the person's override, then the shipped default,
  * then the rest in `SOURCES` order. Names that are not sources are skipped.
  */

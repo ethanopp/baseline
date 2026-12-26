@@ -45,6 +45,7 @@ function workout(db: Database, source: SourceId, daysAgo: number, extra: Partial
     exerciseCount: null,
     volumeKg: null,
     hrSeries: null,
+    intensity: null,
     ...extra,
   });
 }
