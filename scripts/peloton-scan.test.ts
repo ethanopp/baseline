@@ -93,7 +93,7 @@ describe('the Peloton library scan', () => {
     expect(rows(ctx)).toEqual(before);
 
     // Counted once per title, with what musclesInTitle reads today.
-    expect(note).toContain('| legs | 2 | quads, adductors, glutes, hamstrings, calves |');
+    expect(note).toContain('| legs | 2 | quads, glutes, hamstrings, calves |');
     expect(note).toContain('| upper body | 3 | chest, shoulders, biceps, triceps, forearms, back |');
     expect(note).toContain('| basics | 2 | — |');
     expect(note).toContain('- Library: 2 of 10 titles (20%) name no muscle today.');
@@ -102,7 +102,7 @@ describe('the Peloton library scan', () => {
     expect(note).toContain('- Your stored strength classes: 1');
     expect(note).toContain('| hip_flexors | 5 | unknown |');
     expect(note).toContain('| glutes | 5 | glutes |');
-    expect(note).toContain('| Glutes & Legs | 2 | quads, adductors, glutes, hamstrings, calves |');
+    expect(note).toContain('| Glutes & Legs | 2 | quads, glutes, hamstrings, calves |');
 
     const { access_token, refresh_token } = ctx.db
       .query("SELECT access_token, refresh_token FROM connections WHERE source = 'peloton'")

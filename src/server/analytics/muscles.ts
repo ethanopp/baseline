@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { type Intensity, addDays, localDate } from '../db';
-import { MUSCLES, type MuscleId, type MuscleShares, muscleOf } from '../muscles';
+import { MUSCLES, type MuscleId, type MuscleShares, muscleOf, sharesOf } from '../muscles';
 import { type MaxHeartRate, readSettings } from '../settings';
 import { type SourceId, sourceLabel } from '../sources';
 import { muscleLoads } from '../workout-types';
@@ -193,9 +193,16 @@ function workoutLoad(w: LoadRow, input: LoadInput): { basis: MuscleBasis; sets: 
   return { basis, sets };
 }
 
-/** A stored `muscle_shares` value. */
+/**
+ * A stored `muscle_shares` value, read back through `sharesOf` (which wrote it): a share stored
+ * under an old name (adductors) adds to glutes and unknown names drop out, with no re-sync.
+ */
 export const parseShares = (json: string | null): MuscleShares | null =>
-  json === null ? null : (JSON.parse(json) as MuscleShares);
+  json === null
+    ? null
+    : sharesOf(
+        Object.entries(JSON.parse(json) as Record<string, number>).map(([name, weight]) => ({ name, weight })),
+      );
 
 /**
  * The recorded sets of the workouts in `relation` started at or after `fromIso`, by

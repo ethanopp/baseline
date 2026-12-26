@@ -43,14 +43,17 @@ const SHAPES: Record<MuscleId, Partial<Record<View, Shape>>> = {
       ],
     },
   },
-  adductors: { front: { side: ['M43,100 L49.5,101.5 L49.5,113 L47.6,126 Z'] } },
   back: {
     back: {
       center: ['M44,28 L56,28 L67,36 L57,44 L50,52 L43,44 L33,36 Z', 'M43,73 L50,68 L57,73 L58,94 L42,94 Z'],
       side: ['M33,44 L43,50 L46,66 L40,78 C35,70 32,58 33,44 Z'],
     },
   },
-  glutes: { back: { side: ['M35,98 C40,95 46,96 49.5,98 L49.5,116 C44,120 37,119 35,113 Z'] } },
+  // Tonal has no adductors: the front inner thigh is drawn as glutes, which Tonal counts it as.
+  glutes: {
+    front: { side: ['M43,100 L49.5,101.5 L49.5,113 L47.6,126 Z'] },
+    back: { side: ['M35,98 C40,95 46,96 49.5,98 L49.5,116 C44,120 37,119 35,113 Z'] },
+  },
   hamstrings: {
     back: {
       side: [
