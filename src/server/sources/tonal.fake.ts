@@ -2,7 +2,8 @@
  * A fake Tonal for tests: its Auth0 token endpoint and every API endpoint the adapter calls, in
  * memory. Shapes follow toneget's README sample (`workoutSetActivity` with `movementId`, `weight`,
  * `repCount`, `oneRepMax`, `rangeOfMotion`; `totalVolume` in pounds; strength-score regions with
- * `familyActivity`); the other field names are guesses, listed in docs/tonal-field-note.md.
+ * `familyActivity`); movements follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`,
+ * `offMachineAccessory`); the other field names are guesses, listed in docs/tonal-field-note.md.
  * No test talks to the real one.
  */
 import { API_BASE, AUTH_URL, CLIENT_ID, PAGE_SIZE, PATHS } from './tonal';
@@ -31,10 +32,27 @@ export type FakeTonalOptions = {
 type Item = Record<string, unknown>;
 export type FakeTonalCall = { path: string; headers: Record<string, string>; query: Record<string, string> };
 
+/** One of each equipment case: attachment plus off-machine accessory, attachment, machine alone, none. */
 const MOVEMENTS: Item[] = [
-  { id: 'mv-bench', name: 'Bench Press', muscleGroups: ['Chest', 'Triceps'], accessory: 'Smart Handles' },
-  { id: 'mv-row', name: 'Bent Over Row', muscleGroups: ['Back', 'Biceps'], accessory: 'Smart Bar' },
-  { id: 'mv-squat', name: 'Goblet Squat', muscleGroups: ['Quads', 'Glutes'], accessory: 'Smart Handles' },
+  {
+    id: 'mv-bench',
+    name: 'Bench Press',
+    muscleGroups: ['Chest', 'Triceps'],
+    onMachine: true,
+    onMachineInfo: { accessory: 'Handles' },
+    offMachineAccessory: 'Bench',
+  },
+  {
+    id: 'mv-row',
+    name: 'Bent Over Row',
+    muscleGroups: ['Back', 'Biceps'],
+    onMachine: true,
+    onMachineInfo: { accessory: 'Smart Bar' },
+    offMachineAccessory: '',
+  },
+  { id: 'mv-squat', name: 'Goblet Squat', muscleGroups: ['Quads', 'Glutes'], onMachine: true, offMachineAccessory: '' },
+  // No set uses it.
+  { id: 'mv-pushup', name: 'Push Up', muscleGroups: ['Chest'], onMachine: false, offMachineAccessory: '' },
 ];
 
 /** Templates the activities refer to; the last is the person's own. */

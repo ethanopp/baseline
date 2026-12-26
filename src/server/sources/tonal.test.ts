@@ -6,7 +6,7 @@ import { activity } from '../analytics/activity';
 import { movementList } from '../analytics/movements';
 import { workoutHistory } from '../analytics/workouts';
 import { createApp } from '../app';
-import { openDb, readCursor } from '../db';
+import { openDb, readCursor, upsertMovement, upsertRaw } from '../db';
 import { syncSource } from '../sync';
 import { type SourceContext, sourceStatuses } from './index';
 import { PAGE_SIZE, tonalAdapter } from './tonal';
@@ -130,7 +130,7 @@ describe('sync', () => {
       profile: 1,
       workout_activity: 3,
       workout: 3,
-      movement: 3,
+      movement: 4,
       strength_score_history: 3,
       strength_score_current: 1,
     });
@@ -291,10 +291,22 @@ describe('common records', () => {
     );
     expect(count(ctx, 'SELECT count(*) AS n FROM strength_sets')).toBe(12);
     expect(ctx.db.query('SELECT * FROM movements ORDER BY vendor_id').all()).toEqual([
-      { source: 'tonal', vendor_id: 'mv-bench', name: 'Bench Press', muscle_groups: '["Chest","Triceps"]', equipment: 'Smart Handles' },
+      { source: 'tonal', vendor_id: 'mv-bench', name: 'Bench Press', muscle_groups: '["Chest","Triceps"]', equipment: 'Handles, Bench' },
+      { source: 'tonal', vendor_id: 'mv-pushup', name: 'Push Up', muscle_groups: '["Chest"]', equipment: null },
       { source: 'tonal', vendor_id: 'mv-row', name: 'Bent Over Row', muscle_groups: '["Back","Biceps"]', equipment: 'Smart Bar' },
-      { source: 'tonal', vendor_id: 'mv-squat', name: 'Goblet Squat', muscle_groups: '["Quads","Glutes"]', equipment: 'Smart Handles' },
+      { source: 'tonal', vendor_id: 'mv-squat', name: 'Goblet Squat', muscle_groups: '["Quads","Glutes"]', equipment: 'Machine' },
     ]);
+  });
+
+  test('a stored movement is corrected from its raw record by a sync that cannot sign in', async () => {
+    const { ctx, fake } = await connected({ refreshRejects: true });
+    fake.expireIdToken();
+    const payload = { id: 'mv-curl', name: 'Biceps Curl', muscleGroups: ['Biceps'], onMachine: true, onMachineInfo: { accessory: 'Handles' } };
+    upsertRaw(ctx.db, { source: 'tonal', kind: 'movement', vendorId: 'mv-curl', payload, fetchedAt: NOW });
+    upsertMovement(ctx.db, { source: 'tonal', vendorId: 'mv-curl', name: 'Biceps Curl', muscleGroups: ['Biceps'], equipment: null });
+    await syncSource(ctx, 'tonal');
+    expect(lastRun(ctx).ok).toBe(0);
+    expect(ctx.db.query("SELECT equipment FROM movements WHERE vendor_id = 'mv-curl'").get()).toEqual({ equipment: 'Handles' });
   });
 
   test('without the movements endpoint, sets are still stored and the list shows them unnamed', async () => {

@@ -1,6 +1,6 @@
 # Tonal field note
 
-**Source of these facts: the fake (`src/server/sources/tonal.fake.ts`) and toneget's code and README sample only. The owner's real sync has not run yet.** Every "present" below means "present in toneget's sample or code"; every "fake only" means a field name Baseline guessed and the fake serves, which a real sync must confirm or correct. Field names are read in one place, the readers at the top of the normalizer in `src/server/sources/tonal.ts`, so a correction lands there.
+**Source of these facts: the fake (`src/server/sources/tonal.fake.ts`) and toneget's code and README sample only. The owner's real sync has not run yet.** The movement's equipment fields follow the community client ts-tonal-client's movement type (https://github.com/dlwiest/ts-tonal-client, `src/types/movements.ts`), marked "community client" below. Every "present" below means "present in toneget's sample or code"; every "fake only" means a field name Baseline guessed and the fake serves, which a real sync must confirm or correct. Field names are read in one place, the readers at the top of the normalizer in `src/server/sources/tonal.ts`, so a correction lands there.
 
 Tonal has no public API. Baseline signs in the way Tonal's app does (Auth0 password grant against `tonal.auth0.com` with Tonal's public client id and scope `openid profile email offline_access`), as toneget does (https://github.com/curlrequests/toneget, MIT). The password is used once; only the refresh token is stored. API calls carry the id token. toneget never refreshes, so whether Auth0 rotates the refresh token is unknown: Baseline keeps the old one when no new one comes back.
 
@@ -22,7 +22,7 @@ From those, each sync also rebuilds:
 - `workout_summaries`: one common record per activity, kind `Strength training`, typed `strength`.
 - `daily_scores.strength_score`: the overall score, the last history entry of each server-local day.
 - `strength_sets`: one row per set with a `movementId` (movement, the activity's start, weight and estimated one-rep max in kg, reps), replaced per activity.
-- `movements`: one row per movement record (name, `muscleGroups` as a JSON array, `[]` when absent, equipment from `accessory`).
+- `movements`: one row per movement record (name, `muscleGroups` as a JSON array, `[]` when absent, equipment: on the machine (`onMachine`), the attachment `onMachineInfo.accessory`, else `Machine`; then any `offMachineAccessory`, joined with `, `, as in `Handles, Bench`; null off the machine with no accessory).
 - `daily_scores.strength_upper`, `strength_lower`, `strength_core`: the region scores from the same entry as the overall one.
 - `muscle_scores`: each muscle's current score and region (upper, lower or core), from `strength_score_current`, replaced whole on each sync. Muscles under any other region (such as `Overall`) are skipped; with no current record the old rows stay.
 
@@ -41,7 +41,7 @@ The workout list is walked once in full with its offset saved per page in `sync_
 | Time under tension | fake only | set `timeUnderTension` |
 | Reps in reserve | fake only | set `repsInReserve` |
 | Muscle group | fake only | movement `muscleGroups`; depends on the guessed movements endpoint |
-| Equipment | fake only | movement `accessory` |
+| Equipment | community client | movement `onMachine` (boolean), `onMachineInfo.accessory`, `offMachineAccessory` |
 | Skill level | unknown | not in toneget or the fake |
 | Workout start | present | activity `beginTime` |
 | Workout end / duration | fake only | activity `endTime`, else `beginTime` + `totalDuration` (else `duration`) seconds |
@@ -78,6 +78,8 @@ Run each against `data/app.db` and fix the readers in `tonal.ts`, the fake and t
 - [ ] Does the movements endpoint exist, and does it carry muscle groups?
   `SELECT count(*), json_extract(payload, '$.muscleGroups') FROM raw_records WHERE source = 'tonal' AND kind = 'movement' LIMIT 1;`
   and the last Tonal row of `sync_runs` (`not offered: movements` means it does not).
+- [ ] Which equipment values occur (is an empty `offMachineAccessory` `''` or missing; any placeholder such as `None`)?
+  `SELECT json_extract(payload,'$.onMachine'), json_extract(payload,'$.onMachineInfo.accessory'), json_extract(payload,'$.offMachineAccessory'), count(*) FROM raw_records WHERE source='tonal' AND kind='movement' GROUP BY 1,2,3;`
 - [ ] Which `workoutType` values occur, and where a program's name lives?
   `SELECT json_extract(payload, '$.workoutType'), count(*) FROM raw_records WHERE source = 'tonal' AND kind = 'workout_activity' GROUP BY 1;`
 - [ ] What fields does a strength-score history entry have (its date field)?
