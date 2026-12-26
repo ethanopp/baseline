@@ -5,7 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, upsertDailyScores } from '../db';
 import { writeSettings } from '../settings';
-import { effectiveOrder, latestDaily, MEASURES, measureSourcesSection, parseOrder, resolve, resolvedWeights } from './measures';
+import {
+  effectiveOrder,
+  latestDaily,
+  MEASURES,
+  measureSourcesSection,
+  parseOrder,
+  resolve,
+  resolvedBodyReadings,
+  resolvedWeights,
+} from './measures';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -20,7 +29,7 @@ afterEach(() => {
 describe('registry', () => {
   test('names every measure the item lists, once each', () => {
     const ids: string[] = MEASURES.map((m) => m.id);
-    for (const id of ['weight', 'bodyFat', 'sleepScore', 'readiness', 'activityScore', 'heartRate', 'calories']) {
+    for (const id of ['weight', 'bodyFat', 'muscleMass', 'boneMass', 'sleepScore', 'readiness', 'activityScore', 'heartRate', 'calories']) {
       expect(ids).toContain(id);
     }
     for (const id of ['duration', 'distance', 'output', 'effort', 'volume', 'strengthScore', 'workoutName']) expect(ids).toContain(id);
@@ -117,6 +126,39 @@ describe('resolved weights', () => {
   });
 });
 
+/** One body_measures row of a Withings type, value × 10^unit as received. */
+function measure(db: Database, source: string, type: number, at: string, value: number, unit: number) {
+  db.query('INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES (?, ?, ?, ?, ?, ?)').run(
+    source,
+    `${source}-${type}-${at}`,
+    type,
+    at,
+    value,
+    unit,
+  );
+}
+
+describe('resolved body readings', () => {
+  test('muscle mass (type 76) resolves per day by the order given; an override flips the winner', () => {
+    const db = tempDb();
+    measure(db, 'withings', 76, '2026-06-01T07:00:00.000Z', 352, -1);
+    measure(db, 'oura', 76, '2026-06-01T08:00:00.000Z', 360, -1);
+    measure(db, 'oura', 76, '2026-05-31T08:00:00.000Z', 355, -1);
+    // Another type on the same day is not muscle mass.
+    measure(db, 'withings', 88, '2026-06-01T07:00:00.000Z', 31, -1);
+    const pick = (order: Parameters<typeof resolvedBodyReadings>[2]) =>
+      resolvedBodyReadings(db, 'muscleMass', order).map((r) => [r.source, r.day, r.value]);
+    expect(pick(effectiveOrder('muscleMass', {}))).toEqual([
+      ['withings', '2026-06-01', 35.2],
+      ['oura', '2026-05-31', 35.5],
+    ]);
+    expect(pick(effectiveOrder('muscleMass', { muscleMass: ['oura'] }))).toEqual([
+      ['oura', '2026-06-01', 36],
+      ['oura', '2026-05-31', 35.5],
+    ]);
+  });
+});
+
 describe('latest daily', () => {
   test('Oura wins sleep by default, an override written with no sync makes it Withings', () => {
     const db = tempDb();
@@ -175,6 +217,13 @@ describe('measure sources section', () => {
     upsertDailyScores(db, { source: 'oura', day: '2026-06-01', sleep: 85 });
     weigh(db, 'withings', '2026-06-01T07:00:00.000Z', 80_000);
     expect(measureSourcesSection(db, ['withings', 'oura'])).toEqual([]);
+  });
+
+  test('two connected sources with muscle mass make it rankable', () => {
+    const db = tempDb();
+    measure(db, 'withings', 76, '2026-06-01T07:00:00.000Z', 352, -1);
+    measure(db, 'oura', 76, '2026-06-01T08:00:00.000Z', 360, -1);
+    expect(measureSourcesSection(db, ['withings', 'oura']).map((m) => m.id)).toEqual(['muscleMass']);
   });
 
   test('parseOrder accepts distinct known sources for a listed measure only', () => {

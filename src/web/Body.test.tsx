@@ -1,0 +1,115 @@
+import { describe, expect, test } from 'bun:test';
+import { renderToString } from 'react-dom/server';
+import type { BodyPage } from '../server/analytics/body';
+import type { Units } from '../server/settings';
+import { BodyView } from './Body';
+
+const RANGES: BodyPage['ranges'] = [
+  { id: '30d', label: '30 days', since: '2026-05-17' },
+  { id: '90d', label: '90 days', since: '2026-03-18' },
+  { id: '1y', label: '1 year', since: '2025-06-16' },
+  { id: 'all', label: 'All time', since: null },
+];
+
+const change = (n: number | null) => ({ '30d': n, '90d': n, '1y': n, all: n });
+
+const COMPOSITION: BodyPage = {
+  ranges: RANGES,
+  measures: [
+    {
+      id: 'bodyFat',
+      label: 'Body fat',
+      unit: 'percent',
+      source: null,
+      points: [
+        { day: '2026-05-06', value: 21 },
+        { day: '2026-06-15', value: 20.5 },
+      ],
+      change: change(-2),
+    },
+    {
+      id: 'muscleMass',
+      label: 'Muscle mass',
+      unit: 'kg',
+      source: { id: 'withings', label: 'Withings' },
+      points: [
+        { day: '2026-05-06', value: 35 },
+        { day: '2026-06-15', value: 35.2 },
+      ],
+      change: change(1),
+    },
+    {
+      id: 'boneMass',
+      label: 'Bone mass',
+      unit: 'kg',
+      source: null,
+      points: [{ day: '2026-06-15', value: 3.1 }],
+      change: change(null),
+    },
+  ],
+};
+
+/** The rendered page as plain text, one space between pieces, plus its markup. */
+function render(data: BodyPage, units: Units) {
+  const html = renderToString(<BodyView data={data} units={units} range="90d" onRange={() => {}} />);
+  const text = html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  return { html, text };
+}
+
+/** The text of the card labelled `label`. */
+const card = (text: string, label: string, next?: string) => {
+  const from = text.indexOf(` ${label} `);
+  return text.slice(from, next ? text.indexOf(` ${next} `, from + 1) : undefined);
+};
+
+describe('body page', () => {
+  test('fat, muscle and bone each get a trend chart with their latest value, mass in kg', () => {
+    const { html, text } = render(COMPOSITION, 'kg');
+    for (const label of ['Body fat over 90 days', 'Muscle mass over 90 days', 'Bone mass over 90 days']) {
+      expect(html).toContain(`role="img" aria-label="${label}"`);
+    }
+    expect(card(text, 'Body fat', 'Muscle mass')).toContain('20.5 %');
+    expect(card(text, 'Body fat', 'Muscle mass')).toContain('2 readings · 20.5–21.0 % · ▼ 2% over 90 days');
+    expect(card(text, 'Muscle mass', 'Bone mass')).toContain('from Withings');
+    expect(card(text, 'Muscle mass', 'Bone mass')).toContain('35.2 kg');
+    expect(card(text, 'Muscle mass', 'Bone mass')).toContain('▲ 1% over 90 days');
+    expect(card(text, 'Bone mass')).toContain('3.1 kg');
+    expect(card(text, 'Bone mass')).toContain('1 reading · 3.1–3.1 kg · —');
+  });
+
+  test('in pounds, mass is converted and body fat stays a percentage', () => {
+    const { text } = render(COMPOSITION, 'lb');
+    expect(card(text, 'Muscle mass', 'Bone mass')).toContain('77.6 lb');
+    expect(card(text, 'Muscle mass', 'Bone mass')).toContain('77.2–77.6 lb');
+    expect(card(text, 'Bone mass')).toContain('6.8 lb');
+    expect(card(text, 'Body fat', 'Muscle mass')).toContain('20.5 %');
+  });
+
+  test('a reading before the range is left out of the chart, not of the latest value', () => {
+    const { text } = render(COMPOSITION, 'kg');
+    // 2026-05-06 is inside 90 days but before 30: the 30-day chart has only the newest reading.
+    const html = renderToString(<BodyView data={COMPOSITION} units="kg" range="30d" onRange={() => {}} />);
+    expect(html.replace(/<!-- -->/g, '')).toContain('1 reading · 35.2–35.2 kg');
+    expect(text).toContain('2 readings · 35.0–35.2 kg');
+  });
+
+  test('a scale that reports only weight shows a note and no chart', () => {
+    const { html, text } = render({ ranges: RANGES, measures: [] }, 'kg');
+    expect(text).toContain('Your scale reports weight only.');
+    expect(html).not.toContain('<svg');
+  });
+});
+
+// No browser runs in the tests, so this is a static check of what would make the page wider than a phone.
+test('at 390 px wide: cards shrink to the screen, the head wraps and the charts take the card width', async () => {
+  const { join } = await import('node:path');
+  const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
+  // The rule a selector starts, alone or first in a group.
+  const rule = (selector: string) => css.match(new RegExp(`(?:^|\\n)\\${selector}(?:,[^{]*)?\\{([^}]*)\\}`))?.[1] ?? '';
+  expect(rule('.body-head')).toContain('flex-wrap: wrap');
+  expect(rule('.body-head')).toContain('min-width: 0');
+  expect(rule('.body-card')).toContain('min-width: 0');
+  const { html } = render(COMPOSITION, 'lb');
+  expect(html).toContain('width="100%"');
+  expect(html).not.toContain('style=');
+});

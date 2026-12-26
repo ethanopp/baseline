@@ -31,6 +31,17 @@ function weigh(db: Database, source: string, daysAgo: number, grams: number) {
   );
 }
 
+/** One body_measures row of a Withings type, value × 10^unit as received. */
+function measure(db: Database, type: number, daysAgo: number, value: number, unit = -1) {
+  db.query("INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES ('withings', ?, ?, ?, ?, ?)").run(
+    `${type}-${daysAgo}`,
+    type,
+    noon(daysAgo).toISOString(),
+    value,
+    unit,
+  );
+}
+
 function workout(
   db: Database,
   source: string,
@@ -100,6 +111,36 @@ describe('sections', () => {
     workout(workouts, 'tonal', 1);
     expect(shape(kpiTiles(workouts, ['tonal'], NOW))).toEqual([['last30', 'Last 30 days', ['workouts', 'trainingTime']]]);
     expect(kpiTiles(tempDb(), ['oura', 'tonal'], NOW)).toEqual([]);
+  });
+});
+
+describe('body composition', () => {
+  const COMPOSITION = ['bodyFat', 'muscleMass', 'boneMass'];
+
+  test('fat, muscle and bone each get a tile after weight, against their previous reading', () => {
+    const db = tempDb();
+    weigh(db, 'withings', 0, 80_000);
+    measure(db, 6, 0, 205);
+    measure(db, 76, 40, 350);
+    measure(db, 76, 0, 352);
+    measure(db, 88, 0, 31);
+    const tiles = kpiTiles(db, ['withings'], NOW);
+    expect(tiles[0]?.tiles.map((t) => t.id)).toEqual(['weight', ...COMPOSITION]);
+    expect(tile(tiles, 'bodyFat')).toMatchObject({ label: 'Body fat', unit: 'percent', value: 20.5, change: null });
+    expect(tile(tiles, 'muscleMass')).toMatchObject({ label: 'Muscle mass', unit: 'kg', value: 35.2, change: 1, neutral: false });
+    expect(tile(tiles, 'boneMass')).toMatchObject({ label: 'Bone mass', unit: 'kg', value: 3.1, change: null, neutral: false });
+  });
+
+  test('a scale that reports only weight, or Withings not connected, gives no composition tiles', () => {
+    const weightOnly = tempDb();
+    weigh(weightOnly, 'withings', 0, 80_000);
+    expect(all(kpiTiles(weightOnly, ['withings'], NOW)).map((t) => t.id)).toEqual(['weight']);
+    const disconnected = tempDb();
+    weigh(disconnected, 'withings', 0, 80_000);
+    measure(disconnected, 6, 0, 205);
+    measure(disconnected, 76, 0, 352);
+    measure(disconnected, 88, 0, 31);
+    expect(kpiTiles(disconnected, ['oura', 'tonal', 'peloton'], NOW)).toEqual([]);
   });
 });
 

@@ -135,7 +135,7 @@ describe('Strength', () => {
     expect(text(section(quarter, 'Strength training'))).toContain('Sessions 3 Training time 3.0 h Volume 2K kg');
     expect(text(quarter)).not.toContain('Strength score');
     expect(text(quarter)).not.toContain('Strongest');
-    expect(quarter).not.toContain('<svg class="strength-chart"');
+    expect(quarter).not.toContain('<svg class="trend-chart"');
   });
 
   test('no strength workouts says so, and lists none', () => {
@@ -190,7 +190,7 @@ describe('Strength', () => {
     expect(text(overall)).toContain('3 readings · 400–484 · ▲ 21% since first reading');
     const html = render(db, ['tonal']);
     for (const label of ['Upper body score', 'Lower body score', 'Core score']) {
-      expect(section(html, label)).toContain('<svg class="strength-chart"');
+      expect(section(html, label)).toContain('<svg class="trend-chart"');
     }
   });
 

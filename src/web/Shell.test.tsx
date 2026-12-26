@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
-import { type Page, PAGES, tabsFor } from './pages';
+import { tabsFor } from './pages';
 import { Shell } from './Shell';
 
 const links = (html: string) => html.match(/<a [^>]*>/g) ?? [];
@@ -22,10 +22,9 @@ test('on Settings, the Settings link is marked and no tab is', () => {
 });
 
 test('every tab is a link, so Tab reaches it, and only the current one is marked', () => {
-  const extra: Page = { id: 'body' as Page['id'], label: 'Body', icon: 'overview', anyOf: ['withings'] };
-  const html = renderToString(<Shell tabs={tabsFor(['withings'], [], [...PAGES, extra])} view="overview">{null}</Shell>);
+  const html = renderToString(<Shell tabs={tabsFor(['withings'], [])} view="overview">{null}</Shell>);
   const tabs = tabLinks(html);
-  // Overview, Weekly (Withings has a column there) and the extra page.
+  // Overview, Weekly (Withings has a column there) and Body.
   expect(tabs).toHaveLength(3);
   for (const a of tabs) expect(a).toMatch(/href="#[a-z]+"/);
   expect(tabs.filter((a) => a.includes('aria-current="page"'))).toHaveLength(1);

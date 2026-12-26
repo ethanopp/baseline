@@ -88,6 +88,20 @@ const KPI_TILES = [
     against: 'previous',
   },
   {
+    id: 'muscleMass',
+    section: 'latest',
+    figure: { kind: 'measure', measure: 'muscleMass', agg: 'latest' },
+    unit: 'kg',
+    against: 'previous',
+  },
+  {
+    id: 'boneMass',
+    section: 'latest',
+    figure: { kind: 'measure', measure: 'boneMass', agg: 'latest' },
+    unit: 'kg',
+    against: 'previous',
+  },
+  {
     id: 'strengthScore',
     section: 'latest',
     figure: { kind: 'measure', measure: 'strengthScore', agg: 'latest' },

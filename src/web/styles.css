@@ -1231,7 +1231,8 @@ button:disabled {
   min-height: 44px;
 }
 
-/* The Strength page: rows wrap and every part shrinks to its card, so nothing scrolls sideways at 390 px. */
+/* The Strength and Body pages: rows wrap and every part shrinks to its card, so nothing scrolls sideways at 390 px. */
+.body-card,
 .strength-card {
   display: flex;
   flex-direction: column;
@@ -1239,10 +1240,12 @@ button:disabled {
   min-width: 0;
 }
 
+.body-card p,
 .strength-card p {
   margin: 0;
 }
 
+.body-head,
 .strength-head {
   display: flex;
   flex-wrap: wrap;
@@ -1252,6 +1255,7 @@ button:disabled {
   min-width: 0;
 }
 
+.body-head select,
 .strength-head select {
   font: inherit;
   font-size: 0.85rem;
@@ -1319,7 +1323,7 @@ button:disabled {
 }
 
 /* Scales with its card up to a cap, so on a wide screen the axis text and line stay small. */
-.strength-chart {
+.trend-chart {
   display: block;
   height: auto;
   max-height: 180px;
@@ -1327,27 +1331,27 @@ button:disabled {
   color: var(--accent);
 }
 
-.strength-chart .grid {
+.trend-chart .grid {
   stroke: var(--border);
   stroke-width: 1;
 }
 
-.strength-chart .axis {
+.trend-chart .axis {
   fill: var(--muted);
   font-size: 10px;
 }
 
-.strength-chart stop {
+.trend-chart stop {
   stop-color: currentColor;
 }
 
-.strength-chart .line {
+.trend-chart .line {
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
 }
 
-.strength-chart .dot {
+.trend-chart .dot {
   fill: currentColor;
 }
 

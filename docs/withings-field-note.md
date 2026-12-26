@@ -38,8 +38,25 @@ In the container, the first query can be run with:
 docker exec baseline bun -e "import { Database } from 'bun:sqlite'; console.table(new Database('/app/data/app.db', { readonly: true }).query(\"SELECT kind, count(*) AS n FROM raw_records WHERE source='withings' GROUP BY kind\").all())"
 ```
 
-For the body measure types the scale reports:
+## Body measure types
+
+Every type a measure group holds is stored in `body_measures` (value and unit as received; the value shown is value × 10^unit). The app reads the types below, through the measure registry (`MEASURES` in `src/server/analytics/measures.ts`); every other type, for example fat-free mass (5), fat mass (8) and hydration (77), is stored but not shown. A view appears only for a type the scale has reported.
+
+| Type | Measure | Unit | Shown | Owner's scale reports it |
+| --- | --- | --- | --- | --- |
+| 1 | Weight | kg | weight list, Overview tile | not yet observed |
+| 6 | Fat ratio | % | Overview tile, Body page | not yet observed |
+| 76 | Muscle mass | kg | Overview tile, Body page | not yet observed |
+| 88 | Bone mass | kg | Overview tile, Body page | not yet observed |
+
+For the body measure types the scale reports, replace `not yet observed` with yes or no from:
 
 ```sql
 SELECT type, count(*) FROM body_measures WHERE source='withings' GROUP BY type;
+```
+
+In the container:
+
+```sh
+docker exec baseline bun -e "import { Database } from 'bun:sqlite'; console.table(new Database('/app/data/app.db', { readonly: true }).query(\"SELECT type, count(*) AS n FROM body_measures WHERE source='withings' GROUP BY type\").all())"
 ```
