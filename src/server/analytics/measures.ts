@@ -81,7 +81,7 @@ const measureOf = (id: string): Measure | undefined => MEASURES.find((m) => m.id
 
 /**
  * Which source's record stands for a session two sources recorded: the training platforms first
- * (Tonal, then Peloton), then the rest in `SOURCES` order. Read by the muscle map until Phase 6's
+ * (Tonal, then Peloton), then the rest in `SOURCES` order. Read by the muscle map and the Weekly view until Phase 6's
  * merged workouts replace it with per-measure ranking.
  */
 export const SESSION_ORDER: readonly SourceId[] = [...new Set([...TRAINING, ...SOURCE_IDS])];

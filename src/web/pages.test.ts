@@ -52,6 +52,12 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('real page
     expect(viewFor('#strength', tabs)).toBe(training ? 'strength' : 'overview');
   });
 
+  test('Weekly has a tab exactly when any source is connected', () => {
+    const tabs = tabsFor(connected);
+    expect(tabs.some((t) => t.id === 'weekly')).toBe(connected.length > 0);
+    expect(viewFor('#weekly', tabs)).toBe(connected.length > 0 ? 'weekly' : 'overview');
+  });
+
   test('Movements has a tab exactly when Tonal is connected', () => {
     const tabs = tabsFor(connected);
     expect(tabs.some((t) => t.id === 'movements')).toBe(connected.includes('tonal'));

@@ -11,6 +11,7 @@ import {
 import type { RangeId } from '../server/analytics/ranges';
 import type { KpiSection } from '../server/analytics/overview';
 import type { StrengthPage } from '../server/analytics/strength';
+import type { Weekly } from '../server/analytics/weekly';
 import type { WorkoutKind } from '../server/analytics/workout-records';
 import type { WorkoutHistory } from '../server/analytics/workouts';
 import type { MaxHeartRate, Settings, Units } from '../server/settings';
@@ -25,6 +26,7 @@ import { type PageId, tabsFor, viewFor } from './pages';
 import { SettingsScreen } from './Settings';
 import { Shell } from './Shell';
 import { Strength } from './Strength';
+import { WeeklyCard } from './Weekly';
 import { WorkoutHistoryCard } from './WorkoutHistory';
 
 /** How often the screen re-reads the server, so a scheduled sync shows up without a click. */
@@ -102,6 +104,7 @@ export function App() {
   const [effort, setEffort] = useState<CardioEffort | null>(null);
   const [activity, setActivity] = useState<ActivityYear | null>(null);
   const [strength, setStrength] = useState<StrengthPage | null>(null);
+  const [weeklyData, setWeekly] = useState<Weekly | null>(null);
   const [muscles, setMuscles] = useState<MuscleMap | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
@@ -173,6 +176,7 @@ export function App() {
       const e = await getJson<CardioEffort | null>('/api/cardio-effort');
       const a = await getJson<ActivityYear | null>('/api/activity');
       const sp = await getJson<StrengthPage>('/api/strength');
+      const wy = await getJson<Weekly | null>('/api/weekly');
       const m = await getJson<MuscleMap | null>('/api/muscles');
       const st = await getJson<Settings>('/api/settings');
       const ms = await getJson<MeasureSources[]>('/api/measure-sources');
@@ -187,6 +191,7 @@ export function App() {
       setEffort(e);
       setActivity(a);
       setStrength(sp);
+      setWeekly(wy);
       setMuscles(m);
       if (saveCount.current === savesBefore) {
         setSettings(st);
@@ -376,6 +381,7 @@ export function App() {
                 effort={effort}
                 activity={activity}
                 strength={strength}
+                weekly={weeklyData}
                 muscles={muscles}
                 weights={weights}
                 units={settings.units}
@@ -417,6 +423,7 @@ function PageView({
   effort,
   activity,
   strength,
+  weekly,
   muscles,
   weights,
   units,
@@ -430,6 +437,7 @@ function PageView({
   effort: CardioEffort | null;
   activity: ActivityYear | null;
   strength: StrengthPage | null;
+  weekly: Weekly | null;
   muscles: MuscleMap | null;
   weights: WeightReading[];
   units: Units;
@@ -451,6 +459,8 @@ function PageView({
           cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
         />
       );
+    case 'weekly':
+      return <WeeklyCard weekly={weekly} units={units} />;
     case 'strength':
       return strength && <Strength data={strength} units={units} />;
     case 'movements':

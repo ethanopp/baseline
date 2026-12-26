@@ -1304,3 +1304,47 @@ button:disabled {
   font-weight: 600;
   background: var(--border);
 }
+
+/* The Weekly page: a fixed-layout table whose columns share the card, so nothing scrolls sideways at 390 px. */
+.weekly-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.weekly-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-table th,
+.weekly-table td {
+  min-width: 0;
+  padding: 8px 4px;
+  text-align: right;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+}
+
+.weekly-table thead th {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.weekly-table th[scope='row'],
+.weekly-table thead th:first-child {
+  text-align: left;
+  font-weight: 500;
+}
+
+.weekly-table tbody tr:last-child > * {
+  border-bottom: none;
+}

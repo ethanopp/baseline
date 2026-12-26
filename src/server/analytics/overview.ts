@@ -138,7 +138,7 @@ export type KpiTile = {
 export type KpiSection = { id: KpiSectionId; label: string; tiles: KpiTile[] };
 
 /** A reading on a server-local day; `at` sorts in time order within a source. */
-type Reading = { source: string; day: string; at: string; value: number };
+export type Reading = { source: string; day: string; at: string; value: number };
 
 /**
  * Server-local days: the previous window starts on `since`, the current one on `current`, and
@@ -153,11 +153,14 @@ function windowOf(day: string, w: Windows): 'current' | 'previous' | null {
   return day >= w.current ? 'current' : 'previous';
 }
 
+/** The span a reader covers: server-local days `since` to `today`, timed rows from `fetchFrom`. */
+type Span = Pick<Windows, 'since' | 'today' | 'fetchFrom'>;
+
 /**
- * Every stored reading of a measure in either window, oldest first. Workout measures come from the
- * connected sources' counted workouts only.
+ * Every stored reading of a measure in the span, oldest first. Workout measures come from the
+ * connected sources' counted workouts only. Read by the KPI bar and the Weekly view.
  */
-function measureReadings(db: Database, storage: Storage, connected: readonly SourceId[], w: Windows): Reading[] {
+export function measureReadings(db: Database, storage: Storage, connected: readonly SourceId[], w: Span): Reading[] {
   if (storage.table === 'daily_scores') {
     return db
       .query<Reading, [string, string]>(
@@ -179,8 +182,8 @@ function measureReadings(db: Database, storage: Storage, connected: readonly Sou
   return rows.map((r) => ({ ...r, day: localDate(new Date(r.at)) }));
 }
 
-/** One column of the connected sources' counted workouts in either window where it has a value, oldest first. */
-function workoutRows(db: Database, connected: readonly SourceId[], column: string, w: Windows) {
+/** One column of the connected sources' counted workouts in the span where it has a value, oldest first. */
+function workoutRows(db: Database, connected: readonly SourceId[], column: string, w: Span) {
   const c = countedWorkouts(db, connected);
   return db
     .query<{ source: string; at: string; value: number }, string[]>(

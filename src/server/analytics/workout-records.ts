@@ -55,7 +55,7 @@ type Timed = { source: SourceId; startedAt: string; endedAt: string };
  * overlap) a record kept from a different source earlier in `order`, so Tonal's stands for a
  * session Oura recorded too. Records of one source never drop each other, and a record dropped
  * never drops another. Returned in input order. Phase 6 replaces this with merged workouts; until
- * then only the muscle map reads it.
+ * then the muscle map and the Weekly view read it.
  */
 export function oneRecordPerSession<T extends Timed>(rows: readonly T[], order: readonly SourceId[]): T[] {
   const span = (r: T) => [Date.parse(r.startedAt), Date.parse(r.endedAt)] as const;
