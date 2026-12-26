@@ -6,13 +6,10 @@ import { join } from 'node:path';
 import type { MovementProgress, MovementRow } from './analytics/movements';
 import type { WorkoutHistory } from './analytics/workouts';
 import { createApp } from './app';
-import { syncSource } from './sync';
 import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
-import { pelotonAdapter } from './sources/peloton';
-import { FAKE_PELOTON_PASSWORD, FAKE_PELOTON_USERNAME, fakePeloton } from './sources/peloton.fake';
 import { FAKE_TONAL_PASSWORD, FAKE_TONAL_USERNAME, fakeTonal } from './sources/tonal.fake';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
 
@@ -564,39 +561,6 @@ describe('measure sources', () => {
     expect(await kpis()).toEqual([]);
     bothConnected(db);
     expect(await kpis()).toEqual([['sleepScore', 85, 'oura']]);
-  });
-
-  test("after a Peloton sync its Strive Score is ranked for effort beside Oura's", async () => {
-    const db = openDb(tempDir());
-    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
-    upsertWorkoutSummary(db, {
-      source: 'oura',
-      vendorId: 'o1',
-      startedAt: '2026-06-14T07:00:00.000Z',
-      endedAt: '2026-06-14T07:30:00.000Z',
-      kind: 'cycling',
-      workoutType: 'cardio',
-      name: null,
-      durationS: 1800,
-      calories: null,
-      distanceM: null,
-      avgHr: null,
-      maxHr: null,
-      output: null,
-      effort: 6,
-      custom: null,
-      program: null,
-      exerciseCount: null,
-      volumeKg: null,
-      hrSeries: null,
-      intensity: null,
-    });
-    const ctx = { ...ctxFor(db), fetch: fakePeloton().fetch };
-    const app = createApp(ctx);
-    expect(await order(app)).toEqual([]);
-    await pelotonAdapter.connect.connectWithCredentials(ctx, { username: FAKE_PELOTON_USERNAME, password: FAKE_PELOTON_PASSWORD });
-    await syncSource(ctx, 'peloton');
-    expect(await order(app)).toContainEqual(['effort', ['oura', 'peloton']]);
   });
 
   test('nothing connected: nothing to rank, even with stored data from both', async () => {

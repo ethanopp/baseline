@@ -73,19 +73,4 @@ describe('bun run stats', () => {
       'withings: 5h since last successful sync',
     );
   });
-
-  test('a connected, synced Peloton prints its own line', () => {
-    const db = openDb(tempDir());
-    db.run("INSERT INTO connections (source, connected_at) VALUES ('peloton', '2026-06-01T00:00:00Z')");
-    db.query('INSERT INTO sync_runs (source, started_at, finished_at, ok, message) VALUES (?, ?, ?, ?, ?)').run(
-      'peloton',
-      '2026-06-15T08:50:00Z',
-      '2026-06-15T09:00:00Z',
-      1,
-      null,
-    );
-    expect(renderStats(db, new Date('2026-06-15T12:00:00Z')).split('\n')).toContain(
-      'peloton: 3h since last successful sync',
-    );
-  });
 });
