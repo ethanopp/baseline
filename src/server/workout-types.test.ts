@@ -87,13 +87,6 @@ test("Tonal's twelve muscles and no others: inner and outer thigh names, old add
   for (const name of ['adductors', 'Adductor', 'inner_thighs', 'abductors', 'Abductor', 'hips']) expect(muscleOf(name, {})).toBe('glutes');
 });
 
-test("Tonal's twelve muscles and no others: inner and outer thigh names, old adductors too, are glutes", () => {
-  expect(MUSCLES.map((m) => m.label)).toEqual([
-    'Chest', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abs', 'Obliques', 'Quads', 'Back', 'Glutes', 'Hamstrings', 'Calves',
-  ]);
-  for (const name of ['adductors', 'Adductor', 'inner_thighs', 'abductors', 'Abductor', 'hips']) expect(muscleOf(name)).toBe('glutes');
-});
-
 const UPPER = ['chest', 'shoulders', 'biceps', 'triceps', 'forearms', 'back'];
 const LOWER = ['quads', 'glutes', 'hamstrings', 'calves'];
 /** In MUSCLES order, as musclesInTitle returns them. */

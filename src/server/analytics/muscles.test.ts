@@ -380,7 +380,8 @@ describe('muscleMap', () => {
     const ctx: SourceContext = { db: tempDb(), env: {}, fetch: fake.fetch, now: () => syncNow, sleep: async () => {} };
     await tonalAdapter.connect.connectWithCredentials(ctx, { username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD });
     await tonalAdapter.sync(ctx);
-    // Three daily workouts, each two bench sets (chest, triceps), a row (back, biceps) and a squat (quads, glutes).
+    // Three daily workouts, each two bench sets (chest, triceps), a row (back, biceps, and Serratus,
+    // which the app does not know: listed in Settings, not counted) and a squat (quads, glutes).
     const map = muscleMap(ctx.db, ['tonal'], syncNow) as MuscleMap;
     expect(loaded(map)).toEqual({
       chest: [6, 'recovering'],
@@ -395,6 +396,11 @@ describe('muscleMap', () => {
       ['Upper Body Burn', 2, 'recorded'],
       ['My Push Day', 2, 'recorded'],
     ]);
+    expect(muscleNames(ctx.db, ['tonal']).find((n) => n.key === 'serratus')).toEqual({
+      key: 'serratus',
+      label: 'Serratus',
+      sourceLabels: ['Tonal'],
+    });
   });
 
   test("a stored workout's reported shares are read back and split its estimate", () => {

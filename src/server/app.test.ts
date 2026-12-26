@@ -534,7 +534,7 @@ describe('workout types', () => {
     expect(await (await app.request('/api/settings')).json()).toMatchObject({ excludedKinds: ['walking'] });
   });
 
-  test("/api/muscle-names lists the connected sources' muscle names; a choice for one saves and reads back", async () => {
+  test("/api/muscle-names lists the connected sources' muscle names only", async () => {
     const db = openDb(tempDir());
     const app = createApp(ctxFor(db));
     upsertMovement(db, { source: 'tonal', vendorId: 'mv-1', name: 'Bench', muscleGroups: ['Chest', 'Serratus'], equipment: null });
@@ -544,13 +544,6 @@ describe('workout types', () => {
       { key: 'chest', label: 'Chest', sourceLabels: ['Tonal'] },
       { key: 'serratus', label: 'Serratus', sourceLabels: ['Tonal'] },
     ]);
-    const put = await app.request('/api/settings', {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ muscleNames: { serratus: 'chest' } }),
-    });
-    expect(await put.json()).toMatchObject({ muscleNames: { serratus: 'chest' } });
-    expect(await (await app.request('/api/settings')).json()).toMatchObject({ muscleNames: { serratus: 'chest' } });
   });
 
   test('/api/workout-types lists the types the connected sources record, unticked kinds included', async () => {

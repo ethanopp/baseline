@@ -323,6 +323,8 @@ describe('class muscles', () => {
     expect(raw(ctx, 'workout_detail', 'wo-0001').ride.muscle_group_score).toBeUndefined();
     expectStrengthShares(shares(ctx, 'wo-0001'));
     expectStrengthShares(shares(ctx, 'wo-0007'));
+    // A name the app does not know is kept as Peloton named it, so Settings can list it.
+    expect(JSON.parse(shares(ctx, 'wo-0001') ?? '{}')).toMatchObject({ serratus: 1, core: 35 });
     // A class whose details carry no scores.
     expect(shares(ctx, 'wo-0000')).toBeNull();
   });
