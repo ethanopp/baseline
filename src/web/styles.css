@@ -449,6 +449,20 @@ button:disabled {
   fill: var(--text);
 }
 
+/* The Cardio page's weekly bars; the week in progress is faded. */
+.cardio-chart .bar {
+  fill: var(--accent);
+}
+
+.cardio-chart .bar.current {
+  fill-opacity: 0.5;
+}
+
+.cardio-chart .value {
+  fill: var(--text);
+  font-size: 10px;
+}
+
 .week-target {
   fill: transparent;
   cursor: pointer;

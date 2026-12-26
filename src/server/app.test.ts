@@ -3,9 +3,11 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { CardioPage } from './analytics/cardio';
 import type { MovementProgress, MovementRow } from './analytics/movements';
 import type { WorkoutHistory } from './analytics/workouts';
 import { createApp } from './app';
+import { writeSettings } from './settings';
 import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
@@ -517,6 +519,72 @@ describe('workout types', () => {
     });
     expect(await put.json()).toMatchObject({ excludedKinds: ['walking'] });
     expect(await (await app.request('/api/settings')).json()).toMatchObject({ excludedKinds: ['walking'] });
+  });
+
+  test('/api/workout-types lists the types the connected sources record, unticked kinds included', async () => {
+    const db = openDb(tempDir());
+    const app = createApp(ctxFor(db));
+    expect(await (await app.request('/api/workout-types')).json()).toEqual([]);
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
+    upsertWorkoutSummary(db, {
+      source: 'oura',
+      vendorId: 'w1',
+      startedAt: NOW.toISOString(),
+      endedAt: NOW.toISOString(),
+      kind: 'walking',
+      workoutType: 'cardio',
+      name: null,
+      durationS: 600,
+      calories: null,
+      distanceM: null,
+      avgHr: null,
+      maxHr: null,
+      output: null,
+      effort: null,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
+      hrSeries: null,
+      intensity: null,
+    });
+    writeSettings(db, { excludedKinds: ['walking'] });
+    expect(await (await app.request('/api/workout-types')).json()).toEqual(['cardio']);
+  });
+
+  test('/api/cardio gives the Cardio page: 12 weeks, the three ranges, counted workouts only', async () => {
+    const db = openDb(tempDir());
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
+    upsertWorkoutSummary(db, {
+      source: 'oura',
+      vendorId: 'w1',
+      startedAt: NOW.toISOString(),
+      endedAt: NOW.toISOString(),
+      kind: 'walking',
+      workoutType: 'cardio',
+      name: null,
+      durationS: 600,
+      calories: null,
+      distanceM: null,
+      avgHr: null,
+      maxHr: null,
+      output: null,
+      effort: null,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
+      hrSeries: null,
+      intensity: null,
+    });
+    const app = createApp(ctxFor(db));
+    const page = (await (await app.request('/api/cardio')).json()) as CardioPage;
+    expect(page.weeks).toHaveLength(12);
+    expect(page.weeks.at(-1)?.workouts).toBe(1);
+    expect(page.hasOutput).toBe(false);
+    expect(page.ranges.map((r) => r.id)).toEqual(['30d', '90d', '1y']);
+    expect(page.disciplines['30d']).toEqual([{ key: 'walking', label: 'walking', durationS: 600, workouts: 1 }]);
+    expect(page.recent.map((r) => r.id)).toEqual(['oura:w1']);
   });
 });
 
