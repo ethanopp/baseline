@@ -4,10 +4,10 @@
  * (the Strive Score, the heart-rate series' clock, the birthday and max heart rate) are guesses,
  * listed there. No test talks to the real one.
  *
- * The class library and class details (read only by scripts/peloton-scan.ts) are guesses in full,
- * from the community notes' endpoint names. `muscle_group_score` on a class's details is invented:
- * it exists to exercise the scan's generic field walk and an unknown muscle name, not to claim
- * Peloton's real shape. Nothing in the adapter reads it.
+ * The class library (read only by scripts/peloton-scan.ts) is a guess from the community notes. A
+ * class's details carry `ride.muscle_group_score` as docs/peloton-strength-note.md shows it; the
+ * library classes' scores (with an unknown `hip_flexors`) exercise the scan's field walk, and the
+ * stored strength class's score is a realistic one the sync reads.
  */
 import { API_BASE, AUTH_URL, CLIENT_ID, PAGE_SIZE, PATHS, USER_ID_CLAIM } from './peloton';
 
@@ -36,6 +36,10 @@ export type FakePelotonOptions = {
   libraryClasses?: number;
   /** After this many library and class-details calls, both answer 429. */
   libraryFailAfter?: number;
+  /** The stored workouts' class details answer 404. */
+  rideDetailsNotServed?: boolean;
+  /** The strength workout's joined class carries its muscle scores too. */
+  joinedRideScore?: boolean;
 };
 
 type Item = Record<string, unknown>;
@@ -89,12 +93,26 @@ function classDetails(ride: Item, i: number): Item {
   };
 }
 
+/** The stored strength class's muscle scores, shaped as the note shows (percentages add to 100). */
+export const FAKE_STRENGTH_SCORE = [
+  { muscle_group: 'core', display_name: 'Core', score: 1320, percentage: 35, bucket: 3 },
+  { muscle_group: 'quads', display_name: 'Quads', score: 600, percentage: 16, bucket: 2 },
+  { muscle_group: 'glutes', display_name: 'Glutes', score: 390, percentage: 11, bucket: 2 },
+  { muscle_group: 'low_back', display_name: 'Low Back', score: 380, percentage: 10, bucket: 2 },
+  { muscle_group: 'hips', display_name: 'Hips', score: 300, percentage: 8, bucket: 1 },
+  { muscle_group: 'mid_back', display_name: 'Mid Back', score: 230, percentage: 6, bucket: 1 },
+  { muscle_group: 'traps', display_name: 'Traps', score: 190, percentage: 5, bucket: 1 },
+  { muscle_group: 'lats', display_name: 'Lats', score: 190, percentage: 5, bucket: 1 },
+  { muscle_group: 'hamstrings', display_name: 'Hamstrings', score: 90, percentage: 2, bucket: 1 },
+  { muscle_group: 'calves', display_name: 'Calves', score: 60, percentage: 2, bucket: 1 },
+];
+
 const jwtPart = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 /** An unsigned, JWT-shaped access token carrying the user id claim. */
 const accessToken = (n: number) =>
   `${jwtPart({ alg: 'none' })}.${jwtPart({ [USER_ID_CLAIM]: FAKE_PELOTON_USER_ID, exp: 2_000_000_000, n })}.sig${n}`;
 
-function workoutAt(i: number): Item {
+function workoutAt(i: number, joinedRideScore = false): Item {
   const c = CLASSES[Math.abs(i) % CLASSES.length] as (typeof CLASSES)[number];
   const start = FAKE_PELOTON_NEWEST - i * 86_400;
   const ride = {
@@ -103,6 +121,7 @@ function workoutAt(i: number): Item {
     duration: c.duration,
     fitness_discipline: c.discipline,
     instructor: { id: 'ins-1', name: 'Sam Coach' },
+    ...(joinedRideScore && c.discipline === 'strength' ? { muscle_group_score: FAKE_STRENGTH_SCORE } : {}),
   };
   return {
     id: `wo-${String(i).padStart(4, '0')}`,
@@ -149,7 +168,7 @@ export function fakePeloton(opts: FakePelotonOptions = {}) {
     accessToken: '',
     refreshToken: '',
     /** Newest first, as Peloton lists them with `sort_by=-created`. */
-    workouts: Array.from({ length: opts.workouts ?? 6 }, (_, i) => workoutAt(i)),
+    workouts: Array.from({ length: opts.workouts ?? 6 }, (_, i) => workoutAt(i, opts.joinedRideScore)),
     failAfter: opts.failAfter,
     rateLimitAfter: opts.rateLimitAfter,
     refreshRejects: opts.refreshRejects ?? false,
@@ -214,9 +233,16 @@ export function fakePeloton(opts: FakePelotonOptions = {}) {
     }
     const ride = /^\/api\/ride\/([^/]+)\/details$/.exec(path);
     if (ride) {
-      const i = state.library.findIndex((c) => c.id === decodeURIComponent(ride[1] ?? ''));
+      const id = decodeURIComponent(ride[1] ?? '');
+      const i = state.library.findIndex((c) => c.id === id);
       const c = state.library[i];
-      return () => (c ? json(200, classDetails(c, i)) : json(404, { error: 'not found' }));
+      if (c) return () => json(200, classDetails(c, i));
+      // A class the owner took: its details, the strength class with its muscle scores.
+      const taken = state.workouts.map((w) => w.ride as Item).find((r) => r.id === id);
+      if (!taken || opts.rideDetailsNotServed) return () => json(404, { error: 'not found' });
+      const { muscle_group_score: _, ...plain } = taken;
+      const score = taken.fitness_discipline === 'strength' ? { muscle_group_score: FAKE_STRENGTH_SCORE } : {};
+      return () => json(200, { ride: { ...plain, ...score }, class_types: [], segments: {} });
     }
     const graph = /^\/api\/workout\/([^/]+)\/performance_graph$/.exec(path);
     if (graph) {
@@ -288,17 +314,17 @@ export function fakePeloton(opts: FakePelotonOptions = {}) {
     perWorkoutCalls(): FakePelotonCall[] {
       return state.calls.filter((c) => c.path.startsWith('/api/workout/'));
     },
-    /** Calls to the class library and class details, in order. */
+    /** Calls to the class library and class details (the scan's and the sync's), in order. */
     libraryCalls(): FakePelotonCall[] {
       return state.calls.filter((c) => c.path === PATHS.library || c.path.startsWith('/api/ride/'));
     },
     /** A new workout arrives at the top of the list. */
     addWorkout(): void {
-      state.workouts.unshift({ ...workoutAt(-1), id: `wo-new-${state.workouts.length}` });
+      state.workouts.unshift({ ...workoutAt(-1, opts.joinedRideScore), id: `wo-new-${state.workouts.length}` });
     },
     /** The newest workout finishes. */
     completeNewest(): void {
-      if (state.workouts[0]) state.workouts[0] = workoutAt(0);
+      if (state.workouts[0]) state.workouts[0] = workoutAt(0, opts.joinedRideScore);
     },
   };
 }

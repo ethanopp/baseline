@@ -22,6 +22,7 @@ const workout = (vendorId: string, n: number, kind: string, name: string): LoadR
   effort: null,
   hrSeries: null,
   intensity: null,
+  muscleShares: null,
 });
 const times = (n: number, muscles: MuscleId[]) => Array.from({ length: n }, () => muscles);
 
@@ -47,7 +48,7 @@ const data = muscleLoad({
 });
 
 /** The run's share on each muscle running loads, as the card shows it. */
-const run = Math.round((MODERATE_POINTS / POINTS_PER_SET / muscleLoads('running').length) * 10) / 10;
+const run = Math.round((MODERATE_POINTS / POINTS_PER_SET / muscleLoads('running').muscles.length) * 10) / 10;
 
 const html = renderToString(<MuscleMapCard data={data} />);
 const text = (h: string) => h.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');

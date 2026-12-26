@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { MuscleId } from './muscles';
+import type { MuscleId, MuscleShares } from './muscles';
 import type { WorkoutType } from './workout-types';
 
 /** The one list of event names the server writes and `bun run stats` reads. */
@@ -122,6 +122,8 @@ export function openDb(dir: string): Database {
   addColumnIfMissing(db, 'workout_summaries', 'volume_kg', 'REAL');
   addColumnIfMissing(db, 'workout_summaries', 'hr_series', 'TEXT');
   addColumnIfMissing(db, 'workout_summaries', 'intensity', 'TEXT');
+  // JSON MuscleShares (muscles.ts), as the source reports them.
+  addColumnIfMissing(db, 'workout_summaries', 'muscle_shares', 'TEXT');
   db.run('CREATE INDEX IF NOT EXISTS workout_summaries_started ON workout_summaries (started_at)');
   // The common per-set record: one row per recorded set of a workout in workout_summaries (see WorkoutSet).
   db.run(`CREATE TABLE IF NOT EXISTS workout_sets (
@@ -222,6 +224,11 @@ export type WorkoutSummary = {
   hrSeries: [number, number][] | null;
   /** How hard the source says the workout was. */
   intensity: Intensity | null;
+  /**
+   * The share of the workout each muscle took, as the source reports it (Peloton's class muscle
+   * scores); null or absent when it does not.
+   */
+  muscleShares?: MuscleShares | null;
 };
 
 /** The one writer of the common workout record; a repeat replaces it. */
@@ -229,14 +236,15 @@ export function upsertWorkoutSummary(db: Database, w: WorkoutSummary): void {
   db.query(
     `INSERT OR REPLACE INTO workout_summaries (source, vendor_id, started_at, ended_at, kind, workout_type, name,
        duration_s, calories, distance_m, avg_hr, max_hr, output, effort, custom, program, exercise_count, volume_kg,
-       hr_series, intensity)
+       hr_series, intensity, muscle_shares)
      VALUES ($source, $vendorId, $startedAt, $endedAt, $kind, $workoutType, $name,
        $durationS, $calories, $distanceM, $avgHr, $maxHr, $output, $effort, $custom, $program, $exerciseCount, $volumeKg,
-       $hrSeries, $intensity)`,
+       $hrSeries, $intensity, $muscleShares)`,
   ).run({
     ...w,
     custom: w.custom === null ? null : w.custom ? 1 : 0,
     hrSeries: w.hrSeries === null ? null : JSON.stringify(w.hrSeries),
+    muscleShares: w.muscleShares ? JSON.stringify(w.muscleShares) : null,
   });
 }
 

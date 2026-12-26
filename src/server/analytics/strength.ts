@@ -1,9 +1,12 @@
 import type { Database } from 'bun:sqlite';
 import { localDate, type Region } from '../db';
-import type { SourceId } from '../sources';
+import { MUSCLES, type MuscleId } from '../muscles';
+import { type SourceId, sourceLabel } from '../sources';
+import { SESSION_ORDER } from './measures';
+import { muscleSplit, parseShares, recordedSets } from './muscles';
 import { percentChange } from './overview';
 import { RANGES, type RangeId, rangeSince } from './ranges';
-import { countedWorkouts } from './workout-records';
+import { countedWorkouts, oneRecordPerSession } from './workout-records';
 
 /**
  * The source whose strength scores the page shows. Strength is a source-named page; this is the
@@ -23,6 +26,9 @@ export type RegionId = (typeof REGIONS)[number]['id'];
 
 /** How many muscles each of the strongest and weakest lists holds at most. */
 const RANKING_SIZE = 3;
+
+/** How many recent strength workouts the page lists. */
+export const RECENT_WORKOUTS = 20;
 
 /** Volume lifted per muscle group when every movement names one, otherwise per movement; largest first. */
 export type VolumeBreakdown = { by: 'muscle' | 'movement'; groups: { name: string; volumeKg: number }[] };
@@ -61,11 +67,28 @@ export type MuscleRanking = {
   groups: { region: Region; label: string; muscles: RankedMuscle[] }[];
 };
 
+/** One strength workout from any connected source, as the page lists it. */
+export type StrengthWorkout = {
+  /** `${source}:${vendorId}`, unique across sources. */
+  id: string;
+  source: SourceId;
+  sourceLabel: string;
+  name: string | null;
+  kind: string;
+  /** Server-local `YYYY-MM-DD` it started. */
+  day: string;
+  durationS: number | null;
+  /** The muscles it worked, in MUSCLES order (see muscleSplit); empty when nothing says which. */
+  muscles: MuscleId[];
+};
+
 export type StrengthPage = {
   /** The range choices, each with its server-local first day (null for all time). */
   ranges: { id: RangeId; label: string; since: string | null }[];
   /** Null when no connected source has a strength workout. */
   training: Record<RangeId, TrainingFigures> | null;
+  /** The newest RECENT_WORKOUTS strength workouts, each session once, newest first; null when there are none. */
+  workouts: StrengthWorkout[] | null;
   /** Null unless SCORE_SOURCE is connected and has a score. */
   scores: {
     /** Every day with a reading, oldest first. */
@@ -163,6 +186,56 @@ function training(
   return Object.fromEntries(ranges.map((r) => [r.id, figures(r.since)])) as Record<RangeId, TrainingFigures>;
 }
 
+/**
+ * The connected sources' newest counted strength workouts, one record per session, with the muscles
+ * each worked by the one order muscleSplit keeps. A strength title with no clue names no muscles, so
+ * its list is empty rather than every muscle.
+ */
+function recentWorkouts(db: Database, connected: readonly SourceId[]): StrengthWorkout[] | null {
+  if (connected.length === 0) return null;
+  const counted = countedWorkouts(db, connected);
+  const rows = db
+    .query<
+      {
+        source: SourceId;
+        vendorId: string;
+        startedAt: string;
+        endedAt: string;
+        durationS: number | null;
+        kind: string;
+        name: string | null;
+        muscleShares: string | null;
+      },
+      string[]
+    >(
+      `SELECT source, vendor_id AS vendorId, started_at AS startedAt, ended_at AS endedAt, duration_s AS durationS,
+         kind, name, muscle_shares AS muscleShares
+       FROM ${counted.sql} w WHERE workout_type = 'strength'`,
+    )
+    .all(...counted.params);
+  const recent = oneRecordPerSession(rows, SESSION_ORDER)
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+    .slice(0, RECENT_WORKOUTS);
+  const oldest = recent.at(-1);
+  if (!oldest) return null;
+  const sets = recordedSets(db, counted, oldest.startedAt);
+  return recent.map((w) => {
+    const id = `${w.source}:${w.vendorId}`;
+    const split = muscleSplit({ ...w, muscleShares: parseShares(w.muscleShares) }, sets.get(id) ?? []);
+    const worked = !split || split.from === 'activity' ? null : split.from === 'recorded' ? split.sets : split.shares;
+    return {
+      id,
+      source: w.source,
+      sourceLabel: sourceLabel(w.source),
+      name: w.name,
+      kind: w.kind,
+      day: localDate(new Date(w.startedAt)),
+      durationS: w.durationS,
+      muscles: worked ? MUSCLES.map((m) => m.id).filter((m) => worked.has(m)) : [],
+    };
+  });
+}
+
 /** Every muscle ranked by score, highest first, ties by name; null when there are none. */
 function muscleRanking(db: Database): MuscleRanking | null {
   const ranked = db
@@ -211,11 +284,17 @@ function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPa
 }
 
 /**
- * The Strength page from stored data: every connected source's strength workouts, and with
+ * The Strength page from stored data: every connected source's strength workouts and the newest of
+ * them with their muscles, and with
  * SCORE_SOURCE connected its strength scores and muscle ranking. Every range's figures come at once.
  */
 export function strengthPage(db: Database, connected: readonly SourceId[], now: Date): StrengthPage {
   const today = localDate(now);
   const ranges = RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) }));
-  return { ranges, training: training(db, connected, ranges), scores: scores(db, connected, ranges) };
+  return {
+    ranges,
+    training: training(db, connected, ranges),
+    workouts: recentWorkouts(db, connected),
+    scores: scores(db, connected, ranges),
+  };
 }

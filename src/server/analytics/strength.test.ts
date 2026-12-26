@@ -9,14 +9,16 @@ import {
   openDb,
   replaceMuscleScores,
   replaceStrengthSets,
+  replaceWorkoutSets,
   upsertDailyScores,
   upsertMovement,
   upsertWorkoutSummary,
 } from '../db';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
+import type { MuscleShares } from '../muscles';
 import type { WorkoutType } from '../workout-types';
-import { changeOver, strengthPage } from './strength';
+import { RECENT_WORKOUTS, changeOver, strengthPage } from './strength';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -41,10 +43,22 @@ function workout(
     volumeKg = null,
     type = 'strength',
     kind = type === 'strength' ? 'Strength training' : 'Running',
-  }: { durationS?: number | null; volumeKg?: number | null; type?: WorkoutType; kind?: string } = {},
+    name = null,
+    muscleShares = null,
+    hour = 0,
+  }: {
+    durationS?: number | null;
+    volumeKg?: number | null;
+    type?: WorkoutType;
+    kind?: string;
+    name?: string | null;
+    muscleShares?: MuscleShares | null;
+    /** Hours after noon it starts. */
+    hour?: number;
+  } = {},
 ): string {
-  const vendorId = `${source}-${daysAgo}`;
-  const start = noon(daysAgo);
+  const vendorId = `${source}-${daysAgo}${hour ? `-${hour}` : ''}`;
+  const start = new Date(noon(daysAgo).getTime() + hour * 3_600_000);
   upsertWorkoutSummary(db, {
     source,
     vendorId,
@@ -52,7 +66,7 @@ function workout(
     endedAt: new Date(start.getTime() + 1_800_000).toISOString(),
     kind,
     workoutType: type,
-    name: null,
+    name,
     durationS,
     calories: null,
     distanceM: null,
@@ -66,6 +80,7 @@ function workout(
     volumeKg,
     hrSeries: null,
     intensity: null,
+    muscleShares,
   });
   return vendorId;
 }
@@ -113,6 +128,59 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     expect(page.training?.all.trainingS ?? null).toBe(connected.length ? 600 * connected.length : null);
     expect(page.scores !== null).toBe(connected.includes('tonal'));
     expect(page.scores?.muscles !== null && page.scores?.muscles !== undefined).toBe(connected.includes('tonal'));
+    expect(page.workouts === null).toBe(connected.length === 0);
+    for (const w of page.workouts ?? []) expect(connected).toContain(w.source);
+  });
+});
+
+describe('recent workouts', () => {
+  test("each with name, day, duration and the muscles known: reported shares, recorded sets, a telling title; a title with no clue names none", () => {
+    const db = tempDb();
+    workout(db, 'peloton', 1, {
+      kind: 'strength',
+      name: '20 min Full Body Strength',
+      durationS: 1200,
+      muscleShares: { glutes: 0.4, abs: 0.35, back: 0.25 },
+    });
+    const lift = workout(db, 'tonal', 2, { name: 'Upper Body Burn', durationS: 2400 });
+    replaceWorkoutSets(db, 'tonal', lift, [
+      { movementId: 'b', muscles: ['chest', 'triceps'] },
+      { movementId: 'r', muscles: ['back'] },
+    ]);
+    workout(db, 'peloton', 3, { kind: 'strength', name: '20 min Barre', durationS: 1200 });
+    workout(db, 'peloton', 4, { kind: 'strength', name: '15 min Bodyweight Strength', durationS: 900 });
+    workout(db, 'oura', 5, { type: 'cardio', durationS: 1800 });
+    const page = strengthPage(db, ['oura', 'peloton', 'tonal'], NOW);
+    expect(page.workouts).toEqual([
+      {
+        id: 'peloton:peloton-1',
+        source: 'peloton',
+        sourceLabel: 'Peloton',
+        name: '20 min Full Body Strength',
+        kind: 'strength',
+        day: dayAgo(1),
+        durationS: 1200,
+        muscles: ['abs', 'back', 'glutes'],
+      },
+      expect.objectContaining({ source: 'tonal', name: 'Upper Body Burn', day: dayAgo(2), muscles: ['chest', 'triceps', 'back'] }),
+      expect.objectContaining({ name: '20 min Barre', muscles: ['abs', 'quads', 'adductors', 'glutes', 'hamstrings', 'calves'] }),
+      expect.objectContaining({ name: '15 min Bodyweight Strength', muscles: [] }),
+    ]);
+  });
+
+  test('newest first, at most RECENT_WORKOUTS, a session two sources recorded once, and none without strength workouts', () => {
+    const db = tempDb();
+    for (let d = 0; d < RECENT_WORKOUTS + 5; d++) workout(db, 'peloton', d, { kind: 'strength' });
+    // Oura recorded the newest Peloton class too.
+    workout(db, 'oura', 0);
+    const listed = strengthPage(db, ['oura', 'peloton'], NOW).workouts ?? [];
+    expect(listed).toHaveLength(RECENT_WORKOUTS);
+    expect(listed.map((w) => w.day)).toEqual(Array.from({ length: RECENT_WORKOUTS }, (_, d) => dayAgo(d)));
+    expect(listed.every((w) => w.source === 'peloton')).toBe(true);
+
+    const cardioOnly = tempDb();
+    workout(cardioOnly, 'oura', 1, { type: 'cardio' });
+    expect(strengthPage(cardioOnly, ['oura'], NOW).workouts).toBeNull();
   });
 });
 

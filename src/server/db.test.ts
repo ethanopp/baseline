@@ -117,11 +117,25 @@ describe('schema', () => {
 
     const db = openDb(dir);
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(workout_summaries)').all().map((c) => c.name);
-    expect(columns.slice(-6)).toEqual(['custom', 'program', 'exercise_count', 'volume_kg', 'hr_series', 'intensity']);
+    expect(columns.slice(-7)).toEqual(['custom', 'program', 'exercise_count', 'volume_kg', 'hr_series', 'intensity', 'muscle_shares']);
     expect(
-      db.query('SELECT vendor_id, duration_s, custom, program, exercise_count, volume_kg, hr_series, intensity FROM workout_summaries').all(),
+      db
+        .query(
+          'SELECT vendor_id, duration_s, custom, program, exercise_count, volume_kg, hr_series, intensity, muscle_shares FROM workout_summaries',
+        )
+        .all(),
     ).toEqual([
-      { vendor_id: 'w1', duration_s: 1800, custom: null, program: null, exercise_count: null, volume_kg: null, hr_series: null, intensity: null },
+      {
+        vendor_id: 'w1',
+        duration_s: 1800,
+        custom: null,
+        program: null,
+        exercise_count: null,
+        volume_kg: null,
+        hr_series: null,
+        intensity: null,
+        muscle_shares: null,
+      },
     ]);
     db.close();
   });
