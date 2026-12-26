@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { type WorkoutSummary, openDb, upsertWorkoutSummary } from '../db';
 import { writeSettings } from '../settings';
 import type { SourceId } from '../sources';
-import { connectedWorkouts, countedWorkouts, workoutKinds } from './workout-records';
+import { connectedWorkoutTypes, connectedWorkouts, countedWorkouts, workoutKinds } from './workout-records';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -112,6 +112,19 @@ describe('workoutKinds', () => {
     ]);
     expect(workoutKinds(db, ['tonal'])).toEqual([{ key: 'strength', label: 'Strength' }]);
     expect(workoutKinds(db, [])).toEqual([]);
+  });
+});
+
+describe('connectedWorkoutTypes', () => {
+  test('the types of the connected sources only, in WORKOUT_TYPES order, unticked kinds included', () => {
+    const db = fixture();
+    workout(db, 'oura', 'e', 'Meditation', { workoutType: 'other' });
+    expect(connectedWorkoutTypes(db, ['oura', 'peloton', 'tonal'])).toEqual(['strength', 'cardio', 'other']);
+    expect(connectedWorkoutTypes(db, ['peloton'])).toEqual(['cardio']);
+    expect(connectedWorkoutTypes(db, ['withings'])).toEqual([]);
+    expect(connectedWorkoutTypes(db, [])).toEqual([]);
+    writeSettings(db, { excludedKinds: ['walking', 'strength'] });
+    expect(connectedWorkoutTypes(db, ['peloton', 'tonal'])).toEqual(['strength', 'cardio']);
   });
 });
 

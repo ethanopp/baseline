@@ -3,11 +3,22 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addDays, openDb, upsertWorkoutSummary } from '../db';
+import { addDays, openDb, upsertWorkoutSummary, weekStart } from '../db';
 import { writeSettings } from '../settings';
 import type { SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
-import { CHART_WEEKS, type CardioRow, cardioEffort, statusOf, usualRange, weeklyEffort } from './cardio';
+import {
+  CARDIO_WEEKS,
+  CHART_WEEKS,
+  type CardioRow,
+  RECENT_CARDIO,
+  cardioEffort,
+  cardioFigures,
+  cardioPage,
+  statusOf,
+  usualRange,
+  weeklyEffort,
+} from './cardio';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -35,7 +46,9 @@ const row = (source: SourceId, day: string, effort: number | null, extra: Partia
   name: null,
   kind: 'cycling',
   durationS: 2700,
+  distanceM: null,
   avgHr: 132,
+  output: null,
   effort,
   ...extra,
 });
@@ -236,5 +249,168 @@ describe('cardioEffort', () => {
       [weeksAgo(2), 0],
       [LAST, 300],
     ]);
+  });
+});
+
+describe('cardioFigures', () => {
+  /** TODAY is a Sunday, so this week holds only today; the chart's first week is 11 Sundays back. */
+  const at = (day: string, time: string) => new Date(`${day}T${time}:00`).toISOString();
+  const LABELS = new Map([
+    ['cycling', 'Cycling'],
+    ['running', 'running'],
+    ['walking', 'Walking'],
+  ]);
+
+  /** Oura and Peloton cardio over the last year; only Peloton reports output. */
+  function fixture(): CardioRow[] {
+    return [
+      // Today, in the week in progress.
+      row('peloton', TODAY, null, { kind: 'Cycling', durationS: 1800, output: 300, name: 'Ride' }),
+      // Saturday 23:00 and Sunday 00:30: adjacent weeks.
+      row('oura', addDays(TODAY, -8), null, { startedAt: at(addDays(TODAY, -8), '23:00'), kind: 'running', durationS: 1200 }),
+      row('oura', addDays(TODAY, -7), null, { startedAt: at(addDays(TODAY, -7), '00:30'), kind: 'cycling', durationS: 600 }),
+      row('peloton', addDays(TODAY, -7), null, { kind: 'Cycling', durationS: 2400, output: 450 }),
+      // 40 days ago: in 90 days and 1 year, not 30.
+      row('oura', addDays(TODAY, -40), null, { kind: 'walking', durationS: 3600 }),
+      // 200 days ago: only in 1 year, and long before the 12 weeks.
+      row('oura', addDays(TODAY, -200), null, { kind: 'walking', durationS: 7200 }),
+      // No known duration: counted per week, left out of discipline time.
+      row('oura', weeksAgo(3), null, { kind: 'running', durationS: null }),
+    ];
+  }
+
+  test('(a) workouts per week: 12 Sunday weeks ending with this one, Saturday night and Sunday morning apart', () => {
+    const page = cardioFigures(fixture(), LABELS, TODAY);
+    expect(page.weeks).toHaveLength(CARDIO_WEEKS);
+    expect(page.weeks[0]).toMatchObject({ start: weeksAgo(CARDIO_WEEKS - 1), end: addDays(weeksAgo(CARDIO_WEEKS - 1), 6) });
+    const counts = Object.fromEntries(page.weeks.map((w) => [w.start, w.workouts]));
+    expect(counts).toEqual({
+      ...Object.fromEntries(page.weeks.map((w) => [w.start, 0])),
+      [TODAY]: 1,
+      [weeksAgo(1)]: 2,
+      [weeksAgo(2)]: 1,
+      [weeksAgo(3)]: 1,
+      [weekStart(addDays(TODAY, -40))]: 1,
+    });
+    // The workout 200 days ago is before the first week.
+    expect(page.weeks.reduce((n, w) => n + w.workouts, 0)).toBe(6);
+  });
+
+  test('(b) output per week sums the workouts that report it; a week with none has no output', () => {
+    const page = cardioFigures(fixture(), LABELS, TODAY);
+    expect(page.hasOutput).toBe(true);
+    expect(page.weeks.map((w) => w.output)).toEqual([...Array(CARDIO_WEEKS - 2).fill(null), 450, 300]);
+  });
+
+  test('(b) no workout reports output: no output anywhere, never zeros', () => {
+    const page = cardioFigures(
+      fixture().map((r) => ({ ...r, output: null })),
+      LABELS,
+      TODAY,
+    );
+    expect(page.hasOutput).toBe(false);
+    expect(page.weeks.every((w) => w.output === null)).toBe(true);
+  });
+
+  test("(c) time per discipline differs per range, longest first; 'Cycling' and 'cycling' are one", () => {
+    const page = cardioFigures(fixture(), LABELS, TODAY);
+    expect(page.ranges.map((r) => [r.id, r.since])).toEqual([
+      ['30d', addDays(TODAY, -29)],
+      ['90d', addDays(TODAY, -89)],
+      ['1y', addDays(TODAY, -364)],
+    ]);
+    expect(page.disciplines['30d']).toEqual([
+      { key: 'cycling', label: 'Cycling', durationS: 4800, workouts: 3 },
+      { key: 'running', label: 'running', durationS: 1200, workouts: 2 },
+    ]);
+    expect(page.disciplines['90d']).toEqual([
+      { key: 'cycling', label: 'Cycling', durationS: 4800, workouts: 3 },
+      { key: 'walking', label: 'Walking', durationS: 3600, workouts: 1 },
+      { key: 'running', label: 'running', durationS: 1200, workouts: 2 },
+    ]);
+    expect(page.disciplines['1y']).toEqual([
+      { key: 'walking', label: 'Walking', durationS: 10800, workouts: 2 },
+      { key: 'cycling', label: 'Cycling', durationS: 4800, workouts: 3 },
+      { key: 'running', label: 'running', durationS: 1200, workouts: 2 },
+    ]);
+  });
+
+  test('(d) the 20 newest, newest first, from every source', () => {
+    const rows = Array.from({ length: RECENT_CARDIO + 1 }, (_, i) =>
+      row(i % 2 ? 'oura' : 'peloton', addDays(TODAY, -i), null, { vendorId: `v${i}`, kind: 'cycling' }),
+    );
+    const recent = cardioFigures(rows, LABELS, TODAY).recent;
+    expect(recent.map((r) => r.id)).toEqual(rows.slice(0, RECENT_CARDIO).map((r) => `${r.source}:${r.vendorId}`));
+    expect(recent[0]).toMatchObject({ source: 'peloton', sourceLabel: 'Peloton', name: 'Cycling', discipline: 'Cycling' });
+    expect(recent[1]).toMatchObject({ source: 'oura', sourceLabel: 'Oura' });
+  });
+});
+
+describe('cardioPage', () => {
+  function workout(db: Database, source: SourceId, vendorId: string, day: string, kind: string, workoutType: WorkoutType = 'cardio') {
+    const start = noonOf(day);
+    upsertWorkoutSummary(db, {
+      source,
+      vendorId,
+      startedAt: start,
+      endedAt: new Date(Date.parse(start) + 1_800_000).toISOString(),
+      kind,
+      workoutType,
+      name: null,
+      durationS: 1800,
+      calories: null,
+      distanceM: null,
+      avgHr: null,
+      maxHr: null,
+      output: source === 'peloton' ? 200 : null,
+      effort: null,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
+      hrSeries: null,
+      intensity: null,
+    });
+  }
+
+  function fixture(): Database {
+    const db = tempDb();
+    workout(db, 'oura', 'run', TODAY, 'running');
+    workout(db, 'oura', 'walk', weeksAgo(1), 'Walking');
+    workout(db, 'peloton', 'ride', weeksAgo(1), 'cycling');
+    workout(db, 'tonal', 'lift', weeksAgo(1), 'Strength', 'strength');
+    workout(db, 'withings', 'w', weeksAgo(1), 'walking');
+    return db;
+  }
+  const ids = (db: Database, connected: SourceId[]) => cardioPage(db, connected, NOW).recent.map((r) => r.id);
+
+  test('counted cardio records of connected sources only: no strength, no unconnected source', () => {
+    const db = fixture();
+    expect(ids(db, ['oura', 'peloton', 'tonal'])).toEqual(['oura:run', 'oura:walk', 'peloton:ride']);
+    expect(ids(db, ['oura'])).toEqual(['oura:run', 'oura:walk']);
+  });
+
+  test('an unticked kind leaves all four parts, and comes back when ticked again', () => {
+    const db = fixture();
+    const connected: SourceId[] = ['oura', 'peloton'];
+    writeSettings(db, { excludedKinds: ['walking'] });
+    const page = cardioPage(db, connected, NOW);
+    expect(page.weeks.slice(-2).map((w) => [w.workouts, w.output])).toEqual([
+      [1, 200],
+      [1, null],
+    ]);
+    for (const r of page.ranges) expect(page.disciplines[r.id].map((d) => d.key)).toEqual(['cycling', 'running']);
+    expect(page.recent.map((r) => r.id)).toEqual(['oura:run', 'peloton:ride']);
+    writeSettings(db, { excludedKinds: [] });
+    expect(cardioPage(db, connected, NOW).weeks.at(-2)?.workouts).toBe(2);
+  });
+
+  test('nothing connected: 12 empty weeks, no output, empty lists', () => {
+    const page = cardioPage(fixture(), [], NOW);
+    expect(page.weeks).toHaveLength(CARDIO_WEEKS);
+    expect(page.weeks.every((w) => w.workouts === 0 && w.output === null)).toBe(true);
+    expect(page.hasOutput).toBe(false);
+    expect(Object.values(page.disciplines).flat()).toEqual([]);
+    expect(page.recent).toEqual([]);
   });
 });
