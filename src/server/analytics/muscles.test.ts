@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type WorkoutSummary, addDays, openDb, replaceWorkoutSets, upsertWorkoutSummary } from '../db';
-import { MUSCLES, type MuscleId } from '../muscles';
+import { MUSCLES, type MuscleId, type MuscleShares } from '../muscles';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceContext, type SourceId } from '../sources';
 import { tonalAdapter } from '../sources/tonal';
@@ -403,6 +403,16 @@ describe('muscleMap', () => {
     const map = muscleMap(db, ['peloton'], NOW) as MuscleMap;
     const sets = MODERATE_POINTS / POINTS_PER_SET;
     expect(loaded(map)).toEqual({ abs: [oneDecimal(sets * 0.75), 'fresh'], glutes: [oneDecimal(sets * 0.25), 'fresh'] });
+  });
+
+  test('shares stored under an old name read as glutes and unknown names drop out, without a re-sync', () => {
+    const db = tempDb();
+    // As stored before the twelve muscles: adductors was a muscle of its own.
+    const legacy = { adductors: 0.25, glutes: 0.25, abs: 0.5, hip_flexors: 0 } as MuscleShares;
+    store(db, 'peloton', 0, { kind: 'strength', name: 'Full Body Strength', muscleShares: legacy });
+    const map = muscleMap(db, ['peloton'], NOW) as MuscleMap;
+    const sets = MODERATE_POINTS / POINTS_PER_SET;
+    expect(loaded(map)).toEqual({ abs: [oneDecimal(sets * 0.5), 'fresh'], glutes: [oneDecimal(sets * 0.5), 'fresh'] });
   });
 
   test('a max heart rate set in Settings estimates stored heart rate at once, without a re-sync', () => {

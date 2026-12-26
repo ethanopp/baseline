@@ -10,9 +10,10 @@ export function nameKey(name: string): string {
 }
 
 /**
- * The one list of muscles the app knows, in display order. `MuscleId` is derived from it; the
- * soreness figure (web/MuscleMap.tsx, which also owns where each is drawn), the activity loads
- * and Tonal's movement names all use these ids. A draft, to correct from what real movement data names.
+ * The one list of muscles the app knows, in display order: Tonal's twelve and no others; every
+ * other name from any source maps into one of them through ALIASES. `MuscleId` is derived from it;
+ * the soreness figure (web/MuscleMap.tsx, which also owns where each is drawn), the activity loads
+ * and Tonal's movement names all use these ids.
  */
 export const MUSCLES = [
   { id: 'chest', label: 'Chest' },
@@ -23,7 +24,6 @@ export const MUSCLES = [
   { id: 'abs', label: 'Abs' },
   { id: 'obliques', label: 'Obliques' },
   { id: 'quads', label: 'Quads' },
-  { id: 'adductors', label: 'Adductors' },
   { id: 'back', label: 'Back' },
   { id: 'glutes', label: 'Glutes' },
   { id: 'hamstrings', label: 'Hamstrings' },
@@ -52,8 +52,6 @@ const ALIASES: Readonly<Record<string, MuscleId>> = {
   oblique: 'obliques',
   quadriceps: 'quads',
   quad: 'quads',
-  adductor: 'adductors',
-  innerthighs: 'adductors',
   // One Back muscle, as Tonal reports it. The old ids (traps, lats, lowerBack) stay here so sets
   // stored with them before the change still read as back.
   trapezius: 'back',
@@ -68,6 +66,13 @@ const ALIASES: Readonly<Record<string, MuscleId>> = {
   midback: 'back',
   // Peloton's `hips` is hip-dominant and abduction work (bridges, thrusts, lateral moves): glute work.
   hips: 'glutes',
+  // Tonal has no adductors or abductors: inner and outer thigh work is glute work, and sets or
+  // shares stored with `adductors` before the change read as glutes.
+  adductor: 'glutes',
+  adductors: 'glutes',
+  abductor: 'glutes',
+  abductors: 'glutes',
+  innerthighs: 'glutes',
   glute: 'glutes',
   hamstring: 'hamstrings',
   hams: 'hamstrings',
@@ -103,7 +108,7 @@ export function sharesOf(named: readonly { name: string; weight: number }[]): Mu
   return Object.fromEntries([...weights].map(([m, w]) => [m, w / total])) as MuscleShares;
 }
 
-const LOWER_BODY: readonly MuscleId[] = ['quads', 'adductors', 'glutes', 'hamstrings', 'calves'];
+const LOWER_BODY: readonly MuscleId[] = ['quads', 'glutes', 'hamstrings', 'calves'];
 const ARMS: readonly MuscleId[] = ['biceps', 'triceps', 'forearms'];
 
 /**

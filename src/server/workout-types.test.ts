@@ -53,8 +53,15 @@ test('reported muscle weights become shares of 1: names of one muscle add up, un
   expect(sharesOf([])).toBeNull();
 });
 
+test("Tonal's twelve muscles and no others: inner and outer thigh names, old adductors too, are glutes", () => {
+  expect(MUSCLES.map((m) => m.label)).toEqual([
+    'Chest', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abs', 'Obliques', 'Quads', 'Back', 'Glutes', 'Hamstrings', 'Calves',
+  ]);
+  for (const name of ['adductors', 'Adductor', 'inner_thighs', 'abductors', 'Abductor', 'hips']) expect(muscleOf(name)).toBe('glutes');
+});
+
 const UPPER = ['chest', 'shoulders', 'biceps', 'triceps', 'forearms', 'back'];
-const LOWER = ['quads', 'adductors', 'glutes', 'hamstrings', 'calves'];
+const LOWER = ['quads', 'glutes', 'hamstrings', 'calves'];
 /** In MUSCLES order, as musclesInTitle returns them. */
 const ordered = (ids: string[]) => ALL_MUSCLES.filter((m) => ids.includes(m));
 
