@@ -172,13 +172,35 @@ describe('each measure', () => {
     expect(lead([oura, copy])).toBe('oura');
   });
 
-  test("a ranking change changes the values and the lead but never the workout's id", () => {
+  test("a ranking change changes the values but never the workout's id", () => {
     const records = [rec('peloton', 'p', 0, 30, { avg_hr: 150 }), rec('oura', 'o', 60, 30, { avg_hr: 140 })];
     const before = merge(records)[0];
-    const after = merge(records, { heartRate: ['peloton'], duration: ['oura'] })[0];
-    expect([before?.avg_hr, before?.source]).toEqual([140, 'peloton']);
-    expect([after?.avg_hr, after?.source]).toEqual([150, 'oura']);
+    const after = merge(records, { heartRate: ['peloton'] })[0];
+    expect(before?.avg_hr).toBe(140);
+    expect(after?.avg_hr).toBe(150);
     expect(after?.id).toBe(before?.id as string);
+  });
+
+  test('only the Workout name rank picks the lead: ranking a figure, Duration included, never renames a workout', () => {
+    const peloton = rec('peloton', 'p', 0, 30, { name: '30 min Tempo Run', duration_s: 1800 });
+    const oura = rec('oura', 'o', 60, 30, { name: 'Running', duration_s: 1790 });
+    const figuresFirst = Object.fromEntries(MEASURES.filter((m) => m.id !== 'workoutName').map((m) => [m.id, ['oura']]));
+    expect(merge([peloton, oura], figuresFirst)[0]).toMatchObject({
+      source: 'peloton',
+      name: '30 min Tempo Run',
+      started_at: peloton.started_at,
+      duration_s: 1790,
+      duration_s_source: 'oura',
+    });
+    expect(merge([peloton, oura], { workoutName: ['oura'] })[0]).toMatchObject({
+      source: 'oura',
+      name: 'Running',
+      started_at: oura.started_at,
+      duration_s: 1800,
+    });
+    // An imported copy is never the name, whatever the rank.
+    const copy = rec('peloton', 'c', 0, 30, { imported: 1, name: 'Imported' });
+    expect(merge([copy, oura], { workoutName: ['peloton'] })[0]?.source).toBe('oura');
   });
 
   test("the lead's excluded flag is the workout's", () => {

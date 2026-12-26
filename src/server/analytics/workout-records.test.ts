@@ -159,8 +159,10 @@ describe('merged workouts', () => {
     const db = session();
     writeSettings(db, { measureSources: { heartRate: ['peloton', 'oura'], duration: ['oura', 'peloton'] } });
     expect(merged(db)).toEqual([
-      expect.objectContaining({ id: 'oura:o', source: 'oura', avg_hr: 130, avg_hr_source: 'peloton', duration_s: 1790 }),
+      expect.objectContaining({ id: 'oura:o', source: 'peloton', avg_hr: 130, avg_hr_source: 'peloton', duration_s: 1790 }),
     ]);
+    writeSettings(db, { measureSources: { workoutName: ['oura', 'peloton'] } });
+    expect(merged(db)).toEqual([expect.objectContaining({ id: 'oura:o', source: 'oura', name: null, duration_s: 1800 })]);
   });
 
   test("unticking the lead's kind excludes the merged workout; History's relation still lists it, marked", () => {

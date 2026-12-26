@@ -88,8 +88,9 @@ export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
  * Per measure, members rank by the measure's order (`effectiveOrder`: the person's override, then
  * the shipped default), except that an imported copy always ranks below every original. The lead,
  * whose identity (source, times, kind, name, muscles, excluded) the workout takes, is the best by
- * duration: with shipped defaults Tonal, then Peloton's own recordings, then Oura and the rest, then
- * imported copies. A workout of one record is that record as it is.
+ * the Workout name measure, its own row in Measure sources: with shipped defaults Tonal, then
+ * Peloton's own recordings, then Oura and the rest, then imported copies, whatever the figures'
+ * ranks. A workout of one record is that record as it is.
  */
 export function mergeWorkouts(records: readonly MergeRecord[], overrides: Overrides): MergedWorkout[] {
   const sorted = [...records].sort(
@@ -127,7 +128,7 @@ export function mergeWorkouts(records: readonly MergeRecord[], overrides: Overri
 
   return groups.map((members) => {
     const first = members[0] as MergeRecord;
-    const lead = ranked(members, 'duration')[0] as MergeRecord;
+    const lead = ranked(members, 'workoutName')[0] as MergeRecord;
     const out: Record<string, unknown> = {
       ...lead,
       id: `${first.source}:${first.vendor_id}`,
