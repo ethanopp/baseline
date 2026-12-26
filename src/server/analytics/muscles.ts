@@ -13,7 +13,6 @@ import {
 import { type MaxHeartRate, readSettings } from '../settings';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { muscleLoads } from '../workout-types';
-import { SESSION_ORDER, effectiveOrder, resolve } from './measures';
 import {
   AGE_MAX_HR,
   EFFORT_NORMAL,
@@ -27,7 +26,7 @@ import {
   ZONE_POINTS_PER_MIN,
   levelOf,
 } from './muscle-load';
-import { type Relation, connectedWorkouts, countedWorkouts, oneRecordPerSession } from './workout-records';
+import { type Relation, connectedWorkouts, countedWorkouts } from './workout-records';
 
 /**
  * How a workout's sets were found: counted from its recorded sets, or estimated from its ranked
@@ -36,7 +35,7 @@ import { type Relation, connectedWorkouts, countedWorkouts, oneRecordPerSession 
 export type MuscleBasis = 'recorded' | 'effort' | 'heartRate' | 'duration';
 
 export type MuscleWorkout = {
-  /** `${source}:${vendorId}`, unique across sources. */
+  /** The merged workout's id (workout-records.ts). */
   id: string;
   source: SourceId;
   sourceLabel: string;
@@ -61,39 +60,36 @@ export type MuscleLoad = {
 /** Every muscle in MUSCLES order. */
 export type MuscleMap = { muscles: MuscleLoad[] };
 
-/** A workout as stored in the common workout table. */
+/** A counted (merged) workout, as `countedWorkouts` gives it. */
 export type LoadRow = {
+  id: string;
+  /** The lead record's source. */
   source: SourceId;
-  vendorId: string;
   startedAt: string;
-  endedAt: string;
   durationS: number | null;
   kind: string;
   name: string | null;
+  /** The ranked effort, and the source it came from (null when no member has one). */
   effort: number | null;
+  effortSource: SourceId | null;
   hrSeries: [number, number][] | null;
   intensity: Intensity | null;
   muscleShares: MuscleShares | null;
 };
 
 export type LoadInput = {
-  /** Every counted workout; where records of two sources overlap, only the one first in `sessionOrder` counts. */
+  /** Every counted workout, each session once. */
   workouts: readonly LoadRow[];
-  /** Each workout's recorded sets, by `${source}:${vendorId}`: the muscles of each set. */
+  /** Each workout's recorded sets, by workout id: the muscles of each set. */
   sets: ReadonlyMap<string, readonly (readonly MuscleId[])[]>;
   /** Each source's stored efforts, for comparing a workout with its source's usual effort. */
   effortHistory: Partial<Record<SourceId, readonly { startedAt: string; effort: number }[]>>;
-  /** Sources best first for effort, from the measure resolver. */
-  effortOrder: readonly SourceId[];
-  /** Sources best first for standing for a session two recorded (SESSION_ORDER). */
-  sessionOrder: readonly SourceId[];
   maxHeartRate: MaxHeartRate | null;
   /** Server-local `YYYY-MM-DD`. */
   today: string;
 };
 
 const DAY_MS = 86_400_000;
-const keyOf = (w: { source: string; vendorId: string }) => `${w.source}:${w.vendorId}`;
 const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 
 /** The first day that counts: today and the WINDOW_DAYS - 1 days before it. */
@@ -117,10 +113,9 @@ function median(values: number[]): number {
 
 /** Points from the ranked effort against its source's median over the days before; null without enough history. */
 function effortPoints(w: LoadRow, input: LoadInput): number | null {
-  const won = resolve(input.effortOrder, { [w.source]: w.effort });
-  if (!won) return null;
+  if (w.effort === null || w.effortSource === null) return null;
   const start = Date.parse(w.startedAt);
-  const prior = (input.effortHistory[won.source] ?? [])
+  const prior = (input.effortHistory[w.effortSource] ?? [])
     .filter((h) => {
       const t = Date.parse(h.startedAt);
       return t < start && t >= start - EFFORT_NORMAL.days * DAY_MS;
@@ -128,7 +123,7 @@ function effortPoints(w: LoadRow, input: LoadInput): number | null {
     .map((h) => h.effort);
   if (prior.length < EFFORT_NORMAL.minWorkouts) return null;
   const usual = median(prior);
-  return usual > 0 ? (won.value / usual) * MODERATE_POINTS : null;
+  return usual > 0 ? (w.effort / usual) * MODERATE_POINTS : null;
 }
 
 /** Points from minutes in each heart-rate zone; each sample stands for an equal share of the workout. */
@@ -183,7 +178,7 @@ export function muscleSplit(
 
 /** The sets one workout puts on each muscle, and how they were found; null when it loads none. */
 function workoutLoad(w: LoadRow, input: LoadInput): { basis: MuscleBasis; sets: Map<MuscleId, number> } | null {
-  const split = muscleSplit(w, input.sets.get(keyOf(w)) ?? []);
+  const split = muscleSplit(w, input.sets.get(w.id) ?? []);
   if (!split) return null;
   if (split.from === 'recorded') return { basis: 'recorded', sets: split.sets };
   let basis: MuscleBasis = 'effort';
@@ -215,9 +210,10 @@ export const parseShares = (json: string | null, owner: MuscleNames): MuscleShar
       );
 
 /**
- * The recorded sets of the workouts in `relation` started at or after `fromIso`, by
- * `${source}:${vendorId}`: each set's muscles, in order. The stored names are read through
- * `muscleOf` with the owner's choices, so a change of mapping reaches history with no re-sync.
+ * The recorded sets of the merged workouts in `relation` started at or after `fromIso`, by workout
+ * id: each set's muscles, in order, from whichever of its members recorded them. The stored names
+ * are read through `muscleOf` with the owner's choices, so a change of mapping reaches history
+ * with no re-sync.
  */
 export function recordedSets(
   db: Database,
@@ -227,31 +223,29 @@ export function recordedSets(
 ): Map<string, MuscleId[][]> {
   const sets = new Map<string, MuscleId[][]>();
   for (const s of db
-    .query<{ source: string; vendorId: string; muscles: string }, string[]>(
-      `SELECT s.source, s.vendor_id AS vendorId, s.muscles FROM workout_sets s
-       JOIN ${relation.sql} w ON w.source = s.source AND w.vendor_id = s.vendor_id
-       WHERE w.started_at >= ? ORDER BY s.idx`,
+    .query<{ id: string; muscles: string }, string[]>(
+      `SELECT w.id, s.muscles FROM ${relation.sql} w, json_each(w.members) m
+       JOIN workout_sets s ON s.source = json_extract(m.value, '$.source') AND s.vendor_id = json_extract(m.value, '$.vendorId')
+       WHERE w.started_at >= ? ORDER BY s.source, s.idx`,
     )
     .all(...relation.params, fromIso)) {
-    const list = sets.get(keyOf(s)) ?? [];
+    const list = sets.get(s.id) ?? [];
     const names = JSON.parse(s.muscles) as string[];
     list.push([...new Set(names.map((n) => muscleOf(n, owner)).filter((m) => m !== null))]);
-    sets.set(keyOf(s), list);
+    sets.set(s.id, list);
   }
   return sets;
 }
 
 /**
  * Per muscle, the sets of the workouts started today or in the WINDOW_DAYS - 1 server-local days
- * before, each session once (oneRecordPerSession).
+ * before.
  */
 export function muscleLoad(input: LoadInput): MuscleMap {
   const from = firstDay(input.today);
   const totals = new Map<MuscleId, number>();
   const byMuscle = new Map<MuscleId, MuscleWorkout[]>();
-  const newestFirst = oneRecordPerSession(input.workouts, input.sessionOrder).sort(
-    (a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt),
-  );
+  const newestFirst = [...input.workouts].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
   for (const w of newestFirst) {
     const day = localDate(new Date(w.startedAt));
     if (day < from || day > input.today) continue;
@@ -261,7 +255,7 @@ export function muscleLoad(input: LoadInput): MuscleMap {
       totals.set(m, (totals.get(m) ?? 0) + sets);
       const list = byMuscle.get(m) ?? [];
       list.push({
-        id: keyOf(w),
+        id: w.id,
         source: w.source,
         sourceLabel: sourceLabel(w.source),
         name: w.name ?? w.kind,
@@ -308,8 +302,8 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
   const w = countedWorkouts(db, connected);
   const rows = db
     .query<Omit<LoadRow, 'hrSeries' | 'muscleShares'> & { hrSeries: string | null; muscleShares: string | null }, string[]>(
-      `SELECT source, vendor_id AS vendorId, started_at AS startedAt, ended_at AS endedAt, duration_s AS durationS,
-         kind, name, effort, hr_series AS hrSeries, intensity, muscle_shares AS muscleShares
+      `SELECT id, source, started_at AS startedAt, duration_s AS durationS, kind, name, effort,
+         effort_source AS effortSource, hr_series AS hrSeries, intensity, muscle_shares AS muscleShares
        FROM ${w.sql} w WHERE started_at >= ?`,
     )
     .all(...w.params, fetchFrom.toISOString())
@@ -322,13 +316,14 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     );
 
   const historyFrom = new Date(fetchFrom.getTime() - EFFORT_NORMAL.days * DAY_MS).toISOString();
+  // Each source's own records: a usual effort is measured on that source's scale.
   const effortHistory: Partial<Record<SourceId, { startedAt: string; effort: number }[]>> = {};
   for (const h of db
     .query<{ source: SourceId; startedAt: string; effort: number }, string[]>(
-      `SELECT source, started_at AS startedAt, effort FROM ${w.sql} w
-       WHERE effort IS NOT NULL AND started_at >= ?`,
+      `SELECT source, started_at AS startedAt, effort FROM ${all.sql} w
+       WHERE NOT excluded AND effort IS NOT NULL AND started_at >= ?`,
     )
-    .all(...w.params, historyFrom)) {
+    .all(...all.params, historyFrom)) {
     (effortHistory[h.source] ??= []).push(h);
   }
 
@@ -338,8 +333,6 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     workouts: rows,
     sets,
     effortHistory,
-    effortOrder: effectiveOrder('effort', settings.measureSources),
-    sessionOrder: SESSION_ORDER,
     maxHeartRate: settings.maxHeartRate,
     today,
   });

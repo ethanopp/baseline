@@ -8,10 +8,7 @@ import { countedWorkouts } from './workout-records';
 /** The heatmap shows this many weeks: the current one and the 51 full weeks before it. */
 export const ACTIVITY_WEEKS = 52;
 
-/**
- * One workout as the heatmap reads it. A plain record, so merged workouts (Phase 6) can be passed
- * in place of the raw common records without changing anything here.
- */
+/** One counted workout as the heatmap reads it; a session two sources recorded is one. */
 export type ActivityWorkout = {
   source: string;
   startedAt: string;
@@ -34,9 +31,9 @@ export type ActivityYear = {
   /** Every day from the Sunday 51 weeks before this week's to today, oldest first. */
   days: ActivityDay[];
   /**
-   * Workout records this week (from Sunday), this calendar month and this calendar year, to today;
-   * `bySource` splits them per source, in SOURCES order, when this year's records come from two or
-   * more sources, and is empty otherwise.
+   * Workouts this week (from Sunday), this calendar month and this calendar year, to today;
+   * `bySource` splits them per source (a merged workout's lead source), in SOURCES order, when this
+   * year's workouts come from two or more sources, and is empty otherwise.
    */
   counts: {
     week: number;
@@ -57,7 +54,7 @@ function bounds(now: Date) {
 /**
  * The trailing 52 weeks of training: each server-local day's minutes (the records' `durationS`,
  * the same figure the KPI bar's training time sums) and shading level, with its workouts, and how
- * many workouts fall in this week, month and year. Every record given is counted as it is.
+ * many workouts fall in this week, month and year. Every workout given is counted as it is.
  */
 export function activityYear(workouts: readonly ActivityWorkout[], now: Date): ActivityYear {
   const { today, week, start, yearStart } = bounds(now);

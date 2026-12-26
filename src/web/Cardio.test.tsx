@@ -27,8 +27,8 @@ const noonOf = (day: string) => new Date(`${day}T12:00:00`).toISOString();
 
 let seq = 0;
 const row = (source: SourceId, daysAgo: number, extra: Partial<CardioRow> = {}): CardioRow => ({
+  id: `${source}:v${++seq}`,
   source,
-  vendorId: `v${++seq}`,
   startedAt: noonOf(addDays(TODAY, -daysAgo)),
   name: null,
   kind: 'cycling',
@@ -37,6 +37,7 @@ const row = (source: SourceId, daysAgo: number, extra: Partial<CardioRow> = {}):
   avgHr: null,
   output: null,
   effort: null,
+  effortSource: null,
   ...extra,
 });
 

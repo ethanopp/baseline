@@ -1,9 +1,9 @@
 import type { Database } from 'bun:sqlite';
 import { addDays, localDate, weekStart } from '../db';
 import type { SourceId } from '../sources';
-import { MEASURES, overridesIn, reportingSources, resolve, SESSION_ORDER } from './measures';
+import { MEASURES, overridesIn, reportingSources, resolve } from './measures';
 import { measureReadings, type Reading, workoutSources } from './overview';
-import { countedWorkouts, oneRecordPerSession } from './workout-records';
+import { countedWorkouts } from './workout-records';
 
 /** The Weekly view shows this many Sunday-started weeks: the current one and the full weeks before it. */
 export const WEEKLY_WEEKS = 12;
@@ -26,11 +26,8 @@ type Column = (typeof WEEKLY_COLUMNS)[number];
 type ColumnId = Column['id'];
 type WeeklyMeasureId = Extract<Column['figure'], { kind: 'measure' }>['measure'];
 
-/**
- * One workout as the Weekly view reads it. A plain record, so merged workouts (Phase 6) can be
- * passed in place of the raw common records without changing anything here.
- */
-export type WeeklyWorkout = { source: SourceId; startedAt: string; endedAt: string; durationS: number | null };
+/** One counted workout as the Weekly view reads it; a session two sources recorded is one. */
+export type WeeklyWorkout = { startedAt: string; durationS: number | null };
 
 /** One measure's connected reporting sources, best first, and its readings oldest first. */
 export type WeeklyMeasure = { sources: readonly SourceId[]; readings: readonly Reading[] };
@@ -40,8 +37,6 @@ export type WeeklyInput = {
   today: string;
   /** Null when no connected source records workouts: no workout columns. */
   workouts: readonly WeeklyWorkout[] | null;
-  /** Which source's record stands for a session two sources recorded. */
-  sessionOrder: readonly SourceId[];
   /** A measure left out has no column. */
   measures: Partial<Record<WeeklyMeasureId, WeeklyMeasure>>;
 };
@@ -92,14 +87,13 @@ function measureFigure(agg: 'mean' | 'change', m: WeeklyMeasure, start: string, 
 
 /**
  * The last WEEKLY_WEEKS Sunday-started weeks, newest first, with a column for each figure the
- * connected sources provide. Workouts count each session once (`oneRecordPerSession`) and add up
- * each kept record's own duration; a week with nothing for a column has null, never zero.
+ * connected sources provide. Workouts are the counted (merged) workouts, and training adds up their
+ * durations; a week with nothing for a column has null, never zero.
  */
 export function weeklyTable(input: WeeklyInput): Weekly {
   const { today, workouts, measures } = input;
   const first = firstWeek(today);
-  const kept = workouts ? oneRecordPerSession(workouts, input.sessionOrder) : [];
-  const workoutWeeks = byKey(kept, (w) => {
+  const workoutWeeks = byKey(workouts ?? [], (w) => {
     const day = localDate(new Date(w.startedAt));
     return day > today ? '' : weekStart(day);
   });
@@ -144,8 +138,7 @@ export function weekly(db: Database, connected: readonly SourceId[], now: Date):
     const w = countedWorkouts(db, connected);
     workouts = db
       .query<WeeklyWorkout, string[]>(
-        `SELECT source, started_at AS startedAt, ended_at AS endedAt, duration_s AS durationS FROM ${w.sql} w
-         WHERE started_at >= ?`,
+        `SELECT started_at AS startedAt, duration_s AS durationS FROM ${w.sql} w WHERE started_at >= ?`,
       )
       .all(...w.params, fetchFrom);
   }
@@ -163,6 +156,6 @@ export function weekly(db: Database, connected: readonly SourceId[], now: Date):
     measures[f.measure] = { sources, readings: measureReadings(db, storage, connected, span) };
   }
 
-  const table = weeklyTable({ today, workouts, sessionOrder: SESSION_ORDER, measures });
+  const table = weeklyTable({ today, workouts, measures });
   return table.columns.length ? table : null;
 }

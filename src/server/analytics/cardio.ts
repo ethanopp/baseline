@@ -26,7 +26,7 @@ export type CardioRangeId = (typeof CARDIO_RANGES)[number]['id'];
 export type EffortStatus = 'above' | 'within' | 'below';
 
 export type EffortWorkout = {
-  /** `${source}:${vendorId}`, unique across sources. */
+  /** The merged workout's id (workout-records.ts). */
   id: string;
   source: SourceId;
   sourceLabel: string;
@@ -35,7 +35,7 @@ export type EffortWorkout = {
   startedAt: string;
   durationS: number | null;
   avgHr: number | null;
-  /** Only the chart source's effort; a workout from another source has none, so scales never mix. */
+  /** Only an effort the chart source supplied; any other has none, so scales never mix. */
   effort: number | null;
 };
 
@@ -62,10 +62,11 @@ export type CardioEffort = {
   weeks: EffortWeek[];
 };
 
-/** A cardio workout record as stored in the common workout table. */
+/** A counted (merged) cardio workout, as `countedWorkouts` gives it. */
 export type CardioRow = {
+  id: string;
+  /** The lead record's source. */
   source: SourceId;
-  vendorId: string;
   startedAt: string;
   name: string | null;
   kind: string;
@@ -74,19 +75,21 @@ export type CardioRow = {
   avgHr: number | null;
   /** Total work in kJ, where the source reports it. */
   output: number | null;
+  /** The ranked effort, and the source it came from (null when no member has one). */
   effort: number | null;
+  effortSource: SourceId | null;
 };
 
 /**
- * The counted cardio workout records of the connected sources, from `from` (an ISO time) on, or
+ * The counted cardio workouts of the connected sources, from `from` (an ISO time) on, or
  * all of them. The one selection of cardio records: the effort card and the Cardio page read it.
  */
 function cardioRows(db: Database, connected: readonly SourceId[], from: string | null): CardioRow[] {
   const w = countedWorkouts(db, connected);
   return db
     .query<CardioRow, string[]>(
-      `SELECT source, vendor_id AS vendorId, started_at AS startedAt, name, kind, duration_s AS durationS,
-         distance_m AS distanceM, avg_hr AS avgHr, output, effort
+      `SELECT id, source, started_at AS startedAt, name, kind, duration_s AS durationS,
+         distance_m AS distanceM, avg_hr AS avgHr, output, effort, effort_source AS effortSource
        FROM ${w.sql} w WHERE workout_type = 'cardio'${from === null ? '' : ' AND started_at >= ?'}`,
     )
     .all(...w.params, ...(from === null ? [] : [from]));
@@ -128,8 +131,8 @@ const latestWeek = (today: string) => addDays(weekStart(today), -7);
 const earliestWeek = (today: string) => addDays(latestWeek(today), -7 * (CHART_WEEKS - 1 + USUAL_RANGE.weeks));
 
 /**
- * The chart's weeks, from cardio workout rows of connected sources. Each week sums the `chart`
- * source's effort; other sources' workouts are listed without an effort. Weeks start no earlier
+ * The chart's weeks, from counted cardio workouts. Each week sums the efforts the `chart` source
+ * supplied; other workouts are listed without an effort. Weeks start no earlier
  * than the one holding `firstEffortDay` (the chart source's first stored effort), so a new source
  * never drags the usual range to zero. At most CHART_WEEKS weeks, ending with the last complete
  * week before `today`.
@@ -146,7 +149,7 @@ export function weeklyEffort(
   for (let w = first; w <= latestWeek(today); w = addDays(w, 7)) byWeek.set(w, []);
   for (const r of [...rows].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))) {
     byWeek.get(weekStart(localDate(new Date(r.startedAt))))?.push({
-      id: `${r.source}:${r.vendorId}`,
+      id: r.id,
       source: r.source,
       sourceLabel: sourceLabel(r.source),
       name: r.name ?? r.kind,
@@ -154,7 +157,7 @@ export function weeklyEffort(
       startedAt: r.startedAt,
       durationS: r.durationS,
       avgHr: r.avgHr,
-      effort: r.source === chart ? r.effort : null,
+      effort: r.effortSource === chart ? r.effort : null,
     });
   }
   const weeks: EffortWeek[] = [];
@@ -181,7 +184,7 @@ export function cardioEffort(db: Database, connected: readonly SourceId[], now: 
   const w = countedWorkouts(db, connected);
   const first = db
     .query<{ at: string | null }, string[]>(
-      `SELECT MIN(started_at) AS at FROM ${w.sql} w WHERE source = ? AND effort IS NOT NULL`,
+      `SELECT MIN(started_at) AS at FROM ${w.sql} w WHERE effort_source = ? AND effort IS NOT NULL`,
     )
     .get(...w.params, chart)?.at;
   // A day before the first week, so a DST shift never drops a workout; the week filter is exact.
@@ -207,7 +210,7 @@ export type CardioWeek = {
 export type DisciplineTime = { key: string; label: string; durationS: number; workouts: number };
 
 export type RecentCardio = {
-  /** `${source}:${vendorId}`, unique across sources. */
+  /** The merged workout's id (workout-records.ts). */
   id: string;
   source: SourceId;
   sourceLabel: string;
@@ -278,7 +281,7 @@ export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<st
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
     .slice(0, RECENT_CARDIO)
     .map((r) => ({
-      id: `${r.source}:${r.vendorId}`,
+      id: r.id,
       source: r.source,
       sourceLabel: sourceLabel(r.source),
       name: r.name ?? label(r.kind),

@@ -39,9 +39,10 @@ const noonOf = (day: string) => new Date(`${day}T12:00:00`).toISOString();
 const weeksAgo = (n: number) => addDays(TODAY, -7 * n);
 
 let seq = 0;
+/** A counted workout of one record; its effort is its own source's. */
 const row = (source: SourceId, day: string, effort: number | null, extra: Partial<CardioRow> = {}): CardioRow => ({
+  id: `${source}:${source}-${++seq}`,
   source,
-  vendorId: `${source}-${++seq}`,
   startedAt: noonOf(day),
   name: null,
   kind: 'cycling',
@@ -50,6 +51,7 @@ const row = (source: SourceId, day: string, effort: number | null, extra: Partia
   avgHr: 132,
   output: null,
   effort,
+  effortSource: effort === null ? null : source,
   ...extra,
 });
 
@@ -196,7 +198,7 @@ describe('cardioEffort', () => {
 
   test('Peloton connected with effort is the chart; strength workouts are never listed', () => {
     const db = tempDb();
-    workout(db, 'oura', LAST, null);
+    workout(db, 'oura', addDays(LAST, 1), null);
     workout(db, 'peloton', weeksAgo(2), 200);
     workout(db, 'peloton', LAST, 300);
     workout(db, 'peloton', LAST, 400, 'strength');
@@ -207,8 +209,8 @@ describe('cardioEffort', () => {
       [LAST, 300],
     ]);
     expect(chart?.weeks.at(-1)?.workouts.map((w) => [w.source, w.effort])).toEqual([
-      ['oura', null],
       ['peloton', 300],
+      ['oura', null],
     ]);
   });
 
@@ -337,10 +339,10 @@ describe('cardioFigures', () => {
 
   test('(d) the 20 newest, newest first, from every source', () => {
     const rows = Array.from({ length: RECENT_CARDIO + 1 }, (_, i) =>
-      row(i % 2 ? 'oura' : 'peloton', addDays(TODAY, -i), null, { vendorId: `v${i}`, kind: 'cycling' }),
+      row(i % 2 ? 'oura' : 'peloton', addDays(TODAY, -i), null, { kind: 'cycling' }),
     );
     const recent = cardioFigures(rows, LABELS, TODAY).recent;
-    expect(recent.map((r) => r.id)).toEqual(rows.slice(0, RECENT_CARDIO).map((r) => `${r.source}:${r.vendorId}`));
+    expect(recent.map((r) => r.id)).toEqual(rows.slice(0, RECENT_CARDIO).map((r) => r.id));
     expect(recent[0]).toMatchObject({ source: 'peloton', sourceLabel: 'Peloton', name: 'Cycling', discipline: 'Cycling' });
     expect(recent[1]).toMatchObject({ source: 'oura', sourceLabel: 'Oura' });
   });
@@ -376,7 +378,7 @@ describe('cardioPage', () => {
   function fixture(): Database {
     const db = tempDb();
     workout(db, 'oura', 'run', TODAY, 'running');
-    workout(db, 'oura', 'walk', weeksAgo(1), 'Walking');
+    workout(db, 'oura', 'walk', addDays(weeksAgo(1), 1), 'Walking');
     workout(db, 'peloton', 'ride', weeksAgo(1), 'cycling');
     workout(db, 'tonal', 'lift', weeksAgo(1), 'Strength', 'strength');
     workout(db, 'withings', 'w', weeksAgo(1), 'walking');

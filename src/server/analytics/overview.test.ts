@@ -178,15 +178,16 @@ describe('change', () => {
 });
 
 describe('workouts', () => {
-  test('every connected source\'s records count as they are, overlapping or not; disconnected ones do not', () => {
+  test('a session two connected sources recorded counts once; disconnected sources count nothing', () => {
     const db = tempDb();
     workout(db, 'oura', 3, 1800);
     workout(db, 'tonal', 3, 1800);
+    workout(db, 'oura', 4, 1200);
     workout(db, 'tonal', 40, 3600);
-    workout(db, 'peloton', 3, 1800);
+    workout(db, 'peloton', 5, 1800);
     const tiles = kpiTiles(db, ['oura', 'tonal'], NOW);
     expect(tile(tiles, 'workouts')).toMatchObject({ value: 2, change: 100, source: null });
-    expect(tile(tiles, 'trainingTime')).toMatchObject({ value: 3600, change: 0, source: null });
+    expect(tile(tiles, 'trainingTime')).toMatchObject({ value: 3000, change: -17, source: null });
   });
 
   test('an unticked kind leaves the count, training time and volume; a vendor score stays; ticking brings it back', () => {

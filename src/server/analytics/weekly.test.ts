@@ -7,7 +7,6 @@ import { openDb, weekStart } from '../db';
 import { nameKey } from '../muscles';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
-import { SESSION_ORDER } from './measures';
 import type { Reading } from './overview';
 import { BUSY_DURATIONS, BUSY_WEEK, EMPTY_WEEK, NOW, at, seedAllSources, workout } from './weekly.fixture';
 import { WEEKLY_WEEKS, type Weekly, type WeeklyInput, type WeeklyWorkout, weekly, weeklyTable } from './weekly';
@@ -24,14 +23,11 @@ afterEach(() => {
 
 const TODAY = '2026-06-17';
 
-const row = (source: SourceId, day: string, hour: number, minutes: number, durationS: number | null = minutes * 60, minute = 0): WeeklyWorkout => {
-  const startedAt = at(day, hour, minute);
-  return { source, startedAt, endedAt: new Date(Date.parse(startedAt) + minutes * 60_000).toISOString(), durationS };
-};
+const row = (day: string, hour: number, durationS: number | null): WeeklyWorkout => ({ startedAt: at(day, hour), durationS });
 const reading = (source: SourceId, day: string, value: number): Reading => ({ source, day, at: at(day, 7), value });
 
 const table = (extra: Partial<WeeklyInput>) =>
-  weeklyTable({ today: TODAY, workouts: null, sessionOrder: SESSION_ORDER, measures: {}, ...extra });
+  weeklyTable({ today: TODAY, workouts: null, measures: {}, ...extra });
 const week = (w: Weekly | null, start: string) => w?.weeks.find((x) => x.start === start)?.values;
 
 describe('weeks', () => {
@@ -47,24 +43,19 @@ describe('weeks', () => {
 });
 
 describe('training', () => {
-  test('a session two sources recorded counts once, with the kept record’s duration', () => {
-    const w = table({ workouts: [row('tonal', '2026-06-09', 9, 45), row('oura', '2026-06-09', 9, 30, 1800, 10)] });
-    expect(week(w, BUSY_WEEK)).toMatchObject({ workouts: 1, trainingS: 2700 });
-  });
-
-  test('back to back sessions count twice and their minutes add up', () => {
-    const w = table({ workouts: [row('tonal', '2026-06-09', 9, 45), row('oura', '2026-06-09', 9, 30, 1800, 45)] });
+  test('each workout counts and its minutes add up', () => {
+    const w = table({ workouts: [row('2026-06-09', 9, 2700), row('2026-06-10', 9, 1800)] });
     expect(week(w, BUSY_WEEK)).toMatchObject({ workouts: 2, trainingS: 4500 });
   });
 
   test('a week with no workouts is a dash in both columns; a workout without a duration counts but adds no minutes', () => {
-    const w = table({ workouts: [row('peloton', '2026-06-15', 8, 20, null)] });
+    const w = table({ workouts: [row('2026-06-15', 8, null)] });
     expect(week(w, '2026-06-14')).toEqual({ workouts: 1, trainingS: null });
     expect(week(w, BUSY_WEEK)).toEqual({ workouts: null, trainingS: null });
   });
 
   test('workouts before the first week or after today are left out', () => {
-    const w = table({ workouts: [row('tonal', '2026-03-28', 9, 30), row('tonal', '2026-06-18', 9, 30)] });
+    const w = table({ workouts: [row('2026-03-28', 9, 1800), row('2026-06-18', 9, 1800)] });
     expect(w.weeks.every((x) => x.values.workouts === null)).toBe(true);
   });
 
@@ -112,6 +103,20 @@ describe('weight change', () => {
 });
 
 describe('from stored data', () => {
+  test('a session two sources recorded counts once, with the merged duration (Tonal’s by default)', () => {
+    const db = tempDb();
+    workout(db, 'tonal', '2026-06-09', 9, 2700);
+    workout(db, 'oura', '2026-06-09', 9, 1800, { minute: 10 });
+    expect(week(weekly(db, ['oura', 'tonal'], NOW), BUSY_WEEK)).toMatchObject({ workouts: 1, trainingS: 2700 });
+  });
+
+  test('back to back sessions count twice and their minutes add up', () => {
+    const db = tempDb();
+    workout(db, 'tonal', '2026-06-09', 9, 2700);
+    workout(db, 'oura', '2026-06-09', 9, 1800, { minute: 45 });
+    expect(week(weekly(db, ['oura', 'tonal'], NOW), BUSY_WEEK)).toMatchObject({ workouts: 2, trainingS: 4500 });
+  });
+
   test('an unticked workout type is left out of the count and the minutes', () => {
     const db = tempDb();
     seedAllSources(db);

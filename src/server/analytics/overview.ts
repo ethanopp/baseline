@@ -27,7 +27,7 @@ export type KpiUnit = 'count' | 'seconds' | 'kg' | 'percent' | 'score';
 export type KpiAgainst = 'average' | 'previous';
 
 type Figure =
-  /** The connected sources' counted workouts (workout-records.ts), as they are (merging is Phase 6). */
+  /** The connected sources' counted workouts (workout-records.ts), a session two sources recorded once. */
   | { kind: 'workouts'; agg: 'count' }
   /** One workout measure summed over the connected sources' counted workouts. */
   | { kind: 'workouts'; agg: 'sum'; measure: 'duration' | 'volume' }

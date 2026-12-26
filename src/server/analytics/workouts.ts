@@ -3,17 +3,21 @@ import { daysBetween, localDate } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { workoutSources } from './overview';
-import { connectedWorkouts } from './workout-records';
+import { mergedWorkouts } from './workout-records';
 
 /** How many workouts the list shows first, and how many more each "Show more" adds. */
 export const HISTORY_PAGE = 20;
 /** The most pages one request may ask for (1000 workouts). */
 export const HISTORY_MAX_PAGES = 50;
 
-/** One row of Workout History, from the common workout record. A field the source lacks is null. */
+/**
+ * One row of Workout History: one merged workout (workout-records.ts), a session two sources
+ * recorded listed once. A field no member reports is null.
+ */
 export type HistoryWorkout = {
-  /** `${source}:${vendorId}`, unique across sources. */
+  /** The merged workout's id. */
   id: string;
+  /** The lead record's source. */
   source: SourceId;
   sourceLabel: string;
   /** The workout's name, else the source's activity name. */
@@ -49,8 +53,8 @@ export type WorkoutHistory = {
 };
 
 type Row = {
+  id: string;
   source: SourceId;
-  vendorId: string;
   startedAt: string;
   kind: string;
   workoutType: WorkoutType;
@@ -65,9 +69,9 @@ type Row = {
 };
 
 /**
- * The newest `limit` workouts of the connected sources, optionally of one type or one source, each marked when
- * its kind is excluded (never left out). Reads only the common workout records and the type
- * stored with them, so every source appears the same way.
+ * The newest `limit` merged workouts of the connected sources, optionally of one type or one that
+ * a source recorded, each marked when its kind is excluded (never left out). Reads only the merged
+ * common workout records and the type stored with them, so every source appears the same way.
  */
 export function workoutHistory(
   db: Database,
@@ -75,20 +79,21 @@ export function workoutHistory(
   now: Date,
   opts: { type: WorkoutType | null; source: SourceId | null; limit: number },
 ): WorkoutHistory {
-  const w = connectedWorkouts(db, connected);
+  const w = mergedWorkouts(db, connected);
+  // A source filter keeps every workout that source recorded, whichever member leads.
   const filters = [
-    ['workout_type', opts.type],
-    ['source', opts.source],
+    ['workout_type = ?', opts.type],
+    [`EXISTS (SELECT 1 FROM json_each(w.members) m WHERE json_extract(m.value, '$.source') = ?)`, opts.source],
   ].filter((f): f is [string, string] => f[1] !== null);
-  const where = filters.length ? `WHERE ${filters.map(([column]) => `${column} = ?`).join(' AND ')}` : '';
+  const where = filters.length ? `WHERE ${filters.map(([condition]) => condition).join(' AND ')}` : '';
   const params: (string | number)[] = [...w.params, ...filters.map(([, value]) => value), opts.limit + 1];
   const rows = db
     .query<Row, (string | number)[]>(
-      `SELECT source, vendor_id AS vendorId, started_at AS startedAt, kind, workout_type AS workoutType, name,
+      `SELECT id, source, started_at AS startedAt, kind, workout_type AS workoutType, name,
          duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg, output, excluded
        FROM ${w.sql} w
        ${where}
-       ORDER BY started_at DESC, source, vendor_id
+       ORDER BY started_at DESC, id
        LIMIT ?`,
     )
     .all(...params);
@@ -96,7 +101,7 @@ export function workoutHistory(
   const workouts = rows.slice(0, opts.limit).map((r): HistoryWorkout => {
     const day = localDate(new Date(r.startedAt));
     return {
-      id: `${r.source}:${r.vendorId}`,
+      id: r.id,
       source: r.source,
       sourceLabel: sourceLabel(r.source),
       name: r.name ?? r.kind,

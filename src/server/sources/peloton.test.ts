@@ -294,6 +294,35 @@ describe('common records', () => {
   });
 });
 
+describe('imported copies', () => {
+  const imported = (ctx: SourceContext) =>
+    ctx.db.query('SELECT vendor_id, imported FROM workout_summaries ORDER BY vendor_id').all();
+
+  test("the originated flag is stored as imported: false is 1, true is 0, absent is NULL", async () => {
+    const { ctx, fake } = await connected();
+    // Peloton says nothing about the newest one.
+    delete fake.state.workouts[0]?.is_peloton_originated_workout;
+    await pelotonAdapter.sync(ctx);
+    expect(imported(ctx)).toEqual([
+      { vendor_id: 'wo-0000', imported: null },
+      { vendor_id: 'wo-0001', imported: 0 },
+      { vendor_id: 'wo-0002', imported: 0 },
+      { vendor_id: 'wo-0003', imported: 0 },
+      { vendor_id: 'wo-0004', imported: 0 },
+      { vendor_id: 'wo-0005', imported: 1 },
+    ]);
+  });
+
+  test('a database stored before the flag picks it up on the next sync, every row kept', async () => {
+    const { ctx } = await connected();
+    await pelotonAdapter.sync(ctx);
+    ctx.db.run('UPDATE workout_summaries SET imported = NULL');
+    await pelotonAdapter.sync(ctx);
+    expect(imported(ctx)).toHaveLength(6);
+    expect(ctx.db.query('SELECT vendor_id FROM workout_summaries WHERE imported = 1').all()).toEqual([{ vendor_id: 'wo-0005' }]);
+  });
+});
+
 describe('class muscles', () => {
   const shares = (ctx: SourceContext, id: string) =>
     (ctx.db.query('SELECT muscle_shares AS s FROM workout_summaries WHERE vendor_id = ?').get(id) as { s: string | null }).s;

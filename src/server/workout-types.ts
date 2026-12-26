@@ -2,8 +2,8 @@ import { ALL_MUSCLES, type MuscleId, musclesInTitle, nameKey } from './muscles';
 
 /**
  * The one table of activities: what type of workout each is and which muscles it loads. Every
- * source's normalizer, the soreness map (analytics/muscles.ts) and Phase 6's same-kind check read
- * it. A draft: correct it from the kinds real data shows (`SELECT DISTINCT kind FROM
+ * source's normalizer, the soreness map (analytics/muscles.ts) and merging's same-kind check
+ * (analytics/merge.ts) read it. A draft: correct it from the kinds real data shows (`SELECT DISTINCT kind FROM
  * workout_summaries`), and tune the loads on real data.
  */
 /** The one list of workout types, in display order; `WorkoutType` is derived from it. */
