@@ -3,6 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { type CardioRangeId, type CardioRow, cardioFigures, cardioPage } from '../server/analytics/cardio';
 import { addDays, openDb, upsertWorkoutSummary } from '../server/db';
@@ -101,6 +102,24 @@ describe('Cardio', () => {
     expect(rows('1y')).toBe('Walking 3 h 0 min 2 workouts Cycling 45 min 1 workout Running 25 min 1 workout');
     const select = section(render(ROWS), 'Time by discipline');
     expect([...select.matchAll(/<option value="(\w+)"/g)].map((m) => m[1])).toEqual(['30d', '90d', '1y']);
+  });
+
+  test('(c) choosing a range in the selector asks for it', () => {
+    type Select = ReactElement<{ 'aria-label'?: string; onChange: (e: { target: { value: string } }) => void }>;
+    /** The range select in a rendered tree, found without a DOM. */
+    const find = (node: ReactNode): Select[] => {
+      if (Array.isArray(node)) return node.flatMap(find);
+      if (!isValidElement<{ children?: ReactNode }>(node)) return [];
+      const own = node.type === 'select' ? [node as Select] : [];
+      return [...own, ...find(node.props.children)];
+    };
+    const asked: CardioRangeId[] = [];
+    const tree = CardioView({ data: cardioFigures(ROWS, LABELS, TODAY), range: '90d', onRange: (id) => asked.push(id) });
+    const [select] = find(tree);
+    expect(select?.props['aria-label']).toBe('Range');
+    select?.props.onChange({ target: { value: '30d' } });
+    select?.props.onChange({ target: { value: '1y' } });
+    expect(asked).toEqual(['30d', '1y']);
   });
 
   test('(c) an empty range says so', () => {
