@@ -19,8 +19,8 @@ function cell(id: ColumnId, value: number | null | undefined, units: Units): str
   return String(value);
 }
 
-const weekLabel = (w: WeeklyWeek, newest: boolean) =>
-  newest ? 'This week' : `${formatDay(w.start)}–${formatDay(w.end)}`;
+/** A week by its Sunday ("Jun 7"), month and day kept together; the newest is "This week". */
+const weekLabel = (w: WeeklyWeek, newest: boolean) => (newest ? 'This week' : formatDay(w.start).replace(' ', '\u00a0'));
 
 /** The Weekly page: one row per week, newest first, with the columns the connected sources provide. */
 export function WeeklyCard({ weekly, units }: { weekly: Weekly | null; units: Units }) {
@@ -33,7 +33,7 @@ export function WeeklyCard({ weekly, units }: { weekly: Weekly | null; units: Un
         <table className="weekly-table">
           <thead>
             <tr>
-              <th scope="col">Week</th>
+              <th scope="col">Week of</th>
               {weekly.columns.map((c) => (
                 <th key={c.id} scope="col">
                   {c.label}

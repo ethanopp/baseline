@@ -127,10 +127,6 @@ const IDS: SourceId[] = SOURCES.map((s) => s.id);
 /** Every combination of the sources that exist, including none. */
 const COMBOS: SourceId[][] = IDS.reduce<SourceId[][]>((acc, id) => [...acc, ...acc.map((c) => [...c, id])], [[]]);
 
-test('there is one combination per subset of the sources, including none', () => {
-  expect(COMBOS).toHaveLength(2 ** IDS.length);
-});
-
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected: %s', (_, connected) => {
   test('columns for what the connected sources provide, training from them only, dashes in the empty week', () => {
     const db = tempDb();

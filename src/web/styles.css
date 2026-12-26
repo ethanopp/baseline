@@ -1319,18 +1319,19 @@ button:disabled {
   background: var(--border);
 }
 
-/* The Weekly page: a fixed-layout table whose columns share the card, so nothing scrolls sideways at 390 px. */
+/* The Weekly page: a table whose columns size to their words and share the card, so nothing scrolls sideways at 390 px. */
 .weekly-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+  /* Should a wider font ever push the table past the card, it scrolls here, never the page. */
+  overflow-x: auto;
 }
 
 .weekly-table {
   width: 100%;
   min-width: 0;
-  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
@@ -1339,17 +1340,14 @@ button:disabled {
 .weekly-table th,
 .weekly-table td {
   min-width: 0;
-  padding: 8px 4px;
+  padding: 8px 2px;
   text-align: right;
-  overflow-wrap: anywhere;
   border-bottom: 1px solid var(--border);
 }
 
 .weekly-table thead th {
-  font-size: 0.68rem;
+  font-size: 0.62rem;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
