@@ -1,0 +1,342 @@
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../app';
+import { openDb, readCursor } from '../db';
+import { syncSource } from '../sync';
+import { type SourceContext, sourceStatuses } from './index';
+import { PAGE_SIZE, PAUSE_MS, pelotonAdapter } from './peloton';
+import {
+  FAKE_PELOTON_PASSWORD,
+  FAKE_PELOTON_USER_ID,
+  FAKE_PELOTON_USERNAME,
+  type FakePelotonOptions,
+  fakePeloton,
+} from './peloton.fake';
+
+const dirs: string[] = [];
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'baseline-peloton-'));
+  dirs.push(dir);
+  return dir;
+}
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const NOW = new Date('2026-06-15T12:00:00Z');
+const CREDS = { username: FAKE_PELOTON_USERNAME, password: FAKE_PELOTON_PASSWORD };
+
+function setup(opts: FakePelotonOptions = {}) {
+  const fake = fakePeloton(opts);
+  const sleeps: number[] = [];
+  const ctx: SourceContext = {
+    db: openDb(tempDir()),
+    env: {},
+    fetch: fake.fetch,
+    now: () => NOW,
+    sleep: async (ms) => void sleeps.push(ms),
+  };
+  return { ctx, fake, sleeps };
+}
+
+async function connected(opts: FakePelotonOptions = {}) {
+  const s = setup(opts);
+  await pelotonAdapter.connect.connectWithCredentials(s.ctx, CREDS);
+  return s;
+}
+
+const count = (ctx: SourceContext, sql: string) => (ctx.db.query(sql).get() as { n: number }).n;
+const rawCount = (ctx: SourceContext, kind: string) =>
+  count(ctx, `SELECT count(*) AS n FROM raw_records WHERE source = 'peloton' AND kind = '${kind}'`);
+const raw = (ctx: SourceContext, kind: string, id: string) =>
+  JSON.parse(
+    (
+      ctx.db
+        .query("SELECT payload FROM raw_records WHERE source = 'peloton' AND kind = ? AND vendor_id = ?")
+        .get(kind, id) as { payload: string }
+    ).payload,
+  );
+const lastRun = (ctx: SourceContext) =>
+  ctx.db.query('SELECT ok, message FROM sync_runs ORDER BY id DESC LIMIT 1').get() as { ok: number; message: string | null };
+const status = (ctx: SourceContext) => sourceStatuses(ctx.db, {}).find((s) => s.id === 'peloton');
+/** Every stored Peloton row, so two databases can be compared whole. */
+const everything = (ctx: SourceContext) => ({
+  raw: ctx.db.query("SELECT kind, vendor_id, payload FROM raw_records WHERE source = 'peloton' ORDER BY kind, vendor_id").all(),
+  workouts: ctx.db.query('SELECT * FROM workout_summaries ORDER BY vendor_id').all(),
+});
+/** A long history is two stored records per workout, each saved as it arrives. */
+const LONG = 30_000;
+const RECONNECT = 'Peloton no longer accepts the saved sign-in; reconnect Peloton in Settings';
+
+describe('connecting', () => {
+  test('the password signs in with one token call; the refresh token and Peloton user id are kept', async () => {
+    const { ctx, fake } = await connected();
+    expect(ctx.db.query('SELECT source, refresh_token, expires_at, vendor_user_id FROM connections').get()).toEqual({
+      source: 'peloton',
+      refresh_token: 'peloton-refresh-1',
+      expires_at: '2026-06-17T12:00:00.000Z',
+      vendor_user_id: FAKE_PELOTON_USER_ID,
+    });
+    expect(fake.state.calls.map((c) => c.query.grant_type ?? c.path)).toEqual(['password']);
+  });
+
+  test('a wrong password is tried once, says so in plain words and stores nothing', async () => {
+    const { ctx, fake } = setup();
+    const err = await pelotonAdapter.connect
+      .connectWithCredentials(ctx, { username: FAKE_PELOTON_USERNAME, password: 'hunter2-wrong' })
+      .catch((e: Error) => e);
+    expect((err as Error).message).toBe("Peloton didn't accept that email and password; check them and try again");
+    expect(fake.state.tokenCalls).toBe(1);
+    expect(count(ctx, 'SELECT count(*) AS n FROM connections')).toBe(0);
+  });
+
+  test('a sign-in rate limit is tried once and says to wait', async () => {
+    const { ctx, fake } = setup({ signInRateLimited: true });
+    await expect(pelotonAdapter.connect.connectWithCredentials(ctx, CREDS)).rejects.toThrow(
+      'Peloton is limiting sign-ins; wait a few minutes before trying again',
+    );
+    expect(fake.state.tokenCalls).toBe(1);
+  });
+
+  test('a network failure gives a fixed message, never the error it caught', async () => {
+    const { ctx } = setup();
+    ctx.fetch = (async () => {
+      throw new Error(`could not send ${JSON.stringify(CREDS)}`);
+    }) as unknown as typeof fetch;
+    await expect(pelotonAdapter.connect.connectWithCredentials(ctx, CREDS)).rejects.toThrow(/^Peloton could not be reached$/);
+  });
+
+  test('Peloton is offered with no variables, through a credentials form with an unofficial notice', () => {
+    const peloton = status(setup().ctx);
+    expect(peloton).toMatchObject({ available: true, missingEnv: [], connect: { kind: 'credentials' } });
+    expect(peloton?.connect?.kind === 'credentials' && peloton.connect.notice).toContain('unofficial');
+  });
+});
+
+describe('sync', () => {
+  test('stores every kind as received', async () => {
+    const { ctx, fake } = await connected();
+    expect(await pelotonAdapter.sync(ctx)).toEqual({ message: null });
+    expect(
+      Object.fromEntries(
+        ['user', 'settings', 'overview', 'workout', 'workout_detail', 'performance_graph'].map((k) => [k, rawCount(ctx, k)]),
+      ),
+    ).toEqual({ user: 1, settings: 1, overview: 1, workout: 6, workout_detail: 6, performance_graph: 6 });
+    expect(raw(ctx, 'workout', 'wo-0000')).toEqual(fake.state.workouts[0] as object);
+    expect(raw(ctx, 'user', FAKE_PELOTON_USER_ID)).toMatchObject({ birthday: 631_152_000, customized_max_heart_rate: 182 });
+    expect(raw(ctx, 'performance_graph', 'wo-0000').metrics.map((m: { slug: string }) => m.slug)).toEqual([
+      'output',
+      'cadence',
+      'resistance',
+      'heart_rate',
+    ]);
+    // Every list call asks for the class and instructor, newest first.
+    expect(fake.listCalls()[0]?.query).toEqual({ joins: 'ride,ride.instructor', limit: '100', page: '0', sort_by: '-created' });
+  });
+
+  test('pages through a long history, and a second sync leaves the same rows and fetches nothing per workout again', async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE * 2 + 5 });
+    await pelotonAdapter.sync(ctx);
+    expect(fake.listCalls().map((c) => c.query.page)).toEqual(['0', '1', '2']);
+    expect(rawCount(ctx, 'workout')).toBe(205);
+    expect(readCursor(ctx.db, 'peloton', 'workout')).toEqual({ offset: 0, complete: true });
+    const first = everything(ctx);
+
+    fake.state.calls.length = 0;
+    await pelotonAdapter.sync(ctx);
+    expect(everything(ctx)).toEqual(first);
+    expect(fake.listCalls().map((c) => c.query.page)).toEqual(['0']);
+    expect(fake.perWorkoutCalls()).toEqual([]);
+  }, LONG);
+
+  test('a new workout is picked up from the newest page', async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
+    await pelotonAdapter.sync(ctx);
+    fake.addWorkout();
+    await pelotonAdapter.sync(ctx);
+    expect(rawCount(ctx, 'workout')).toBe(PAGE_SIZE + 6);
+    expect(rawCount(ctx, 'workout_detail')).toBe(PAGE_SIZE + 6);
+  });
+
+  test('a list walk stopped part way resumes at its saved page', async () => {
+    // me, settings, overview and two pages before Peloton fails.
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE * 2 + 5, failAfter: 5 });
+    await expect(pelotonAdapter.sync(ctx)).rejects.toThrow('Peloton: HTTP 500 (/api/user/{userId}/workouts)');
+    expect(readCursor(ctx.db, 'peloton', 'workout')).toEqual({ offset: 200, complete: false });
+
+    fake.state.failAfter = undefined;
+    fake.state.calls.length = 0;
+    await pelotonAdapter.sync(ctx);
+    expect(fake.listCalls()[0]?.query.page).toBe('2');
+    expect(rawCount(ctx, 'performance_graph')).toBe(205);
+  }, LONG);
+
+  test('details and graphs stopped part way are not fetched again', async () => {
+    // me, settings, overview, the list, then three details before Peloton fails.
+    const { ctx, fake } = await connected({ failAfter: 7 });
+    await expect(pelotonAdapter.sync(ctx)).rejects.toThrow('Peloton: HTTP 500 (/api/workout/{workoutId})');
+    // Newest first, so the three newest are stored.
+    expect(ctx.db.query("SELECT vendor_id FROM raw_records WHERE kind = 'workout_detail' ORDER BY vendor_id").all()).toEqual([
+      { vendor_id: 'wo-0000' },
+      { vendor_id: 'wo-0001' },
+      { vendor_id: 'wo-0002' },
+    ]);
+
+    fake.state.failAfter = undefined;
+    fake.state.calls.length = 0;
+    await pelotonAdapter.sync(ctx);
+    const details = fake.perWorkoutCalls().filter((c) => !c.path.endsWith('/performance_graph'));
+    expect(details.map((c) => c.path)).toEqual(['/api/workout/wo-0003', '/api/workout/wo-0004', '/api/workout/wo-0005']);
+    expect(fake.perWorkoutCalls().filter((c) => c.path.endsWith('/performance_graph'))).toHaveLength(6);
+
+    const clean = await connected();
+    await pelotonAdapter.sync(clean.ctx);
+    expect(everything(ctx)).toEqual(everything(clean.ctx));
+  });
+
+  test('a rate limit fails the run with a resume message and keeps the checkpoint', async () => {
+    const { ctx } = await connected({ workouts: PAGE_SIZE + 1, rateLimitAfter: 4 });
+    await syncSource(ctx, 'peloton');
+    expect(lastRun(ctx)).toEqual({ ok: 0, message: 'Peloton rate limit reached; the sync resumes where it stopped next time' });
+    expect(readCursor(ctx.db, 'peloton', 'workout')).toEqual({ offset: 100, complete: false });
+  });
+
+  test('a workout under way gets no details until it is complete', async () => {
+    const { ctx, fake } = await connected({ inProgressNewest: true });
+    await pelotonAdapter.sync(ctx);
+    expect(fake.perWorkoutCalls().some((c) => c.path.includes('wo-0000'))).toBe(false);
+    expect(count(ctx, "SELECT count(*) AS n FROM workout_summaries WHERE vendor_id = 'wo-0000'")).toBe(0);
+
+    fake.completeNewest();
+    fake.state.calls.length = 0;
+    await pelotonAdapter.sync(ctx);
+    expect(fake.perWorkoutCalls().map((c) => c.path)).toEqual(['/api/workout/wo-0000', '/api/workout/wo-0000/performance_graph']);
+    expect(count(ctx, "SELECT count(*) AS n FROM workout_summaries WHERE vendor_id = 'wo-0000'")).toBe(1);
+  });
+
+  test('waits between API calls: once before each call after the first', async () => {
+    const { ctx, fake, sleeps } = await connected();
+    await pelotonAdapter.sync(ctx);
+    expect(fake.state.dataCalls).toBe(16);
+    expect(sleeps).toEqual(Array(15).fill(PAUSE_MS));
+  });
+});
+
+describe('tokens', () => {
+  test('a token Peloton stops accepting is refreshed once; the refresh token it did not rotate is kept', async () => {
+    const { ctx, fake } = await connected();
+    fake.expireAccess();
+    expect(await pelotonAdapter.sync(ctx)).toEqual({ message: null });
+    expect(ctx.db.query('SELECT access_token, refresh_token FROM connections').get()).toEqual({
+      access_token: fake.state.accessToken,
+      refresh_token: 'peloton-refresh-1',
+    });
+    expect(fake.state.tokenCalls).toBe(2);
+  });
+
+  test('a refused refresh asks to reconnect, keeps the connection, and later runs call Peloton no more', async () => {
+    const { ctx, fake } = await connected({ refreshRejects: true });
+    fake.expireAccess();
+    await syncSource(ctx, 'peloton');
+    expect(lastRun(ctx)).toEqual({ ok: 0, message: RECONNECT });
+    expect(status(ctx)).toMatchObject({ connected: true, lastError: RECONNECT });
+
+    fake.state.calls.length = 0;
+    await syncSource(ctx, 'peloton');
+    expect(fake.state.calls).toEqual([]);
+    expect(status(ctx)).toMatchObject({ connected: true, lastError: 'Peloton has no saved token; connect again' });
+  });
+});
+
+describe('common records', () => {
+  test('each completed workout writes one common record from the list, its details and its graph', async () => {
+    const { ctx } = await connected();
+    await pelotonAdapter.sync(ctx);
+    const rows = ctx.db
+      .query(
+        'SELECT vendor_id, started_at, ended_at, kind, workout_type, name, duration_s, calories, distance_m, avg_hr, max_hr, output, effort, hr_series FROM workout_summaries ORDER BY vendor_id',
+      )
+      .all();
+    expect(rows).toEqual([
+      {
+        vendor_id: 'wo-0000',
+        started_at: '2026-06-14T07:00:00.000Z',
+        ended_at: '2026-06-14T07:30:00.000Z',
+        kind: 'cycling',
+        workout_type: 'cardio',
+        name: '30 min Climb Ride',
+        duration_s: 1800,
+        calories: 420,
+        distance_m: expect.closeTo(10.5 * 1609.344, 6),
+        avg_hr: 148,
+        max_hr: 171,
+        // From the detail's total work, in kJ.
+        output: expect.closeTo(312.4567, 6),
+        effort: 58.4,
+        hr_series: '[[0,120],[5,140],[10,160],[15,171]]',
+      },
+      expect.objectContaining({ vendor_id: 'wo-0001', kind: 'strength', workout_type: 'strength', name: '20 min Upper Body Strength', output: null, distance_m: null }),
+      // From the graph's total output when the workout has no total work; distance in km.
+      expect.objectContaining({ vendor_id: 'wo-0002', kind: 'running', workout_type: 'cardio', output: 312, distance_m: 10_500 }),
+      // A class whose end equals its start lasts the class's length.
+      expect.objectContaining({ vendor_id: 'wo-0003', kind: 'yoga', workout_type: 'other', duration_s: 600 }),
+      expect.objectContaining({ vendor_id: 'wo-0004', kind: 'caesar', workout_type: 'cardio' }),
+      expect.objectContaining({ vendor_id: 'wo-0005', kind: 'bike_bootcamp', workout_type: 'cardio' }),
+    ]);
+    expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(0);
+    expect(count(ctx, 'SELECT count(*) AS n FROM strength_sets')).toBe(0);
+  });
+});
+
+describe('secrets', () => {
+  test('no password or token is in any table but connections, a sync log, a response or console output', async () => {
+    const logged: unknown[] = [];
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) =>
+      spyOn(console, m).mockImplementation((...args: unknown[]) => void logged.push(...args)),
+    );
+    try {
+      const fake = fakePeloton();
+      const db = openDb(tempDir());
+      const ctx: SourceContext = { db, env: {}, fetch: fake.fetch, now: () => NOW, sleep: async () => {} };
+      const app = createApp(ctx);
+      const post = (password: string) =>
+        app.request('/api/sources/peloton/connect', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ username: FAKE_PELOTON_USERNAME, password }),
+        });
+      const bodies: string[] = [];
+
+      const ok = await post(FAKE_PELOTON_PASSWORD);
+      expect(ok.status).toBe(200);
+      bodies.push(await ok.text());
+      fake.expireAccess();
+      await syncSource(ctx, 'peloton');
+      expect(lastRun(ctx).ok).toBe(1);
+      const secrets = [FAKE_PELOTON_PASSWORD, fake.state.accessToken, fake.state.refreshToken];
+
+      const wrong = await post(`${FAKE_PELOTON_PASSWORD}-typo`);
+      expect(wrong.status).toBe(400);
+      bodies.push(await wrong.text());
+      fake.state.errorsEverything = true;
+      await syncSource(ctx, 'peloton');
+      expect(lastRun(ctx).ok).toBe(0);
+      bodies.push(await (await app.request('/api/sources')).text());
+
+      const tables = db
+        .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'connections'")
+        .all()
+        .map((t) => t.name);
+      expect(tables).toContain('sync_runs');
+      const dump = JSON.stringify(tables.map((t) => db.query(`SELECT * FROM ${t}`).all()));
+      expect(JSON.stringify(db.query('SELECT * FROM connections').all())).not.toContain(FAKE_PELOTON_PASSWORD);
+      for (const text of [dump, ...bodies, JSON.stringify(logged)]) {
+        for (const secret of secrets) expect(text).not.toContain(secret);
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+});

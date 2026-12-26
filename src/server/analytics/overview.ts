@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
-import { type SourceId, sourceLabel } from '../sources';
+import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { MEASURES, type MeasureId, overridesIn, reportingSources, resolve, type Storage } from './measures';
 import { connectedWorkouts, countedWorkouts } from './workout-records';
 
@@ -132,6 +132,11 @@ export type KpiTile = {
   change: number | null;
   against: KpiAgainst;
   neutral: boolean;
+  /**
+   * A workout tile's value per source, in SOURCES order, when two or more sources have workouts in
+   * the current window; otherwise empty, as it is for measure tiles.
+   */
+  parts: { source: { id: SourceId; label: string }; value: number }[];
 };
 
 /** One labelled section of the KPI bar; a section with no tiles is left out. */
@@ -262,6 +267,7 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
     let label: string | undefined = 'label' in spec ? spec.label : undefined;
     let figures: { value: number | null; baseline: number | null };
     let source: KpiTile['source'] = null;
+    let parts: KpiTile['parts'] = [];
     if (f.kind === 'measure') {
       const sources = reportingSources(db, f.measure, connected, overrides);
       const storage = storageOf(f.measure);
@@ -289,6 +295,11 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
       const readings = storage ? measureReadings(db, storage, connected, w) : workoutReadings(db, connected, w);
       const { current, previous } = split(readings);
       figures = { value: aggregate(current, f.agg), baseline: aggregate(previous, f.agg) };
+      const perSource = SOURCES.flatMap(({ id, label }): KpiTile['parts'] => {
+        const v = aggregate(split(readings.filter((r) => r.source === id)).current, f.agg);
+        return v === null ? [] : [{ source: { id, label }, value: v }];
+      });
+      if (perSource.length >= 2) parts = perSource;
     }
     const { value, baseline } = figures;
     tiles.push({
@@ -302,6 +313,7 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
         change: percentChange(value, baseline),
         against: spec.against,
         neutral: 'neutral' in spec && spec.neutral,
+        parts,
       },
     });
   }

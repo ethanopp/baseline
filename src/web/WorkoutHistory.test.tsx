@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import type { HistoryWorkout, WorkoutHistory } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
+import type { SourceId } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 import { WorkoutHistoryCard } from './WorkoutHistory';
 
@@ -11,12 +12,14 @@ const base: HistoryWorkout = {
   source: 'oura',
   sourceLabel: 'Oura',
   name: 'Morning run',
+  kind: 'running',
   custom: null,
   program: null,
   workoutType: 'cardio',
   durationS: 2700,
   exerciseCount: null,
   volumeKg: null,
+  output: null,
   startedAt: '2026-06-15T10:00:00.000Z',
   day: '2026-06-15',
   daysAgo: 0,
@@ -29,6 +32,7 @@ const FULL: HistoryWorkout = {
   source: 'tonal',
   sourceLabel: 'Tonal',
   name: 'Upper Push',
+  kind: 'Strength training',
   custom: true,
   program: 'Build Strength',
   workoutType: 'strength',
@@ -40,10 +44,22 @@ const FULL: HistoryWorkout = {
   daysAgo: 1,
 };
 
+const RIDE: HistoryWorkout = {
+  ...base,
+  id: 'peloton:e',
+  source: 'peloton',
+  sourceLabel: 'Peloton',
+  name: '30 min Climb Ride',
+  kind: 'cycling',
+  durationS: 1800,
+  output: 312.6,
+};
+
 const OTHER: HistoryWorkout = {
   ...base,
   id: 'oura:c',
   name: 'yoga',
+  kind: 'yoga',
   workoutType: 'other',
   durationS: null,
   exerciseCount: 1,
@@ -51,15 +67,33 @@ const OTHER: HistoryWorkout = {
   daysAgo: 10,
 };
 
+/** A history from one source (no source filter) unless `sources` says otherwise. */
+const of = (workouts: HistoryWorkout[], more = false, sources: WorkoutHistory['sources'] = [{ id: 'oura', label: 'Oura' }]) => ({
+  workouts,
+  more,
+  sources,
+});
+const TWO_SOURCES: WorkoutHistory['sources'] = [
+  { id: 'tonal', label: 'Tonal' },
+  { id: 'peloton', label: 'Peloton' },
+];
+
 function render(
   history: WorkoutHistory | null,
-  { type = null, units = 'kg', loading = false }: { type?: WorkoutType | null; units?: Units; loading?: boolean } = {},
+  {
+    type = null,
+    source = null,
+    units = 'kg',
+    loading = false,
+  }: { type?: WorkoutType | null; source?: SourceId | null; units?: Units; loading?: boolean } = {},
 ): string {
   return renderToString(
     <WorkoutHistoryCard
       history={history}
       type={type}
       onType={() => {}}
+      source={source}
+      onSource={() => {}}
       onMore={() => {}}
       loading={loading}
       units={units}
@@ -79,7 +113,7 @@ const rows = (html: string) => html.split(/<li class="workout-row[^"]*">/).slice
 
 describe('Workout History', () => {
   test('each row shows name, type, duration, counts, volume, date, days ago and source', () => {
-    const html = render({ workouts: [base, FULL, OTHER], more: false });
+    const html = render(of([base, FULL, OTHER]));
     const [run, lift, yoga] = rows(html).map(text);
     expect(run).toContain('Morning run');
     expect(run).toContain('Cardio');
@@ -104,7 +138,7 @@ describe('Workout History', () => {
   });
 
   test('a workout of an excluded type is still listed, muted and marked Excluded', () => {
-    const html = render({ workouts: [base, { ...OTHER, excluded: true }], more: false });
+    const html = render(of([base, { ...OTHER, excluded: true }]));
     const [counted, excluded] = rows(html);
     expect(text(excluded ?? '')).toContain('Excluded');
     expect(text(excluded ?? '')).toContain('yoga');
@@ -114,12 +148,12 @@ describe('Workout History', () => {
   });
 
   test('volume is shown in the chosen unit', () => {
-    expect(text(render({ workouts: [FULL], more: false }, { units: 'lb' }))).toContain('27217.4 lb');
+    expect(text(render(of([FULL]), { units: 'lb' }))).toContain('27217.4 lb');
   });
 
   test('a field the record lacks leaves nothing in its place', () => {
     const programWorkout = { ...FULL, id: 'tonal:d', custom: false };
-    const [full, bare, notCustom] = rows(render({ workouts: [FULL, base, programWorkout], more: false }));
+    const [full, bare, notCustom] = rows(render(of([FULL, base, programWorkout])));
     for (const cls of ['workout-custom', 'workout-program', 'workout-exercises', 'workout-volume']) {
       expect(full).toContain(`class="${cls}"`);
       expect(bare).not.toContain(`class="${cls}"`);
@@ -127,26 +161,50 @@ describe('Workout History', () => {
     // A program workout (custom false) carries no Custom tag either.
     expect(notCustom).not.toContain('class="workout-custom"');
     // No duration either: no element, no dash.
-    const [noDuration] = rows(render({ workouts: [OTHER], more: false }));
+    const [noDuration] = rows(render(of([OTHER])));
     expect(noDuration).not.toContain('workout-duration');
     expect(noDuration).not.toContain('—');
   });
 
   test('"Show more" appears only when there are more, and waits while loading', () => {
-    expect(render({ workouts: [base], more: false })).not.toContain('Show more');
-    expect(render({ workouts: [base], more: true })).toMatch(/<button[^>]*class="workouts-more"[^>]*>Show more/);
-    expect(render({ workouts: [base], more: true }, { loading: true })).toMatch(/<button[^>]*disabled=""[^>]*>Show more/);
+    expect(render(of([base]))).not.toContain('Show more');
+    expect(render(of([base], true))).toMatch(/<button[^>]*class="workouts-more"[^>]*>Show more/);
+    expect(render(of([base], true), { loading: true })).toMatch(/<button[^>]*disabled=""[^>]*>Show more/);
   });
 
   test('the type filter marks the current choice', () => {
     const pressed = (html: string) => [...html.matchAll(/aria-pressed="true"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(pressed(render({ workouts: [], more: false }))).toEqual(['All']);
-    expect(pressed(render({ workouts: [], more: false }, { type: 'strength' }))).toEqual(['Strength']);
+    expect(pressed(render(of([])))).toEqual(['All']);
+    expect(pressed(render(of([]), { type: 'strength' }))).toEqual(['Strength']);
   });
 
   test('an empty list says so, naming the filter', () => {
-    expect(text(render({ workouts: [], more: false }))).toContain('No workouts yet');
-    expect(text(render({ workouts: [], more: false }, { type: 'cardio' }))).toContain('No cardio workouts');
+    expect(text(render(of([])))).toContain('No workouts yet');
+    expect(text(render(of([]), { type: 'cardio' }))).toContain('No cardio workouts');
+    expect(text(render(of([], false, TWO_SOURCES), { source: 'peloton' }))).toContain('No workouts from Peloton');
+    expect(text(render(of([], false, TWO_SOURCES), { type: 'cardio', source: 'tonal' }))).toContain('No cardio workouts from Tonal');
+  });
+
+  test('a source filter appears once two or more sources record workouts, and marks the current choice', () => {
+    const group = (html: string) => html.match(/<div class="segmented" role="group" aria-label="Source">(.*?)<\/div>/)?.[1];
+    expect(group(render(of([base])))).toBeUndefined();
+    const two = render(of([FULL, RIDE], false, TWO_SOURCES), { source: 'peloton' });
+    expect(text(group(two) ?? '')).toBe(' All Tonal Peloton ');
+    expect(group(two)).toMatch(/aria-pressed="true"[^>]*>Peloton</);
+  });
+
+  test("a ride shows its discipline beside its name and its total output in kJ, mixed with other sources' rows", () => {
+    const [lift, ride, run] = rows(render(of([FULL, RIDE, base], false, TWO_SOURCES))).map(text);
+    expect(ride).toContain('30 min Climb Ride');
+    expect(ride).toContain('cycling');
+    expect(ride).toContain('Cardio');
+    expect(ride).toContain('30 min');
+    expect(ride).toContain('313 kJ');
+    expect(ride).toContain('Peloton');
+    expect(lift).not.toContain('kJ');
+    // A name that is its kind is not repeated.
+    expect(text(rows(render(of([OTHER])))[0] ?? '').match(/yoga/g)).toHaveLength(1);
+    expect(run).toContain('running');
   });
 
   // No browser runs in the tests, so this is a static check of what would make a row wider than a phone.
@@ -167,6 +225,6 @@ describe('Workout History', () => {
       for (const [, px] of body.matchAll(/(?:^|\s)(?:min-)?width:\s*(\d+)px/g)) expect(Number(px)).toBeLessThanOrEqual(358);
       expect(body).not.toContain('nowrap');
     }
-    expect(render({ workouts: [FULL, base, OTHER], more: true })).not.toContain('style=');
+    expect(render(of([FULL, base, OTHER], true))).not.toContain('style=');
   });
 });

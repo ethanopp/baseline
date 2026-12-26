@@ -30,7 +30,7 @@ afterEach(async () => {
 const NOW = new Date('2026-06-15T12:00:00Z');
 
 function ctxFor(db: Database, env: SourceEnv = {}, fake = fakeWithings({ now: () => NOW })) {
-  return { db, env, fetch: fake.fetch, now: () => NOW };
+  return { db, env, fetch: fake.fetch, now: () => NOW, sleep: async () => {} };
 }
 
 /** Connect → approve (the fake) → back at the callback, carrying the state cookie. */
@@ -193,7 +193,7 @@ describe('connecting Tonal with a password', () => {
   test('an OAuth source, or one without an adapter, has no password route', async () => {
     const app = createApp(ctxFor(openDb(tempDir()), FAKE_WITHINGS_ENV));
     expect((await post(app, 'withings', { username: 'a', password: 'b' })).status).toBe(404);
-    expect((await post(app, 'peloton', { username: 'a', password: 'b' })).status).toBe(404);
+    expect((await post(app, 'strava', { username: 'a', password: 'b' })).status).toBe(404);
   });
 });
 
@@ -216,7 +216,7 @@ describe('connecting Withings', () => {
 
   test('sources without an adapter, or that sign in with a password, have no OAuth connect route', async () => {
     const app = createApp(ctxFor(openDb(tempDir()), FAKE_WITHINGS_ENV));
-    expect((await app.request('/api/sources/peloton/connect')).status).toBe(404);
+    expect((await app.request('/api/sources/strava/connect')).status).toBe(404);
     expect((await app.request('/api/sources/tonal/connect')).status).toBe(404);
     expect((await app.request('/api/sources/tonal/callback?code=x&state=y')).status).toBe(404);
     expect((await app.request('/api/sources/nope/sync', { method: 'POST' })).status).toBe(404);
@@ -276,7 +276,7 @@ describe('connecting Withings', () => {
 
 describe('connecting Oura', () => {
   test('connect, approve, and the first sync runs by itself and ends in a freshness line', async () => {
-    const app = createApp({ db: openDb(tempDir()), env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW });
+    const app = createApp({ db: openDb(tempDir()), env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW, sleep: async () => {} });
     const start = await app.request('/api/sources/oura/connect');
     expect(start.status).toBe(302);
     expect(start.headers.get('location')).toStartWith('https://cloud.ouraring.com/oauth/authorize?');
@@ -292,9 +292,9 @@ describe('connecting Oura', () => {
 
   test("GET /api/workouts lists the synced Oura workouts newest first, filters by type and refuses an unknown type", async () => {
     const db = openDb(tempDir());
-    const app = createApp({ db, env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW });
+    const app = createApp({ db, env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW, sleep: async () => {} });
     const list = async (query = '') => (await app.request(`/api/workouts${query}`)).json() as Promise<WorkoutHistory>;
-    expect(await list()).toEqual({ workouts: [], more: false });
+    expect(await list()).toEqual({ workouts: [], more: false, sources: [] });
 
     await connect(app, 'good-code', 'oura');
     await syncEnded(app, 'oura');
@@ -306,6 +306,9 @@ describe('connecting Oura', () => {
     ]);
     expect(all.more).toBe(false);
     expect((await list('?type=cardio')).workouts.map((w) => w.id)).toEqual(['oura:w-run']);
+    expect((await list('?source=oura&type=cardio')).workouts.map((w) => w.id)).toEqual(['oura:w-run']);
+    expect((await list('?source=tonal')).workouts).toEqual([]);
+    expect((await app.request('/api/workouts?source=strava')).status).toBe(400);
 
     const bad = await app.request('/api/workouts?type=bogus');
     expect(bad.status).toBe(400);

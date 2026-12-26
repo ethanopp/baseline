@@ -77,13 +77,14 @@ export function connectWithCredentials(
   return getJson<SourceStatus[]>(`/api/sources/${id}/connect`, init, fetchImpl);
 }
 
-/** What Workout History asks for: one type or all, and how many pages of the newest. */
-type HistoryQuery = { type: WorkoutType | null; pages: number };
+/** What Workout History asks for: one type or all, one source or all, and how many pages of the newest. */
+type HistoryQuery = { type: WorkoutType | null; source: SourceId | null; pages: number };
 
 /** The Workout History request for a query; the server owns the page size. */
-function historyPath({ type, pages }: HistoryQuery): string {
+function historyPath({ type, source, pages }: HistoryQuery): string {
   const params = new URLSearchParams({ pages: String(pages) });
   if (type) params.set('type', type);
+  if (source) params.set('source', source);
   return `/api/workouts?${params}`;
 }
 
@@ -113,7 +114,7 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [measureSources, setMeasureSources] = useState<MeasureSources[]>([]);
   const [workoutKinds, setWorkoutKinds] = useState<WorkoutKind[]>([]);
-  const [historyQuery, setHistoryQuery] = useState<HistoryQuery>({ type: null, pages: 1 });
+  const [historyQuery, setHistoryQuery] = useState<HistoryQuery>({ type: null, source: null, pages: 1 });
   const [history, setHistory] = useState<WorkoutHistory | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   // The query the timer's refresh asks for, and a count of requests so only the latest is shown.
@@ -410,7 +411,9 @@ export function App() {
                   <WorkoutHistoryCard
                     history={history}
                     type={historyQuery.type}
-                    onType={(type) => setHistoryQuery({ type, pages: 1 })}
+                    onType={(type) => setHistoryQuery((q) => ({ ...q, type, pages: 1 }))}
+                    source={historyQuery.source}
+                    onSource={(source) => setHistoryQuery((q) => ({ ...q, source, pages: 1 }))}
                     onMore={() => setHistoryQuery((q) => ({ ...q, pages: q.pages + 1 }))}
                     loading={historyLoading}
                     units={settings.units}

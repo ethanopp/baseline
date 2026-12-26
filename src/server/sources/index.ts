@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { isSyncing } from '../sync';
 import { ouraAdapter } from './oura';
+import { pelotonAdapter } from './peloton';
 import { tonalAdapter } from './tonal';
 import { withingsAdapter } from './withings';
 
@@ -25,6 +26,8 @@ export type SourceContext = {
   env: SourceEnv;
   fetch: typeof fetch;
   now: () => Date;
+  /** The only way an adapter waits (to space out calls to a vendor); tests pass one that returns at once. */
+  sleep: (ms: number) => Promise<void>;
 };
 
 export type SyncOutcome = { message: string | null };
@@ -34,7 +37,7 @@ export type Credentials = { username: string; password: string };
 
 /**
  * How a source connects: `oauth` sends the person to the vendor and back to the callback
- * (Withings, Oura); `credentials` signs in once from a form in Settings (Tonal).
+ * (Withings, Oura); `credentials` signs in once from a form in Settings (Tonal, Peloton).
  */
 export type ConnectMethod =
   | {
@@ -67,6 +70,7 @@ export const ADAPTERS: Partial<Record<SourceId, SourceAdapter>> = {
   withings: withingsAdapter,
   oura: ouraAdapter,
   tonal: tonalAdapter,
+  peloton: pelotonAdapter,
 };
 
 /** How a source connects, as the screen needs it; null when the source has no adapter. */

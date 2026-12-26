@@ -68,3 +68,16 @@ test('a strength workout loads the muscles its title names, else every muscle; c
   expect(muscleLoads('Strength training', null)).toEqual(ALL_MUSCLES);
   expect(muscleLoads('Running', 'Legs and Arms')).toEqual(muscleLoads('Running'));
 });
+
+test("Peloton's discipline slugs map to their type and muscles", () => {
+  const rows: [string, string, readonly string[]][] = [
+    ['strength', 'strength', ALL_MUSCLES],
+    ['caesar', 'cardio', ['back', 'quads', 'glutes', 'hamstrings', 'biceps']],
+    ['caesar_bootcamp', 'cardio', ['back', 'quads', 'glutes', 'hamstrings', 'biceps']],
+    ['bike_bootcamp', 'cardio', ['quads', 'glutes', 'hamstrings', 'calves', 'abs', 'shoulders']],
+    ['circuit', 'cardio', ['quads', 'glutes', 'hamstrings', 'calves', 'abs', 'shoulders']],
+    ['cardio', 'cardio', ['quads', 'glutes', 'hamstrings', 'calves', 'abs', 'shoulders']],
+  ];
+  for (const [kind, type, loads] of rows) expect<unknown>([kind, workoutType(kind), muscleLoads(kind)]).toEqual([kind, type, loads]);
+  expect(muscleLoads('strength', '20 min Upper Body Strength')).toEqual(ordered(UPPER));
+});

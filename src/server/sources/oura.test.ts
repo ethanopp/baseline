@@ -22,7 +22,7 @@ const NOW = new Date('2026-06-15T12:00:00Z');
 
 function setup(opts: FakeOuraOptions = {}) {
   const fake = fakeOura(opts);
-  const ctx: SourceContext = { db: openDb(tempDir()), env: FAKE_OURA_ENV, fetch: fake.fetch, now: () => NOW };
+  const ctx: SourceContext = { db: openDb(tempDir()), env: FAKE_OURA_ENV, fetch: fake.fetch, now: () => NOW, sleep: async () => {} };
   return { ctx, fake };
 }
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { KpiTile } from '../server/analytics/overview';
-import { formatKpi } from './KpiBar';
+import { formatKpi, partsText } from './KpiBar';
 
 const kg = (value: number): KpiTile => ({
   id: 'volume',
@@ -11,6 +11,7 @@ const kg = (value: number): KpiTile => ({
   change: null,
   against: 'previous',
   neutral: false,
+  parts: [],
 });
 
 test('a large weight total is compact, in the chosen unit, with no trailing .0', () => {
@@ -23,4 +24,14 @@ test('a large weight total is compact, in the chosen unit, with no trailing .0',
 test('a body weight keeps one decimal', () => {
   expect(formatKpi(kg(80), 'kg')).toEqual({ value: '80.0', unit: 'kg' });
   expect(formatKpi(kg(80), 'lb')).toEqual({ value: '176.4', unit: 'lb' });
+});
+
+test("a workout tile's per-source split is one line, each value in the tile's unit; none without parts", () => {
+  const tonal = { id: 'tonal', label: 'Tonal' } as const;
+  const peloton = { id: 'peloton', label: 'Peloton' } as const;
+  const time: KpiTile = { ...kg(0), unit: 'seconds', parts: [{ source: tonal, value: 4 * 3600 }, { source: peloton, value: 9 * 3600 }] };
+  expect(partsText(time, 'kg')).toBe('Tonal 4.0 h · Peloton 9.0 h');
+  const count: KpiTile = { ...kg(0), unit: 'count', parts: [{ source: tonal, value: 4 }, { source: peloton, value: 9 }] };
+  expect(partsText(count, 'kg')).toBe('Tonal 4 · Peloton 9');
+  expect(partsText(kg(10), 'kg')).toBe('');
 });

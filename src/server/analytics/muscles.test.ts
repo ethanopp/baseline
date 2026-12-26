@@ -352,7 +352,7 @@ describe('muscleMap', () => {
   test("Tonal's synced sets land on their movements' muscles", async () => {
     const fake = fakeTonal();
     const syncNow = new Date('2026-06-15T12:00:00Z');
-    const ctx: SourceContext = { db: tempDb(), env: {}, fetch: fake.fetch, now: () => syncNow };
+    const ctx: SourceContext = { db: tempDb(), env: {}, fetch: fake.fetch, now: () => syncNow, sleep: async () => {} };
     await tonalAdapter.connect.connectWithCredentials(ctx, { username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD });
     await tonalAdapter.sync(ctx);
     // Three daily workouts, each two bench sets (chest, triceps), a row (back, biceps) and a squat (quads, glutes).

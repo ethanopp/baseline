@@ -191,7 +191,7 @@ export const INTENSITIES = ['easy', 'moderate', 'hard'] as const;
 export type Intensity = (typeof INTENSITIES)[number];
 
 /**
- * The common workout record every source writes (Oura and Tonal now, Peloton later), so shared
+ * The common workout record every source writes (Oura, Tonal and Peloton), so shared
  * views read one place. Times are ISO-8601 UTC; a field the source does not report is null.
  */
 export type WorkoutSummary = {

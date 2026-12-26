@@ -1,5 +1,6 @@
 import type { HistoryWorkout, WorkoutHistory } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
+import type { SourceId } from '../server/sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../server/workout-types';
 import { formatDay, formatMinutes, formatWeight } from './units';
 
@@ -22,6 +23,7 @@ function Row({ w, units }: { w: HistoryWorkout; units: Units }) {
         </p>
         {w.program !== null && <p className="workout-program">{w.program}</p>}
         <p className="workout-facts">
+          {w.kind !== w.name && <span className="chip workout-kind">{w.kind}</span>}
           <span className="chip">{TYPE_LABEL[w.workoutType]}</span>
           {w.excluded && <span className="chip workout-excluded">Excluded</span>}
           {w.durationS !== null && <span className="workout-duration">{formatMinutes(w.durationS)}</span>}
@@ -29,6 +31,7 @@ function Row({ w, units }: { w: HistoryWorkout; units: Units }) {
             <span className="workout-exercises">{`${w.exerciseCount} exercise${w.exerciseCount === 1 ? '' : 's'}`}</span>
           )}
           {volume && <span className="workout-volume">{`${volume.value} ${volume.unit}`}</span>}
+          {w.output !== null && <span className="workout-output">{`${Math.round(w.output)} kJ`}</span>}
         </p>
       </div>
       <div className="workout-when">
@@ -40,14 +43,40 @@ function Row({ w, units }: { w: HistoryWorkout; units: Units }) {
   );
 }
 
+/** A segmented filter: All, then one button per option. */
+function Filter<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { id: T; label: string }[];
+  value: T | null;
+  onChange: (v: T | null) => void;
+}) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {[{ id: null, label: 'All' }, ...options].map((f) => (
+        <button key={f.label} type="button" aria-pressed={f.id === value} onClick={() => onChange(f.id)}>
+          {f.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
- * Workout History: every connected training source's workouts, newest first, filterable by type.
- * Built only from the common workout records the server sends, so a new source needs no change here.
+ * Workout History: every connected training source's workouts, newest first, filterable by type,
+ * and by source once two or more record workouts. Built only from the common workout records and
+ * the sources the server sends, so a new source needs no change here.
  */
 export function WorkoutHistoryCard({
   history,
   type,
   onType,
+  source,
+  onSource,
   onMore,
   loading,
   units,
@@ -55,29 +84,32 @@ export function WorkoutHistoryCard({
   history: WorkoutHistory | null;
   type: WorkoutType | null;
   onType: (t: WorkoutType | null) => void;
+  source: SourceId | null;
+  onSource: (s: SourceId | null) => void;
   onMore: () => void;
   loading: boolean;
   units: Units;
 }) {
-  const filters: { id: WorkoutType | null; label: string }[] = [
-    { id: null, label: 'All' },
-    ...WORKOUT_TYPES.map((t) => ({ id: t, label: TYPE_LABEL[t] })),
-  ];
+  const sources = history?.sources ?? [];
+  const sourceLabel = sources.find((s) => s.id === source)?.label;
+  const filtered = [type && TYPE_LABEL[type].toLowerCase(), 'workouts', sourceLabel && `from ${sourceLabel}`];
   return (
     <section className="card workouts" aria-label="Workout History">
       <div className="workouts-head">
         <h2 className="label">Workout History</h2>
-        <div className="segmented" role="group" aria-label="Workout type">
-          {filters.map((f) => (
-            <button key={f.label} type="button" aria-pressed={f.id === type} onClick={() => onType(f.id)}>
-              {f.label}
-            </button>
-          ))}
+        <div className="workouts-filters">
+          <Filter
+            label="Workout type"
+            options={WORKOUT_TYPES.map((t) => ({ id: t, label: TYPE_LABEL[t] }))}
+            value={type}
+            onChange={onType}
+          />
+          {sources.length >= 2 && <Filter label="Source" options={sources} value={source} onChange={onSource} />}
         </div>
       </div>
       {history &&
         (history.workouts.length === 0 ? (
-          <p className="note">{type ? `No ${TYPE_LABEL[type].toLowerCase()} workouts` : 'No workouts yet'}</p>
+          <p className="note">{type || sourceLabel ? `No ${filtered.filter(Boolean).join(' ')}` : 'No workouts yet'}</p>
         ) : (
           <ul className="workout-list">
             {history.workouts.map((w) => (

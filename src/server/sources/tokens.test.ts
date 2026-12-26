@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../db';
 import type { SourceContext } from './index';
-import { TokenKeeper, saveConnection } from './tokens';
+import { SignInRefused, TokenKeeper, saveConnection } from './tokens';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -16,7 +16,7 @@ const NOW = new Date('2026-06-15T12:00:00Z');
 function connected(expiresInS: number): SourceContext {
   const dir = mkdtempSync(join(tmpdir(), 'baseline-tokens-'));
   dirs.push(dir);
-  const ctx: SourceContext = { db: openDb(dir), env: {}, fetch, now: () => NOW };
+  const ctx: SourceContext = { db: openDb(dir), env: {}, fetch, now: () => NOW, sleep: async () => {} };
   saveConnection(ctx.db, 'oura', { accessToken: 'a1', refreshToken: 'r1', expiresInS }, NOW);
   return ctx;
 }
@@ -31,5 +31,22 @@ describe('TokenKeeper', () => {
     });
     await expect(keeper.get(true)).rejects.toThrow('connect again');
     expect(saved(ctx)).toEqual(before);
+  });
+
+  test('a refused refresh forgets both tokens, so the next run asks the vendor nothing', async () => {
+    const ctx = connected(60);
+    let refreshes = 0;
+    const refuse = async () => {
+      refreshes++;
+      throw new SignInRefused('Oura no longer accepts the saved sign-in; reconnect');
+    };
+    await expect(new TokenKeeper(ctx, 'oura', 'Oura', refuse).get(true)).rejects.toThrow('reconnect');
+    expect(ctx.db.query('SELECT source, access_token, refresh_token FROM connections').get()).toEqual({
+      source: 'oura',
+      access_token: null,
+      refresh_token: null,
+    });
+    await expect(new TokenKeeper(ctx, 'oura', 'Oura', refuse).get(true)).rejects.toThrow('Oura has no saved token; connect again');
+    expect(refreshes).toBe(1);
   });
 });

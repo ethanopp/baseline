@@ -211,6 +211,8 @@ describe('every combination of sources', () => {
     if (on(['oura', 'tonal', 'peloton'])) {
       const n = connected.filter((id) => id !== 'withings').length;
       expect(tiles['Workouts']).toContain(`>${n}<`);
+      // Split by source only when two or more of them have workouts.
+      expect(tiles['Workouts']?.includes('kpi-parts')).toBe(n >= 2);
     }
     if (on(['tonal'])) {
       expect(tiles['Strength score']).toContain('>487<');
@@ -303,6 +305,20 @@ describe('the heatmap', () => {
     expect(html).not.toContain('heatmap-day');
   });
 
+  test('with two sources the counts are split per source, one line each; with one there is no split', () => {
+    const db = tempDb();
+    fixtures(db);
+    const counts = (connected: SourceId[]) =>
+      [...renderToString(<Heatmap activity={activity(db, connected, NOW)} />).matchAll(/<p class="heatmap-counts">([^<]*)<\/p>/g)].map(
+        (m) => m[1],
+      );
+    expect(counts(['oura'])).toEqual(['0 this week · 1 this month · 2 this year']);
+    const both = counts(['oura', 'peloton']);
+    expect(both).toHaveLength(3);
+    expect(both[1]).toMatch(/^Oura: \d+ this week · \d+ this month · \d+ this year$/);
+    expect(both[2]).toMatch(/^Peloton: \d+ this week · \d+ this month · \d+ this year$/);
+  });
+
   test('rows run Sunday to Saturday, each labelled', () => {
     const db = tempDb();
     fixtures(db);
@@ -325,7 +341,7 @@ describe('layout', () => {
       id: 'latest',
       label: 'Latest',
       tiles: [
-        { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, against: 'average', neutral: false },
+        { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, against: 'average', neutral: false, parts: [] },
       ],
     },
   ];
