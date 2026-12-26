@@ -4,7 +4,7 @@ import { serveStatic } from 'hono/serve-static';
 import { EVENT_TYPES, recordEvent } from './db';
 import { cardioEffort, cardioPage } from './analytics/cardio';
 import { activity } from './analytics/activity';
-import { muscleMap } from './analytics/muscles';
+import { muscleMap, muscleNames } from './analytics/muscles';
 import { kpiTiles } from './analytics/overview';
 import { strengthPage } from './analytics/strength';
 import { weekly } from './analytics/weekly';
@@ -173,6 +173,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
 
   // Settings' Workout types list; which are unticked is the `excludedKinds` setting.
   app.get('/api/workout-kinds', (c) => c.json(workoutKinds(db, connectedIds())));
+  // Settings' Muscle names list; the person's choices for them are the `muscleNames` setting.
+  app.get('/api/muscle-names', (c) => c.json(muscleNames(db, connectedIds())));
   app.get('/api/workout-types', (c) => c.json(connectedWorkoutTypes(db, connectedIds())));
 
   // Change one or more settings and answer with all of them as stored, which the screen shows.

@@ -14,7 +14,7 @@
  */
 import type { Database } from 'bun:sqlite';
 import { upsertRaw, upsertWorkoutSummary } from '../db';
-import { type MuscleShares, sharesOf } from '../muscles';
+import type { ReportedMuscles } from '../muscles';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { SignInRefused, type TokenSet, TokenKeeper, saveConnection } from './tokens';
@@ -323,14 +323,18 @@ const positive = (v: unknown): number | null => {
   return n !== null && n > 0 ? n : null;
 };
 
-/** The share of a class each muscle takes, from its muscle scores' percentages; null without them. */
-function muscleScores(ride: Item): MuscleShares | null {
-  return sharesOf(
-    list(ride.muscle_group_score).map((s) => ({
-      name: str(s.muscle_group) ?? str(s.display_name) ?? '',
-      weight: num(s.percentage) ?? 0,
-    })),
-  );
+/**
+ * A class's muscle scores as Peloton reported them: each muscle name with its percentage, a
+ * repeated name added up; names without a positive percentage are left out. Null without any.
+ */
+function muscleScores(ride: Item): ReportedMuscles | null {
+  const scores: ReportedMuscles = {};
+  for (const s of list(ride.muscle_group_score)) {
+    const name = str(s.muscle_group) ?? str(s.display_name);
+    const weight = num(s.percentage) ?? 0;
+    if (name && weight > 0) scores[name] = (scores[name] ?? 0) + weight;
+  }
+  return Object.keys(scores).length > 0 ? scores : null;
 }
 
 /** The class id a workout from the list took; RIDE_ID reads the same fields in SQL. */

@@ -1,6 +1,8 @@
 import type { Database } from 'bun:sqlite';
+import { ALL_MUSCLES, type MuscleId, type MuscleNames } from './muscles';
 
-// A type-only import of bun:sqlite, so the web can import UNITS and the types from here.
+// A type-only import of bun:sqlite, so the web can import UNITS and the types from here (muscles.ts
+// is plain data too).
 
 /** The weight units the person can choose between. */
 export const UNITS = ['lb', 'kg'] as const;
@@ -18,16 +20,25 @@ export type MaxHeartRate = { kind: 'max'; bpm: number } | { kind: 'birthday'; da
  * zones the soreness map estimates effort from (analytics/muscles.ts); null when not set.
  * `excludedKinds` holds the keys (`nameKey` in muscles.ts) of the workout kinds the person has
  * unticked; analytics/workout-records.ts leaves them out of every computed figure. A deny-list,
- * so a kind seen for the first time counts.
+ * so a kind seen for the first time counts. `muscleNames` holds the person's choice of muscle (or
+ * `'ignore'`) for a source's muscle name, keyed by `nameKey`, only where it differs from the
+ * shipped mapping; muscles.ts reads names through it.
  */
 export type Settings = {
   units: Units;
   measureSources: Record<string, string[]>;
   maxHeartRate: MaxHeartRate | null;
   excludedKinds: string[];
+  muscleNames: MuscleNames;
 };
 
-export const DEFAULT_SETTINGS: Settings = { units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [] };
+export const DEFAULT_SETTINGS: Settings = {
+  units: 'lb',
+  measureSources: {},
+  maxHeartRate: null,
+  excludedKinds: [],
+  muscleNames: {},
+};
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -67,6 +78,14 @@ const CHECKS: { [K in keyof Settings]: (value: unknown) => value is Settings[K] 
     Array.isArray(value) &&
     new Set(value).size === value.length &&
     value.every((k) => typeof k === 'string' && /^[a-z0-9]*$/.test(k)),
+  // Name keys (nameKey's shape) to one of the muscles or 'ignore'.
+  muscleNames: (value): value is MuscleNames =>
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(
+      ([k, v]) => /^[a-z0-9]+$/.test(k) && (v === 'ignore' || ALL_MUSCLES.includes(v as MuscleId)),
+    ),
 };
 
 function isKey(key: string): key is keyof Settings {

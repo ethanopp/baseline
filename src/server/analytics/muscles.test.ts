@@ -3,7 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type WorkoutSummary, addDays, openDb, replaceWorkoutSets, upsertWorkoutSummary } from '../db';
+import { type WorkoutSummary, addDays, openDb, replaceWorkoutSets, upsertMovement, upsertWorkoutSummary } from '../db';
 import { MUSCLES, type MuscleId, type MuscleShares } from '../muscles';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceContext, type SourceId } from '../sources';
@@ -22,7 +22,7 @@ import {
   ZONE_POINTS_PER_MIN,
 } from './muscle-load';
 import { SESSION_ORDER } from './measures';
-import { type LoadInput, type LoadRow, type MuscleMap, maxHrOn, muscleLoad, muscleMap } from './muscles';
+import { type LoadInput, type LoadRow, type MuscleMap, maxHrOn, muscleLoad, muscleMap, muscleNames } from './muscles';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -469,6 +469,63 @@ describe('muscleMap', () => {
     const map = muscleMap(db, ['tonal'], NOW) as MuscleMap;
     expect(loaded(map)).toEqual({ back: [2, 'fresh'] });
     expect(map.muscles.map((m) => m.id)).not.toContain('lats');
+  });
+
+  describe("the owner's muscle names, on stored history with no re-sync", () => {
+    const sets = MODERATE_POINTS / POINTS_PER_SET;
+    /** A Tonal set naming an unknown muscle and a Peloton class half on it, half on chest. */
+    const storeSerratus = (db: Database) => {
+      const lift = store(db, 'tonal', 0, { kind: 'Strength training', startedAt: hoursAfterNoon(-3) });
+      replaceWorkoutSets(db, 'tonal', lift.vendorId, [{ movementId: 'mv-press', muscles: ['Serratus'] }]);
+      store(db, 'peloton', 0, { kind: 'strength', name: 'Full Body Strength', muscleShares: { serratus: 50, chest: 50 } });
+    };
+
+    test('a name the app does not know is listed with every source that reported it, and counts on no muscle', () => {
+      const db = tempDb();
+      storeSerratus(db);
+      upsertMovement(db, { source: 'tonal', vendorId: 'mv-curl', name: 'Curl', muscleGroups: ['Biceps', 'Forearm'], equipment: null });
+      expect(muscleNames(db, ['tonal', 'peloton'])).toEqual([
+        { key: 'biceps', label: 'Biceps', sourceLabels: ['Tonal'] },
+        { key: 'chest', label: 'chest', sourceLabels: ['Peloton'] },
+        { key: 'forearm', label: 'Forearm', sourceLabels: ['Tonal'] },
+        { key: 'serratus', label: 'Serratus', sourceLabels: ['Tonal', 'Peloton'] },
+      ]);
+      expect(muscleNames(db, ['peloton']).map((n) => n.key)).toEqual(['chest', 'serratus']);
+      expect(muscleNames(db, [])).toEqual([]);
+      // The Tonal set counts nowhere and falls back to its activity's muscles; the class is all chest.
+      const map = muscleMap(db, ['tonal', 'peloton'], NOW) as MuscleMap;
+      expect(muscle(map, 'chest')?.workouts.find((w) => w.source === 'peloton')?.sets).toBe(oneDecimal(sets));
+      expect(muscle(map, 'chest')?.workouts.find((w) => w.source === 'tonal')?.basis).not.toBe('recorded');
+    });
+
+    test('mapping an unknown name counts it on that muscle, sets and shares alike', () => {
+      const db = tempDb();
+      storeSerratus(db);
+      writeSettings(db, { muscleNames: { serratus: 'shoulders' } });
+      const map = muscleMap(db, ['tonal', 'peloton'], NOW) as MuscleMap;
+      expect(loaded(map)).toEqual({
+        shoulders: [oneDecimal(1 + sets / 2), 'fresh'],
+        chest: [oneDecimal(sets / 2), 'fresh'],
+      });
+      expect(muscle(map, 'shoulders')?.workouts.map((w) => [w.source, w.basis])).toEqual([
+        ['peloton', 'duration'],
+        ['tonal', 'recorded'],
+      ]);
+    });
+
+    test('remapping a known name moves its sets; ignoring it counts it nowhere', () => {
+      const db = tempDb();
+      const lift = store(db, 'tonal', 0, { kind: 'Strength training' });
+      replaceWorkoutSets(db, 'tonal', lift.vendorId, [
+        { movementId: 'mv-bench', muscles: ['Chest', 'Triceps'] },
+        { movementId: 'mv-bench', muscles: ['Chest', 'Triceps'] },
+      ]);
+      expect(loaded(muscleMap(db, ['tonal'], NOW) as MuscleMap)).toEqual({ chest: [2, 'fresh'], triceps: [2, 'fresh'] });
+      writeSettings(db, { muscleNames: { chest: 'shoulders' } });
+      expect(loaded(muscleMap(db, ['tonal'], NOW) as MuscleMap)).toEqual({ shoulders: [2, 'fresh'], triceps: [2, 'fresh'] });
+      writeSettings(db, { muscleNames: { chest: 'ignore' } });
+      expect(loaded(muscleMap(db, ['tonal'], NOW) as MuscleMap)).toEqual({ triceps: [2, 'fresh'] });
+    });
   });
 
   test('every combination of sources, none included: shows only connected sources and is absent without a training source', () => {

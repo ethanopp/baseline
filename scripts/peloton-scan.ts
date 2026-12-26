@@ -190,7 +190,7 @@ function muscleNames(docs: readonly Item[]): string[] {
     ...[...counts]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([name, n]) => {
-        const one = muscleOf(name);
+        const one = muscleOf(name, {});
         const reads = one ? [one] : musclesInTitle(name);
         return `| ${name} | ${n} | ${reads.length ? reads.join(', ') : 'unknown'} |`;
       }),

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './db';
+import type { MuscleNames } from './muscles';
 import { type MaxHeartRate, parseSettingsPatch, readSettings, writeSettings } from './settings';
 
 const dirs: string[] = [];
@@ -19,7 +20,7 @@ describe('settings', () => {
   test('a stored value that fails its check, or a key nobody knows, reads as the default', () => {
     const db = openDb(tempDir());
     db.run(`INSERT INTO settings (key, value) VALUES ('units', '"stone"'), ('later', '1')`);
-    expect(readSettings(db)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [] });
+    expect(readSettings(db)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [], muscleNames: {} });
   });
 
   test('measure sources are kept as stored when shaped as lists of names, ignored otherwise', () => {
@@ -28,6 +29,16 @@ describe('settings', () => {
     expect(readSettings(db).measureSources).toEqual({ sleepScore: ['withings', 'oura'] });
     db.run(`UPDATE settings SET value = '{"sleepScore":"withings"}' WHERE key = 'measureSources'`);
     expect(readSettings(db).measureSources).toEqual({});
+  });
+
+  test("muscle names map name keys to one of the muscles or ignore; anything else is refused", () => {
+    const accepted: MuscleNames[] = [{}, { serratus: 'chest' }, { core: 'ignore', hipflexors: 'glutes' }];
+    for (const ok of accepted) {
+      expect(parseSettingsPatch({ muscleNames: ok })).toEqual({ ok: true, patch: { muscleNames: ok } });
+    }
+    for (const bad of [{ Serratus: 'chest' }, { '': 'chest' }, { serratus: 'pecs' }, { serratus: null }, ['chest'], 'chest', null]) {
+      expect(parseSettingsPatch({ muscleNames: bad }).ok).toBe(false);
+    }
   });
 
   test('max heart rate is a whole bpm from 100 to 230, or a real birthday from 1900 to today, or null', () => {

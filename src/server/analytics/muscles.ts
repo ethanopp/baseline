@@ -1,8 +1,17 @@
 import type { Database } from 'bun:sqlite';
 import { type Intensity, addDays, localDate } from '../db';
-import { MUSCLES, type MuscleId, type MuscleShares, muscleOf, sharesOf } from '../muscles';
+import {
+  MUSCLES,
+  type MuscleId,
+  type MuscleNames,
+  type MuscleShares,
+  type ReportedMuscles,
+  muscleOf,
+  nameKey,
+  sharesOf,
+} from '../muscles';
 import { type MaxHeartRate, readSettings } from '../settings';
-import { type SourceId, sourceLabel } from '../sources';
+import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { muscleLoads } from '../workout-types';
 import { SESSION_ORDER, effectiveOrder, resolve } from './measures';
 import {
@@ -194,22 +203,28 @@ function workoutLoad(w: LoadRow, input: LoadInput): { basis: MuscleBasis; sets: 
 }
 
 /**
- * A stored `muscle_shares` value, read back through `sharesOf` (which wrote it): a share stored
- * under an old name (adductors) adds to glutes and unknown names drop out, with no re-sync.
+ * A stored `muscle_shares` value (the source's names and weights) as shares, through `sharesOf`
+ * with the owner's choices, so a change of mapping reaches history with no re-sync.
  */
-export const parseShares = (json: string | null): MuscleShares | null =>
+export const parseShares = (json: string | null, owner: MuscleNames): MuscleShares | null =>
   json === null
     ? null
     : sharesOf(
-        Object.entries(JSON.parse(json) as Record<string, number>).map(([name, weight]) => ({ name, weight })),
+        Object.entries(JSON.parse(json) as ReportedMuscles).map(([name, weight]) => ({ name, weight })),
+        owner,
       );
 
 /**
  * The recorded sets of the workouts in `relation` started at or after `fromIso`, by
- * `${source}:${vendorId}`: each set's muscles, in order. Read through muscleOf, so a set stored
- * with an old id (lats, traps, lowerBack) counts once on back.
+ * `${source}:${vendorId}`: each set's muscles, in order. The stored names are read through
+ * `muscleOf` with the owner's choices, so a change of mapping reaches history with no re-sync.
  */
-export function recordedSets(db: Database, relation: Relation, fromIso: string): Map<string, MuscleId[][]> {
+export function recordedSets(
+  db: Database,
+  relation: Relation,
+  fromIso: string,
+  owner: MuscleNames,
+): Map<string, MuscleId[][]> {
   const sets = new Map<string, MuscleId[][]>();
   for (const s of db
     .query<{ source: string; vendorId: string; muscles: string }, string[]>(
@@ -220,7 +235,7 @@ export function recordedSets(db: Database, relation: Relation, fromIso: string):
     .all(...relation.params, fromIso)) {
     const list = sets.get(keyOf(s)) ?? [];
     const names = JSON.parse(s.muscles) as string[];
-    list.push([...new Set(names.map(muscleOf).filter((m) => m !== null))]);
+    list.push([...new Set(names.map((n) => muscleOf(n, owner)).filter((m) => m !== null))]);
     sets.set(keyOf(s), list);
   }
   return sets;
@@ -286,6 +301,7 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     .some((r) => muscleLoads(r.kind).muscles.length > 0);
   if (muscled === 0 && !loading) return null;
 
+  const settings = readSettings(db);
   const today = localDate(now);
   // A day before the window, so a DST shift never drops a workout; muscleLoad's day filter is exact.
   const fetchFrom = new Date(`${addDays(firstDay(today), -1)}T00:00:00`);
@@ -301,7 +317,7 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
       (r): LoadRow => ({
         ...r,
         hrSeries: r.hrSeries === null ? null : (JSON.parse(r.hrSeries) as [number, number][]),
-        muscleShares: parseShares(r.muscleShares),
+        muscleShares: parseShares(r.muscleShares, settings.muscleNames),
       }),
     );
 
@@ -316,9 +332,8 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     (effortHistory[h.source] ??= []).push(h);
   }
 
-  const sets = recordedSets(db, w, fetchFrom.toISOString());
+  const sets = recordedSets(db, w, fetchFrom.toISOString(), settings.muscleNames);
 
-  const settings = readSettings(db);
   return muscleLoad({
     workouts: rows,
     sets,
@@ -328,4 +343,42 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     maxHeartRate: settings.maxHeartRate,
     today,
   });
+}
+
+/** One entry of Settings' Muscle names list. */
+export type MuscleName = { key: string; label: string; sourceLabels: string[] };
+
+/**
+ * Every distinct muscle name the connected sources have reported (in recorded sets, reported shares
+ * and served movements), one per `nameKey`, labelled by its alphabetically first spelling, sorted
+ * by label, each with the labels of the sources that reported it in SOURCES order. Every connected
+ * workout's, so unticking a kind never hides a name. What each counts toward is `muscleChoiceOf`.
+ */
+export function muscleNames(db: Database, connected: readonly SourceId[]): MuscleName[] {
+  if (connected.length === 0) return [];
+  const inSources = `source IN (${connected.map(() => '?').join(', ')})`;
+  const all = connectedWorkouts(db, connected);
+  const found = db
+    .query<{ source: SourceId; name: string }, string[]>(
+      `SELECT DISTINCT source, name FROM (
+         SELECT s.source, m.value AS name FROM workout_sets s, json_each(s.muscles) m WHERE ${inSources}
+         UNION SELECT w.source, m.key AS name FROM ${all.sql} w, json_each(w.muscle_shares) m
+           WHERE w.muscle_shares IS NOT NULL
+         UNION SELECT v.source, m.value AS name FROM movements v, json_each(v.muscle_groups) m WHERE ${inSources}
+       ) WHERE name != '' ORDER BY name`,
+    )
+    .all(...connected, ...all.params, ...connected);
+  const byKey = new Map<string, { label: string; sources: Set<SourceId> }>();
+  for (const { source, name } of found) {
+    const entry = byKey.get(nameKey(name)) ?? { label: name, sources: new Set<SourceId>() };
+    entry.sources.add(source);
+    byKey.set(nameKey(name), entry);
+  }
+  return [...byKey]
+    .map(([key, { label, sources }]) => ({
+      key,
+      label,
+      sourceLabels: SOURCES.filter((s) => sources.has(s.id)).map((s) => s.label),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ALL_MUSCLES, MUSCLES, muscleOf, musclesInTitle, sharesOf } from './muscles';
+import { ALL_MUSCLES, MUSCLES, muscleChoiceOf, muscleOf, musclesInTitle, sharesOf, withChoice } from './muscles';
 import { muscleLoads, workoutType } from './workout-types';
 
 test('an activity maps to its workout type whatever its spelling; unknown kinds are other', () => {
@@ -19,22 +19,22 @@ test('an activity loads its muscles from the same table; strength loads every mu
 });
 
 test("a vendor's muscle name maps to a muscle id whatever its spelling; unknown names are null", () => {
-  expect(muscleOf('Chest')).toBe('chest');
-  expect(muscleOf('Quadriceps')).toBe('quads');
-  expect(muscleOf('Core')).toBe('abs');
-  expect(muscleOf('Wings')).toBeNull();
+  expect(muscleOf('Chest', {})).toBe('chest');
+  expect(muscleOf('Quadriceps', {})).toBe('quads');
+  expect(muscleOf('Core', {})).toBe('abs');
+  expect(muscleOf('Wings', {})).toBeNull();
 });
 
 test('one Back muscle: traps, lats, lower back and the old ids all mean back', () => {
   for (const name of ['Back', 'Lower Back', 'lower_back', 'lowerBack', 'Upper Back', 'Lats', 'Latissimus Dorsi', 'Traps', 'Trapezius', 'Rhomboids']) {
-    expect(muscleOf(name)).toBe('back');
+    expect(muscleOf(name, {})).toBe('back');
   }
   expect(MUSCLES.filter((m) => /back|lats|traps/i.test(m.id))).toEqual([{ id: 'back', label: 'Back' }]);
 });
 
 test("Peloton's muscle names map: low and mid back are back, hips are glutes", () => {
-  for (const name of ['low_back', 'Low Back', 'mid_back', 'Mid Back']) expect(muscleOf(name)).toBe('back');
-  for (const name of ['hips', 'Hips']) expect(muscleOf(name)).toBe('glutes');
+  for (const name of ['low_back', 'Low Back', 'mid_back', 'Mid Back']) expect(muscleOf(name, {})).toBe('back');
+  for (const name of ['hips', 'Hips']) expect(muscleOf(name, {})).toBe('glutes');
 });
 
 test('reported muscle weights become shares of 1: names of one muscle add up, unknown names and no weight drop out', () => {
@@ -46,18 +46,45 @@ test('reported muscle weights become shares of 1: names of one muscle add up, un
     { name: 'lats', weight: 2 },
     { name: 'hip_flexors', weight: 25 },
     { name: 'calves', weight: 0 },
-  ]);
+  ], {});
   expect(shares).toEqual({ glutes: 0.6, back: 0.4 });
-  expect(sharesOf([{ name: 'hips', weight: 1 }, { name: 'glutes', weight: 1 }])).toEqual({ glutes: 1 });
-  expect(sharesOf([{ name: 'hip_flexors', weight: 20 }])).toBeNull();
-  expect(sharesOf([])).toBeNull();
+  expect(sharesOf([{ name: 'hips', weight: 1 }, { name: 'glutes', weight: 1 }], {})).toEqual({ glutes: 1 });
+  expect(sharesOf([{ name: 'hip_flexors', weight: 20 }], {})).toBeNull();
+  expect(sharesOf([], {})).toBeNull();
+});
+
+test("the owner's choice for a name wins over the shipped mapping, whatever its spelling; ignore counts nowhere", () => {
+  const owner = { core: 'obliques', chest: 'ignore', wings: 'back' } as const;
+  expect(muscleOf('Core', owner)).toBe('obliques');
+  expect(muscleOf('Wings', owner)).toBe('back');
+  expect(muscleChoiceOf('Chest', owner)).toBe('ignore');
+  expect(muscleOf('Chest', owner)).toBeNull();
+  expect(muscleOf('Quadriceps', owner)).toBe('quads');
+  expect(muscleChoiceOf('Serratus', owner)).toBeNull();
+  expect(
+    sharesOf(
+      [
+        { name: 'core', weight: 1 },
+        { name: 'wings', weight: 1 },
+        { name: 'chest', weight: 2 },
+      ],
+      owner,
+    ),
+  ).toEqual({ obliques: 0.5, back: 0.5 });
+});
+
+test('a choice equal to the shipped mapping is not stored; any other is, by name key', () => {
+  expect(withChoice({}, 'Serratus', 'chest')).toEqual({ serratus: 'chest' });
+  expect(withChoice({}, 'Core', 'ignore')).toEqual({ core: 'ignore' });
+  expect(withChoice({ core: 'obliques', serratus: 'chest' }, 'Core', 'abs')).toEqual({ serratus: 'chest' });
+  expect(withChoice({ core: 'obliques' }, 'core', 'biceps')).toEqual({ core: 'biceps' });
 });
 
 test("Tonal's twelve muscles and no others: inner and outer thigh names, old adductors too, are glutes", () => {
   expect(MUSCLES.map((m) => m.label)).toEqual([
     'Chest', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abs', 'Obliques', 'Quads', 'Back', 'Glutes', 'Hamstrings', 'Calves',
   ]);
-  for (const name of ['adductors', 'Adductor', 'inner_thighs', 'abductors', 'Abductor', 'hips']) expect(muscleOf(name)).toBe('glutes');
+  for (const name of ['adductors', 'Adductor', 'inner_thighs', 'abductors', 'Abductor', 'hips']) expect(muscleOf(name, {})).toBe('glutes');
 });
 
 const UPPER = ['chest', 'shoulders', 'biceps', 'triceps', 'forearms', 'back'];

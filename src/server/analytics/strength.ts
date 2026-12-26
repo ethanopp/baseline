@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { localDate, type Region } from '../db';
 import { MUSCLES, type MuscleId } from '../muscles';
+import { readSettings } from '../settings';
 import { type SourceId, sourceLabel } from '../sources';
 import { SESSION_ORDER } from './measures';
 import { muscleSplit, parseShares, recordedSets } from './muscles';
@@ -218,10 +219,11 @@ function recentWorkouts(db: Database, connected: readonly SourceId[]): StrengthW
     .slice(0, RECENT_WORKOUTS);
   const oldest = recent.at(-1);
   if (!oldest) return null;
-  const sets = recordedSets(db, counted, oldest.startedAt);
+  const owner = readSettings(db).muscleNames;
+  const sets = recordedSets(db, counted, oldest.startedAt, owner);
   return recent.map((w) => {
     const id = `${w.source}:${w.vendorId}`;
-    const split = muscleSplit({ ...w, muscleShares: parseShares(w.muscleShares) }, sets.get(id) ?? []);
+    const split = muscleSplit({ ...w, muscleShares: parseShares(w.muscleShares, owner) }, sets.get(id) ?? []);
     const worked = !split || split.from === 'activity' ? null : split.from === 'recorded' ? split.sets : split.shares;
     return {
       id,

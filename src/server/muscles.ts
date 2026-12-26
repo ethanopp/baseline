@@ -11,9 +11,9 @@ export function nameKey(name: string): string {
 
 /**
  * The one list of muscles the app knows, in display order: Tonal's twelve and no others; every
- * other name from any source maps into one of them through ALIASES. `MuscleId` is derived from it;
- * the soreness figure (web/MuscleMap.tsx, which also owns where each is drawn), the activity loads
- * and Tonal's movement names all use these ids.
+ * other name from any source maps into one of them through ALIASES or the owner's choice, on read
+ * (`muscleOf`). `MuscleId` is derived from it; the soreness figure (web/MuscleMap.tsx, which also
+ * owns where each is drawn) and the activity loads use these ids.
  */
 export const MUSCLES = [
   { id: 'chest', label: 'Chest' },
@@ -36,8 +36,9 @@ export type MuscleId = (typeof MUSCLES)[number]['id'];
 export const ALL_MUSCLES: readonly MuscleId[] = MUSCLES.map((m) => m.id);
 
 /**
- * What a vendor's muscle name means, keyed like the activity table (lowercase letters and digits
- * only). Each id's own normalized name also matches. A draft: names real data shows are added here.
+ * The shipped mapping: what a vendor's muscle name means, keyed like the activity table (lowercase
+ * letters and digits only). Each id's own normalized name also matches. The owner's overrides live
+ * in the `muscleNames` setting and win over it (`muscleChoiceOf`).
  */
 const ALIASES: Readonly<Record<string, MuscleId>> = {
   pecs: 'chest',
@@ -84,9 +85,38 @@ const BY_NAME: Readonly<Record<string, MuscleId>> = {
   ...ALIASES,
 };
 
-/** The muscle a vendor's muscle name means, whatever its spelling; null for a name not listed. */
-export function muscleOf(name: string): MuscleId | null {
-  return BY_NAME[nameKey(name)] ?? null;
+/** What a muscle name counts toward: one of the twelve, or nothing when the owner ignores it. */
+export type MuscleChoice = MuscleId | 'ignore';
+
+/**
+ * The owner's choices for source muscle names, keyed by `nameKey`: only where they differ from the
+ * shipped mapping (`withChoice`), so later fixes to the shipped mapping still reach the owner.
+ */
+export type MuscleNames = Readonly<Record<string, MuscleChoice>>;
+
+/** A source's muscle names as it reported them, each with its weight (Peloton's class muscle scores). */
+export type ReportedMuscles = Record<string, number>;
+
+/**
+ * The one place a source's muscle name is resolved: the owner's choice for it, else the shipped
+ * mapping; null for a name neither knows, which is then not counted.
+ */
+export function muscleChoiceOf(name: string, owner: MuscleNames): MuscleChoice | null {
+  const key = nameKey(name);
+  return (Object.hasOwn(owner, key) ? owner[key] : undefined) ?? BY_NAME[key] ?? null;
+}
+
+/** The muscle a source's muscle name counts toward, whatever its spelling; null for an unknown or ignored name. */
+export function muscleOf(name: string, owner: MuscleNames): MuscleId | null {
+  const choice = muscleChoiceOf(name, owner);
+  return choice === 'ignore' ? null : choice;
+}
+
+/** The owner's choices with `name` set to `choice`; a choice equal to the shipped mapping is not stored. */
+export function withChoice(owner: MuscleNames, name: string, choice: MuscleChoice): MuscleNames {
+  const key = nameKey(name);
+  const { [key]: _, ...rest } = owner;
+  return choice === muscleOf(name, {}) ? rest : { ...rest, [key]: choice };
 }
 
 /** The share of a workout each muscle took; the shares sum to 1. */
@@ -94,13 +124,14 @@ export type MuscleShares = Partial<Record<MuscleId, number>>;
 
 /**
  * Shares from a source's weighted muscle names (Peloton's class muscle scores): each name read by
- * `muscleOf`, so names meaning one muscle add up (low_back, mid_back, traps and lats are all back);
- * unknown names and weights of 0 or less are dropped. Null when nothing is left.
+ * `muscleOf` with the owner's choices, so names meaning one muscle add up (low_back, mid_back,
+ * traps and lats are all back); unknown or ignored names and weights of 0 or less are dropped.
+ * Null when nothing is left.
  */
-export function sharesOf(named: readonly { name: string; weight: number }[]): MuscleShares | null {
+export function sharesOf(named: readonly { name: string; weight: number }[], owner: MuscleNames): MuscleShares | null {
   const weights = new Map<MuscleId, number>();
   for (const { name, weight } of named) {
-    const m = muscleOf(name);
+    const m = muscleOf(name, owner);
     if (m && weight > 0) weights.set(m, (weights.get(m) ?? 0) + weight);
   }
   const total = [...weights.values()].reduce((a, b) => a + b, 0);
