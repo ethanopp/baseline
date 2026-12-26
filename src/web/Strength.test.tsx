@@ -144,7 +144,7 @@ describe('Strength', () => {
     expect(html).not.toContain('aria-label="Strength workouts"');
   });
 
-  test('the workouts list: name (else the kind), day, duration, source and the muscles where known', () => {
+  test('the workouts list: name (else the kind as a label), day, duration, source and the muscles where known', () => {
     const db = tempDb();
     workout(db, 'peloton', 1, 1200, null, {
       kind: 'strength',
@@ -154,8 +154,8 @@ describe('Strength', () => {
     workout(db, 'oura', 4, 1800, null);
     const t = text(section(render(db, ['oura', 'peloton']), 'Strength workouts'));
     expect(t).toContain(`Workouts 20 min Glutes & Legs Strength 20 min Abs, Quads, Glutes ${formatDay(dayAgo(1))} Peloton`);
-    // No name, and a kind with no clue to its muscles.
-    expect(t).toContain(`Strength training 30 min ${formatDay(dayAgo(4))} Oura`);
+    // No name, so its kind as a label; a kind with no clue to its muscles.
+    expect(t).toContain(`Strength Training 30 min ${formatDay(dayAgo(4))} Oura`);
   });
 
   test('with Tonal: volume by muscle group, and four tiles with the current score and its change over the range', () => {

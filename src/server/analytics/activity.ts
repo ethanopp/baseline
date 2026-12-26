@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { addDays, localDate, weekStart } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
+import { displayName } from '../workout-types';
 import { type ActivityLevel, activityLevel } from './activity-levels';
 import { workoutSources } from './overview';
 import { countedWorkouts } from './workout-records';
@@ -75,7 +76,7 @@ export function activityYear(workouts: readonly ActivityWorkout[], now: Date): A
       level: activityLevel(minutes),
       workouts: ws.map((w) => ({
         source: { id: w.source, label: sourceLabel(w.source) },
-        label: w.name ?? w.kind,
+        label: displayName(w.name, w.kind),
         startedAt: w.startedAt,
         minutes: Math.round((w.durationS ?? 0) / 60),
       })),

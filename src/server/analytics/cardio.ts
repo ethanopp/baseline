@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { addDays, localDate, weekStart } from '../db';
 import { nameKey } from '../muscles';
 import { SOURCES, type SourceId } from '../sources';
+import { displayName, kindLabel } from '../workout-types';
 import { reportingSources } from './measures';
 import { RANGES, rangeSince } from './ranges';
 import { countedWorkouts, workoutKinds } from './workout-records';
@@ -152,7 +153,7 @@ export function weeklyEffort(
       id: r.id,
       source: r.source,
       sourceLabel: sourceLabel(r.source),
-      name: r.name ?? r.kind,
+      name: displayName(r.name, r.kind),
       kind: r.kind,
       startedAt: r.startedAt,
       durationS: r.durationS,
@@ -239,10 +240,10 @@ const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
 
 /**
  * Every figure of the Cardio page from counted cardio rows. `labels` maps a kind's `nameKey` to its
- * Settings label; a kind missing from it is shown as recorded.
+ * Settings label; a kind missing from it is shown as its `kindLabel`.
  */
 export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>, today: string): CardioPage {
-  const label = (kind: string) => labels.get(nameKey(kind)) ?? kind;
+  const label = (kind: string) => labels.get(nameKey(kind)) ?? kindLabel(kind);
 
   const byWeek = new Map<string, CardioRow[]>();
   for (let i = CARDIO_WEEKS - 1; i >= 0; i--) byWeek.set(addDays(weekStart(today), -7 * i), []);
@@ -284,7 +285,7 @@ export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<st
       id: r.id,
       source: r.source,
       sourceLabel: sourceLabel(r.source),
-      name: r.name ?? label(r.kind),
+      name: displayName(r.name, r.kind),
       discipline: label(r.kind),
       startedAt: r.startedAt,
       durationS: r.durationS,

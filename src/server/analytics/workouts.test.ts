@@ -97,7 +97,7 @@ describe('workoutHistory', () => {
     }
   });
 
-  test('the name falls back to the kind; the history fields come through and nulls stay null', () => {
+  test('the name falls back to the kind as a label; the history fields come through and nulls stay null', () => {
     const db = tempDb();
     workout(db, 'tonal', 1, { name: 'Upper Push', custom: true, program: 'Build', exerciseCount: 8, volumeKg: 5600.5 });
     workout(db, 'tonal', 2, { custom: false, kind: 'strength_training' });
@@ -112,7 +112,7 @@ describe('workoutHistory', () => {
       volumeKg: 5600.5,
       durationS: 1800,
     });
-    expect(notCustom).toMatchObject({ name: 'strength_training', custom: false });
+    expect(notCustom).toMatchObject({ name: 'Strength Training', kind: 'Strength Training', custom: false });
     expect(bare).toMatchObject({ custom: null, program: null, exerciseCount: null, volumeKg: null });
   });
 
@@ -123,13 +123,13 @@ describe('workoutHistory', () => {
     const marks = (type: WorkoutType | null) =>
       workoutHistory(db, ['oura'], NOW, { type, source: null, limit: HISTORY_PAGE }).workouts.map((w) => [w.name, w.excluded]);
     expect(marks(null)).toEqual([
-      ['running', false],
+      ['Running', false],
       ['Walking', false],
     ]);
     writeSettings(db, { excludedKinds: ['walking'] });
     for (const type of [null, 'cardio'] as const) {
       expect(marks(type)).toEqual([
-        ['running', false],
+        ['Running', false],
         ['Walking', true],
       ]);
     }
@@ -143,9 +143,9 @@ describe('workoutHistory', () => {
     const connected: SourceId[] = ['oura', 'tonal', 'peloton'];
     const history = workoutHistory(db, connected, NOW, all);
     expect(history.workouts.map((w) => [w.sourceLabel, w.name, w.kind, w.output])).toEqual([
-      ['Tonal', 'Full Body', 'Strength training', null],
-      ['Peloton', '30 min Climb Ride', 'cycling', 312.5],
-      ['Tonal', 'workout', 'workout', null],
+      ['Tonal', 'Full Body', 'Strength Training', null],
+      ['Peloton', '30 min Climb Ride', 'Cycling', 312.5],
+      ['Tonal', 'Workout', 'Workout', null],
     ]);
     // Oura is connected but has recorded no workout, so it is no filter.
     expect(history.sources).toEqual([
@@ -225,6 +225,10 @@ describe("a workout's sheet, split and merge", () => {
     expect(ids('oura:s4')).toEqual(['peloton:s5']);
     // Peloton's walk: Oura's walk, then the Tonal-and-Oura lift at 11:00; never a workout Peloton recorded.
     expect(ids('peloton:s5')).toEqual(['oura:s4', 'tonal:s2']);
+    // The sheet and its candidates name a workout with no title by its activity's label.
+    const walk = workoutDetail(db, ALL, 'peloton:s5');
+    expect(walk?.name).toBe('Walking');
+    expect(walk?.merge?.candidates.map((c) => c.name)).toEqual(['Walking', 'Strength Training']);
   });
 
   test('two workouts sharing a source are refused; nothing is ever deleted from the records', () => {

@@ -146,7 +146,7 @@ describe('an estimated workout', () => {
     onRunMuscles(map, total);
     const sets = oneDecimal(total / RUN.length);
     expect(muscle(map, 'quads')?.workouts).toEqual([
-      { id: run.id, source: 'peloton', sourceLabel: 'Peloton', name: 'running', startedAt: run.startedAt, sets, basis: 'effort' },
+      { id: run.id, source: 'peloton', sourceLabel: 'Peloton', name: 'Running', startedAt: run.startedAt, sets, basis: 'effort' },
     ]);
   });
 

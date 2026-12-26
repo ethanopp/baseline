@@ -3,6 +3,7 @@ import { localDate, type Region } from '../db';
 import { MUSCLES, type MuscleId } from '../muscles';
 import { readSettings } from '../settings';
 import { type SourceId, sourceLabel } from '../sources';
+import { displayName } from '../workout-types';
 import { muscleSplit, parseShares, recordedSets } from './muscles';
 import { percentChange } from './overview';
 import { RANGES, type RangeId, rangeSince } from './ranges';
@@ -73,8 +74,8 @@ export type StrengthWorkout = {
   id: string;
   source: SourceId;
   sourceLabel: string;
-  name: string | null;
-  kind: string;
+  /** Its display name (displayName). */
+  name: string;
   /** Server-local `YYYY-MM-DD` it started. */
   day: string;
   durationS: number | null;
@@ -232,8 +233,7 @@ function recentWorkouts(db: Database, connected: readonly SourceId[]): StrengthW
       id: w.id,
       source: w.source,
       sourceLabel: sourceLabel(w.source),
-      name: w.name,
-      kind: w.kind,
+      name: displayName(w.name, w.kind),
       day: localDate(new Date(w.startedAt)),
       durationS: w.durationS,
       muscles: worked ? MUSCLES.map((m) => m.id).filter((m) => worked.has(m)) : [],
