@@ -12,8 +12,8 @@ export function nameKey(name: string): string {
 /**
  * The one list of muscles the app knows, in display order: Tonal's twelve and no others; every
  * other name from any source maps into one of them through ALIASES or the owner's choice, on read
- * (`muscleOf`). `MuscleId` is derived from it; the soreness figure (web/MuscleMap.tsx, which also
- * owns where each is drawn) and the activity loads use these ids.
+ * (`muscleOf`). `MuscleId` is derived from it; the soreness figure (web/MuscleMap.tsx; where each
+ * is drawn is web/BodyFigure.tsx) and the activity loads use these ids.
  */
 export const MUSCLES = [
   { id: 'chest', label: 'Chest' },

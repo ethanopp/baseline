@@ -1,63 +1,137 @@
 import { expect, test } from 'bun:test';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
-import type { MuscleNames } from '../server/muscles';
-import { MuscleNamesSetting } from './MuscleNamesSetting';
+import { MUSCLES, type MuscleId, type MuscleNames } from '../server/muscles';
+import { MuscleNamesSetting, MuscleNamesView, namesByChoice } from './MuscleNamesSetting';
 
 const NAMES = [
   { key: 'core', label: 'Core', sourceLabels: ['Tonal', 'Peloton'] },
+  { key: 'adductors', label: 'Adductors', sourceLabels: ['Tonal'] },
   { key: 'serratus', label: 'Serratus', sourceLabels: ['Peloton'] },
+  { key: 'calf', label: 'Calf', sourceLabels: ['Peloton'] },
 ];
 
-type Select = ReactElement<{ id: string; onChange: (e: { target: { value: string } }) => void }>;
+type Props = {
+  className?: string;
+  role?: string;
+  'aria-label'?: string;
+  disabled?: boolean;
+  children?: ReactNode;
+  onClick?: () => void;
+  onDrop?: (e: unknown) => void;
+};
+type El = ReactElement<Props>;
 
-/** Every select element in a rendered tree, found without a DOM. */
-function selects(node: ReactNode): Select[] {
-  if (Array.isArray(node)) return node.flatMap(selects);
-  if (!isValidElement<{ children?: ReactNode }>(node)) return [];
-  const own = node.type === 'select' ? [node as Select] : [];
-  return [...own, ...selects(node.props.children)];
+/** Every element in a rendered tree, found without a DOM. Function components are called. */
+function elements(node: ReactNode): El[] {
+  if (Array.isArray(node)) return node.flatMap(elements);
+  if (!isValidElement<Props>(node)) return [];
+  if (typeof node.type === 'function') return elements((node.type as (p: Props) => ReactNode)(node.props));
+  return [node as El, ...elements(node.props.children)];
 }
+const textOf = (node: ReactNode): string =>
+  Array.isArray(node) ? node.map(textOf).join('') : isValidElement<Props>(node) ? textOf(node.props.children) : node == null || typeof node === 'boolean' ? '' : String(node);
+const group = (all: El[], label: string) => {
+  const g = all.find((e) => e.props.role === 'group' && e.props['aria-label'] === label);
+  if (!g) throw new Error(`no group ${label}`);
+  return elements(g.props.children);
+};
+const buttons = (all: El[]) => all.filter((e) => e.type === 'button');
+const pill = (all: El[], label: string) => {
+  const p = all.find((e) => e.props.className === 'muscle-pill' && textOf(e.props.children).startsWith(label));
+  if (!p) throw new Error(`no pill ${label}`);
+  return p;
+};
 
-const render = (muscleNames: MuscleNames) =>
-  renderToString(<MuscleNamesSetting names={NAMES} muscleNames={muscleNames} saving={false} onSave={() => {}} />);
-/** The rendered row of one name: its label up to its select's end. */
-const row = (html: string, key: string) => /<li[^>]*>(?:(?!<\/li>).)*/s.exec(html.slice(html.indexOf(`muscle-name-${key}`) - 60))?.[0] ?? '';
-const selected = (html: string) => /<option[^>]*value="(\w*)"[^>]*selected/.exec(html)?.[1];
+function view(over: { muscleNames?: MuscleNames; chosen?: MuscleId; moving?: string | null; saving?: boolean } = {}) {
+  const calls = { save: [] as MuscleNames[], choose: [] as MuscleId[], moving: [] as (string | null)[] };
+  const tree = MuscleNamesView({
+    names: NAMES,
+    muscleNames: over.muscleNames ?? {},
+    saving: over.saving ?? false,
+    onSave: (m) => calls.save.push(m),
+    chosen: over.chosen ?? 'abs',
+    onChoose: (id) => calls.choose.push(id),
+    moving: over.moving ?? null,
+    onMoving: (k) => calls.moving.push(k),
+  });
+  return { all: elements(tree), calls };
+}
+const drop = (key: string) => ({ preventDefault: () => {}, dataTransfer: { getData: () => key } });
 
-test('a known name starts on its shipped muscle; an unknown one is flagged as not counted, with no choice', () => {
-  const html = render({});
-  expect(selected(row(html, 'core'))).toBe('abs');
-  expect(row(html, 'core')).not.toContain('Not counted');
-  expect(row(html, 'serratus')).toContain('Not counted</span>');
-  expect(selected(row(html, 'serratus'))).toBe('');
-  expect(row(html, 'core')).toContain('Tonal, Peloton');
+test('names are grouped by what they count toward: shipped muscle, owner choice, ignored or unknown', () => {
+  const g = namesByChoice(NAMES, {});
+  expect(g.muscles.abs.map((n) => n.key)).toEqual(['core']);
+  expect(g.muscles.glutes.map((n) => n.key)).toEqual(['adductors']);
+  expect(g.muscles.calves.map((n) => n.key)).toEqual(['calf']);
+  expect(g.unknown.map((n) => n.key)).toEqual(['serratus']);
+  expect(Object.keys(g.muscles)).toEqual(MUSCLES.map((m) => m.id));
+  const ignored = namesByChoice(NAMES, { core: 'ignore' });
+  expect(ignored.ignored.map((n) => n.key)).toEqual(['core']);
+  expect(ignored.muscles.abs).toEqual([]);
 });
 
-test("the twelve muscles and Ignore are offered; a saved choice shows, and ignored names stay listed", () => {
-  const html = render({ serratus: 'chest', core: 'ignore' });
-  expect(selected(row(html, 'serratus'))).toBe('chest');
-  expect(selected(row(html, 'core'))).toBe('ignore');
-  expect(row(html, 'serratus')).not.toContain('Not counted');
-  const options = [...row(html, 'core').matchAll(/<option[^>]*>([^<]*)</g)].map((m) => m[1]);
-  expect(options).toEqual([
-    'Chest', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abs', 'Obliques', 'Quads', 'Back', 'Glutes', 'Hamstrings', 'Calves', 'Ignore',
+test("the chosen muscle shows its names as pills labelled with their sources; unknown names sit under the figure", () => {
+  const { all } = view({ chosen: 'abs' });
+  const detail = group(all, 'Abs');
+  expect(detail.filter((e) => e.props.className === 'muscle-pill').map((e) => textOf(e.props.children))).toEqual([
+    'CoreTonal, Peloton',
   ]);
+  expect(textOf(group(all, 'Not counted').map((e) => e))).toContain('Serratus');
+  expect(detail.some((e) => textOf(e.props.children).includes('Serratus'))).toBe(false);
+  const ignored = view({ chosen: 'abs', muscleNames: { core: 'ignore' } }).all;
+  expect(group(ignored, 'Abs').some((e) => e.props.className === 'muscle-pill')).toBe(false);
+  expect(group(ignored, 'Ignored').some((e) => e.props.className === 'muscle-pill' && textOf(e.props.children).startsWith('Core'))).toBe(true);
 });
 
-test('choosing a muscle saves it by name key; choosing the shipped muscle again removes the choice', () => {
-  const calls: MuscleNames[] = [];
-  const onSave = (next: MuscleNames) => calls.push(next);
-  const owner: MuscleNames = { core: 'obliques' };
-  const [core, serratus] = selects(MuscleNamesSetting({ names: NAMES, muscleNames: owner, saving: false, onSave }));
-  serratus?.props.onChange({ target: { value: 'chest' } });
-  core?.props.onChange({ target: { value: 'abs' } });
-  core?.props.onChange({ target: { value: 'ignore' } });
-  expect(calls).toEqual([{ core: 'obliques', serratus: 'chest' }, {}, { core: 'ignore' }]);
+test('every one of the twelve can be chosen, from the tags and from the figures', () => {
+  const { all, calls } = view();
+  const tags = buttons(group(all, 'Muscles'));
+  expect(tags.map((t) => textOf(t.props.children).split(' ')[0])).toEqual(MUSCLES.map((m) => m.label));
+  for (const t of tags) t.props.onClick?.();
+  expect(calls.choose).toEqual(MUSCLES.map((m) => m.id));
+  const html = renderToString(<MuscleNamesSetting names={NAMES} muscleNames={{}} saving={false} onSave={() => {}} />);
+  const regions = [...html.matchAll(/<g class="muscle"[^>]*role="button"[^>]*aria-label="([^"]+)"/g)].map((m) => m[1] ?? '');
+  for (const m of MUSCLES) expect(regions.some((r) => r.startsWith(`${m.label}:`))).toBe(true);
+  expect(regions).toContain('Abs: 1 name');
 });
 
-test('with no names it says so', () => {
+test('tapping a pill opens the chooser; choosing a muscle saves through withChoice', () => {
+  const tapped = view();
+  pill(tapped.all, 'Core').props.onClick?.();
+  expect(tapped.calls.moving).toEqual(['core']);
+
+  const { all, calls } = view({ moving: 'core' });
+  const chooser = buttons(group(all, 'Move Core to'));
+  expect(chooser.map((b) => textOf(b.props.children))).toEqual([...MUSCLES.map((m) => m.label), 'Ignore', 'Cancel']);
+  expect(chooser.filter((b) => b.props.disabled).map((b) => textOf(b.props.children))).toEqual(['Abs']);
+  chooser.find((b) => textOf(b.props.children) === 'Obliques')?.props.onClick?.();
+  expect(calls.save).toEqual([{ core: 'obliques' }]);
+  expect(calls.moving).toEqual([null]);
+
+  const back = view({ moving: 'core', chosen: 'obliques', muscleNames: { core: 'obliques' } });
+  buttons(group(back.all, 'Move Core to')).find((b) => textOf(b.props.children) === 'Abs')?.props.onClick?.();
+  expect(back.calls.save).toEqual([{}]);
+});
+
+test('dropping a dragged pill on a muscle or on Ignored moves it', () => {
+  const { all, calls } = view();
+  buttons(group(all, 'Muscles'))[0]?.props.onDrop?.(drop('serratus'));
+  all.find((e) => e.props['aria-label'] === 'Ignored')?.props.onDrop?.(drop('core'));
+  buttons(group(all, 'Muscles')).find((b) => textOf(b.props.children).startsWith('Calves'))?.props.onDrop?.(drop('calf'));
+  expect(calls.save).toEqual([{ serratus: 'chest' }, { core: 'ignore' }]);
+});
+
+test('while saving, pills and the chooser are disabled and nothing moves', () => {
+  const { all, calls } = view({ moving: 'core', saving: true });
+  expect(pill(all, 'Core').props.disabled).toBe(true);
+  expect(buttons(group(all, 'Move Core to')).every((b) => b.props.disabled)).toBe(true);
+  buttons(group(all, 'Muscles'))[0]?.props.onDrop?.(drop('serratus'));
+  expect(calls.save).toEqual([]);
+});
+
+test('with no names it says so and draws no figure', () => {
   const html = renderToString(<MuscleNamesSetting names={[]} muscleNames={{}} saving={false} onSave={() => {}} />);
   expect(html).toContain('No muscle names yet');
-  expect(html).not.toContain('<select');
+  expect(html).not.toContain('muscle-figure');
 });
