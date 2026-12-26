@@ -118,7 +118,7 @@ function WorkoutsCard({ workouts }: { workouts: StrengthWorkout[] }) {
         {workouts.map((w) => (
           <li key={w.id} className="workout-row">
             <div className="workout-main">
-              <p className="workout-name">{w.name ?? w.kind}</p>
+              <p className="workout-name">{w.name}</p>
               <p className="workout-facts">
                 {w.durationS !== null && <span className="workout-duration">{formatMinutes(w.durationS)}</span>}
                 {w.muscles.length > 0 && (

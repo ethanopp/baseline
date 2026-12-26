@@ -39,16 +39,16 @@ describe('activityYear', () => {
     expect(days.every((d) => d.minutes === 0 && d.level === 0 && d.workouts.length === 0)).toBe(true);
   });
 
-  test('a day sums every source, lists each with its label in time order', () => {
+  test("a day sums every source, lists each with its label in time order: a title as given, else its activity's label", () => {
     const later = new Date(noon(3).getTime() + 3_600_000).toISOString();
     const { days } = activityYear(
-      [w('peloton', 3, 20, { startedAt: later, name: 'Ride' }), w('oura', 3, 25), w('tonal', 4, 40)],
+      [w('peloton', 3, 20, { startedAt: later, name: 'Ride' }), w('oura', 3, 25, { kind: 'houseWork' }), w('tonal', 4, 40)],
       NOW,
     );
     const d = days.find((x) => x.day === day(3));
     expect(d?.minutes).toBe(45);
     expect(d?.workouts.map((x) => [x.source.label, x.label, x.minutes])).toEqual([
-      ['Oura', 'workout', 25],
+      ['Oura', 'House Work', 25],
       ['Peloton', 'Ride', 20],
     ]);
   });

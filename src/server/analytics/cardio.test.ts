@@ -259,7 +259,7 @@ describe('cardioFigures', () => {
   const at = (day: string, time: string) => new Date(`${day}T${time}:00`).toISOString();
   const LABELS = new Map([
     ['cycling', 'Cycling'],
-    ['running', 'running'],
+    ['running', 'Running'],
     ['walking', 'Walking'],
   ]);
 
@@ -323,17 +323,17 @@ describe('cardioFigures', () => {
     ]);
     expect(page.disciplines['30d']).toEqual([
       { key: 'cycling', label: 'Cycling', durationS: 4800, workouts: 3 },
-      { key: 'running', label: 'running', durationS: 1200, workouts: 2 },
+      { key: 'running', label: 'Running', durationS: 1200, workouts: 2 },
     ]);
     expect(page.disciplines['90d']).toEqual([
       { key: 'cycling', label: 'Cycling', durationS: 4800, workouts: 3 },
       { key: 'walking', label: 'Walking', durationS: 3600, workouts: 1 },
-      { key: 'running', label: 'running', durationS: 1200, workouts: 2 },
+      { key: 'running', label: 'Running', durationS: 1200, workouts: 2 },
     ]);
     expect(page.disciplines['1y']).toEqual([
       { key: 'walking', label: 'Walking', durationS: 10800, workouts: 2 },
       { key: 'cycling', label: 'Cycling', durationS: 4800, workouts: 3 },
-      { key: 'running', label: 'running', durationS: 1200, workouts: 2 },
+      { key: 'running', label: 'Running', durationS: 1200, workouts: 2 },
     ]);
   });
 
@@ -345,6 +345,17 @@ describe('cardioFigures', () => {
     expect(recent.map((r) => r.id)).toEqual(rows.slice(0, RECENT_CARDIO).map((r) => r.id));
     expect(recent[0]).toMatchObject({ source: 'peloton', sourceLabel: 'Peloton', name: 'Cycling', discipline: 'Cycling' });
     expect(recent[1]).toMatchObject({ source: 'oura', sourceLabel: 'Oura' });
+    // A source's title is kept; a kind missing from the labels is shown as its Title Case label.
+    const [titled, bare] = cardioFigures(
+      [
+        row('peloton', TODAY, null, { kind: 'running', name: '30 min Hip Hop Run' }),
+        row('oura', addDays(TODAY, -1), null, { kind: 'stairClimbing' }),
+      ],
+      LABELS,
+      TODAY,
+    ).recent;
+    expect(titled).toMatchObject({ name: '30 min Hip Hop Run', discipline: 'Running' });
+    expect(bare).toMatchObject({ name: 'Stair Climbing', discipline: 'Stair Climbing' });
   });
 });
 

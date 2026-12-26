@@ -74,3 +74,27 @@ export function muscleLoads(kind: string, title?: string | null): { from: 'title
   }
   return { from: 'activity', muscles: activity.loads };
 }
+
+/**
+ * A source's raw activity value as Title Case words, for display only: `strengthTraining` and
+ * `strength_training` read `Strength Training`. Each word's first letter is raised and the rest kept,
+ * so an acronym such as `HIIT` survives. Never used for matching; that is `nameKey`.
+ */
+export function kindLabel(kind: string): string {
+  return kind
+    .replace(/[_-]/g, ' ')
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/(^| )(\S)/g, (_, gap: string, c: string) => gap + c.toUpperCase());
+}
+
+/**
+ * The one name a workout is shown by: a source's own title as received, else its activity's
+ * `kindLabel`. A name that only repeats the activity counts as none, since Oura stores the raw
+ * activity as the name of an unlabelled workout.
+ */
+export function displayName(name: string | null, kind: string): string {
+  return name === null || name === kind ? kindLabel(kind) : name;
+}

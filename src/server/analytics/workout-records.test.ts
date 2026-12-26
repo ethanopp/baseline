@@ -171,10 +171,10 @@ describe('merged workouts', () => {
 });
 
 describe('workoutKinds', () => {
-  test("one entry per key across the connected sources only, labelled by its first spelling, sorted", () => {
+  test("one entry per key across the connected sources only, labelled by its first spelling in Title Case, keyed as stored, sorted", () => {
     const db = fixture();
     expect(workoutKinds(db, ['oura', 'peloton'])).toEqual([
-      { key: 'running', label: 'running' },
+      { key: 'running', label: 'Running' },
       { key: 'walking', label: 'Walking' },
     ]);
     expect(workoutKinds(db, ['tonal'])).toEqual([{ key: 'strength', label: 'Strength' }]);

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { ALL_MUSCLES, MUSCLES, muscleChoiceOf, muscleOf, musclesInTitle, sharesOf, withChoice } from './muscles';
-import { muscleLoads, workoutType } from './workout-types';
+import { displayName, kindLabel, muscleLoads, workoutType } from './workout-types';
 
 test('an activity maps to its workout type whatever its spelling; unknown kinds are other', () => {
   for (const kind of ['strength_training', 'strengthTraining', 'Strength Training']) {
@@ -138,4 +138,28 @@ test("Peloton's discipline slugs map to their type and muscles", () => {
   ];
   for (const [kind, type, loads] of rows) expect<unknown>([kind, workoutType(kind), muscleLoads(kind).muscles]).toEqual([kind, type, loads]);
   expect(muscleLoads('strength', '20 min Upper Body Strength').muscles).toEqual(ordered(UPPER));
+});
+
+test('kindLabel shows a raw activity value as Title Case words', () => {
+  const cases: [string, string][] = [
+    ['walking', 'Walking'],
+    ['strengthTraining', 'Strength Training'],
+    ['houseWork', 'House Work'],
+    ['bike_bootcamp', 'Bike Bootcamp'],
+    ['Strength training', 'Strength Training'],
+    ['HIIT', 'HIIT'],
+    ['HIITWorkout', 'HIIT Workout'],
+    ['hip-hop', 'Hip Hop'],
+    ['  cross   training ', 'Cross Training'],
+    ['unknown', 'Unknown'],
+  ];
+  for (const [kind, label] of cases) expect(kindLabel(kind)).toBe(label);
+});
+
+test("displayName keeps a source's title and labels a bare activity", () => {
+  expect(displayName(null, 'walking')).toBe('Walking');
+  // Oura stores the raw activity as the name of an unlabelled workout.
+  expect(displayName('walking', 'walking')).toBe('Walking');
+  expect(displayName('30 min Hip Hop Run', 'running')).toBe('30 min Hip Hop Run');
+  expect(displayName('Walking', 'walking')).toBe('Walking');
 });
