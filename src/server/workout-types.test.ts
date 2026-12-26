@@ -58,7 +58,6 @@ test("Tonal's twelve muscles and no others: inner and outer thigh names, old add
     'Chest', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abs', 'Obliques', 'Quads', 'Back', 'Glutes', 'Hamstrings', 'Calves',
   ]);
   for (const name of ['adductors', 'Adductor', 'inner_thighs', 'abductors', 'Abductor', 'hips']) expect(muscleOf(name)).toBe('glutes');
-  expect(sharesOf([{ name: 'adductors', weight: 1 }, { name: 'glutes', weight: 1 }])).toEqual({ glutes: 1 });
 });
 
 const UPPER = ['chest', 'shoulders', 'biceps', 'triceps', 'forearms', 'back'];

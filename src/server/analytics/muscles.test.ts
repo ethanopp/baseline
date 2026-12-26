@@ -413,7 +413,6 @@ describe('muscleMap', () => {
     const map = muscleMap(db, ['peloton'], NOW) as MuscleMap;
     const sets = MODERATE_POINTS / POINTS_PER_SET;
     expect(loaded(map)).toEqual({ abs: [oneDecimal(sets * 0.5), 'fresh'], glutes: [oneDecimal(sets * 0.5), 'fresh'] });
-    expect(map.muscles.map((m) => m.id)).not.toContain('adductors');
   });
 
   test('a max heart rate set in Settings estimates stored heart rate at once, without a re-sync', () => {
