@@ -79,6 +79,7 @@ describe('recorded sets', () => {
   const counts: [MuscleId, number][] = [
     ['chest', LEVELS.recovering],
     ['quads', LEVELS.recovering + 1],
+    ['shoulders', LEVELS.fatigued],
     ['back', LEVELS.fatigued + 1],
   ];
   function tonal() {
@@ -105,6 +106,7 @@ describe('recorded sets', () => {
     expect(loaded(map)).toEqual({
       chest: [LEVELS.recovering, 'fresh'],
       quads: [LEVELS.recovering + 1, 'recovering'],
+      shoulders: [LEVELS.fatigued, 'recovering'],
       back: [LEVELS.fatigued + 1, 'fatigued'],
     });
     expect(map.muscles.map((m) => m.id)).toEqual(MUSCLES.map((m) => m.id));
