@@ -287,6 +287,8 @@ describe('sync', () => {
         exercise_count: null,
         volume_kg: null,
         hr_series: null,
+        // Oura's own intensity, kept for the muscle map's duration estimate.
+        intensity: 'easy',
       },
       {
         source: 'oura',
@@ -310,6 +312,7 @@ describe('sync', () => {
         volume_kg: null,
         // Every in-window sample, seconds from the start: the series the averages come from.
         hr_series: JSON.stringify([0, 5, 10, 15, 20, 25, 30, 35, 40, 45].map((m) => [m * 60, 120 + Math.round((m / 45) * 40)])),
+        intensity: 'hard',
       },
       {
         source: 'oura',
@@ -332,6 +335,7 @@ describe('sync', () => {
         exercise_count: null,
         volume_kg: null,
         hr_series: JSON.stringify([[300, 100], [900, 110], [2400, 130]]),
+        intensity: 'moderate',
       },
     ]);
   });

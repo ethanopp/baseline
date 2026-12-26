@@ -117,11 +117,11 @@ describe('schema', () => {
 
     const db = openDb(dir);
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(workout_summaries)').all().map((c) => c.name);
-    expect(columns.slice(-5)).toEqual(['custom', 'program', 'exercise_count', 'volume_kg', 'hr_series']);
+    expect(columns.slice(-6)).toEqual(['custom', 'program', 'exercise_count', 'volume_kg', 'hr_series', 'intensity']);
     expect(
-      db.query('SELECT vendor_id, duration_s, custom, program, exercise_count, volume_kg, hr_series FROM workout_summaries').all(),
+      db.query('SELECT vendor_id, duration_s, custom, program, exercise_count, volume_kg, hr_series, intensity FROM workout_summaries').all(),
     ).toEqual([
-      { vendor_id: 'w1', duration_s: 1800, custom: null, program: null, exercise_count: null, volume_kg: null, hr_series: null },
+      { vendor_id: 'w1', duration_s: 1800, custom: null, program: null, exercise_count: null, volume_kg: null, hr_series: null, intensity: null },
     ]);
     db.close();
   });
@@ -135,11 +135,11 @@ describe('schema', () => {
     replaceWorkoutSets(db, 'tonal', 'a1', [{ movementId: 'old', muscles: ['quads'] }, ...sets]);
     replaceWorkoutSets(db, 'tonal', 'a1', sets);
     replaceWorkoutSets(db, 'tonal', 'a1', sets);
-    replaceWorkoutSets(db, 'tonal', 'a2', [{ movementId: 'mv-row', muscles: ['lats'] }]);
+    replaceWorkoutSets(db, 'tonal', 'a2', [{ movementId: 'mv-row', muscles: ['back'] }]);
     expect(db.query('SELECT * FROM workout_sets ORDER BY vendor_id, idx').all()).toEqual([
       { source: 'tonal', vendor_id: 'a1', idx: 0, movement_id: 'mv-bench', muscles: '["chest","triceps"]' },
       { source: 'tonal', vendor_id: 'a1', idx: 1, movement_id: null, muscles: '[]' },
-      { source: 'tonal', vendor_id: 'a2', idx: 0, movement_id: 'mv-row', muscles: '["lats"]' },
+      { source: 'tonal', vendor_id: 'a2', idx: 0, movement_id: 'mv-row', muscles: '["back"]' },
     ]);
   });
 

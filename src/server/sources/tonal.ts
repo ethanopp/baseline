@@ -432,6 +432,7 @@ function normalize(db: Database): void {
         exerciseCount: a.movements || null,
         volumeKg: a.volumeLb === null ? null : a.volumeLb / LB_PER_KG,
         hrSeries: null,
+        intensity: null,
       });
       replaceWorkoutSets(
         db,

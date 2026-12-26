@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
-import { MODERATE_POINTS, POINTS_PER_SET, TINTS } from '../server/analytics/muscle-load';
+import { LEVELS, MODERATE_POINTS, POINTS_PER_SET } from '../server/analytics/muscle-load';
+import { SESSION_ORDER } from '../server/analytics/measures';
 import { type LoadRow, muscleLoad } from '../server/analytics/muscles';
 import { addDays } from '../server/db';
 import { MUSCLES, type MuscleId } from '../server/muscles';
@@ -14,16 +15,18 @@ const workout = (vendorId: string, n: number, kind: string, name: string): LoadR
   source: vendorId.startsWith('t') ? 'tonal' : 'oura',
   vendorId,
   startedAt: at(n),
+  endedAt: new Date(Date.parse(at(n)) + 1800_000).toISOString(),
   durationS: 1800,
   kind,
   name,
   effort: null,
   hrSeries: null,
+  intensity: null,
 });
 const times = (n: number, muscles: MuscleId[]) => Array.from({ length: n }, () => muscles);
 
 /**
- * Fixed fixtures through the real pure function: 4 chest, 7 lats and 11 quads recorded on Tonal,
+ * Fixed fixtures through the real pure function: 4 chest, 7 back and 11 quads recorded on Tonal,
  * and an Oura run with nothing to go on, a moderate session spread over the muscles running loads.
  */
 const data = muscleLoad({
@@ -33,11 +36,12 @@ const data = muscleLoad({
     workout('o1', 1, 'running', 'Easy run'),
   ],
   sets: new Map([
-    ['tonal:t1', [...times(4, ['chest']), ...times(7, ['lats'])]],
+    ['tonal:t1', [...times(4, ['chest']), ...times(7, ['back'])]],
     ['tonal:t2', times(11, ['quads'])],
   ]),
   effortHistory: {},
   effortOrder: ['oura', 'tonal'],
+  sessionOrder: SESSION_ORDER,
   maxHeartRate: null,
   today: TODAY,
 });
@@ -47,22 +51,55 @@ const run = Math.round((MODERATE_POINTS / POINTS_PER_SET / muscleLoads('running'
 
 const html = renderToString(<MuscleMapCard data={data} />);
 const text = (h: string) => h.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-/** Each muscle button's label and tint class, by aria-label. */
+/** Each muscle region's label and level class, by aria-label. */
 const regions = [...html.matchAll(/<g class="muscle (\w+)"[^>]*aria-label="([^"]+)"/g)].map((m) => [m[2], m[1]]);
 
 describe('the muscle load card', () => {
-  test('each muscle is tinted as the server says, with its set count in its label', () => {
+  test('each muscle is shaded by the level the server gives it, with its set count in its label', () => {
     // The fixtures sit either side of the thresholds, whatever they are tuned to.
-    expect(4).toBeLessThanOrEqual(TINTS.light);
-    expect(7).toBeGreaterThan(TINTS.light);
-    expect(7).toBeLessThanOrEqual(TINTS.strong);
-    expect(11).toBeGreaterThan(TINTS.strong);
-    expect(run).toBeLessThanOrEqual(TINTS.light);
-    expect(regions).toContainEqual(['Chest: 4 sets, fresh', 'none']);
-    expect(regions).toContainEqual(['Lats: 7 sets, light', 'light']);
-    expect(regions).toContainEqual([`Quads: ${11 + run} sets, strong`, 'strong']);
-    expect(regions).toContainEqual([`Calves: ${run} sets, fresh`, 'none']);
-    expect(regions).toContainEqual(['Biceps: 0 sets, fresh', 'none']);
+    expect(4).toBeLessThanOrEqual(LEVELS.recovering);
+    expect(7).toBeGreaterThan(LEVELS.recovering);
+    expect(7).toBeLessThanOrEqual(LEVELS.fatigued);
+    expect(11).toBeGreaterThan(LEVELS.fatigued);
+    expect(run).toBeLessThanOrEqual(LEVELS.recovering);
+    expect(regions).toContainEqual(['Chest: 4 sets, fresh', 'fresh']);
+    expect(regions).toContainEqual(['Back: 7 sets, recovering', 'recovering']);
+    expect(regions).toContainEqual([`Quads: ${11 + run} sets, fatigued`, 'fatigued']);
+    expect(regions).toContainEqual([`Calves: ${run} sets, fresh`, 'fresh']);
+    expect(regions).toContainEqual(['Biceps: 0 sets, fresh', 'fresh']);
+  });
+
+  test('Fresh, Recovering and Fatigued each list exactly their muscles as tags, in order', () => {
+    // Each group's name, then its tags' labels and level classes.
+    const tags = Object.fromEntries(
+      html
+        .split('<div class="muscle-level"')
+        .slice(1)
+        .map((g) => [
+          g.match(/aria-label="(\w+)"/)?.[1],
+          [...g.matchAll(/<button[^>]*class="muscle-tag (\w+)"[^>]*>([^<]+)<\/button>/g)].map((t) => [t[2], t[1]]),
+        ]),
+    );
+    expect(Object.keys(tags)).toEqual(['Fresh', 'Recovering', 'Fatigued']);
+    expect(tags.Recovering).toEqual([['Back', 'recovering']]);
+    expect(tags.Fatigued).toEqual([['Quads', 'fatigued']]);
+    expect(tags.Fresh).toEqual(MUSCLES.filter((m) => m.id !== 'back' && m.id !== 'quads').map((m) => [m.label, 'fresh']));
+    for (const t of html.match(/<button[^>]*class="muscle-tag[^>]*>/g) ?? []) expect(t).toMatch(/type="button".*aria-pressed/);
+  });
+
+  test('a level with no muscles says None', () => {
+    const quiet = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, effortOrder: [], sessionOrder: SESSION_ORDER, maxHeartRate: null, today: TODAY });
+    const levels = text(renderToString(<MuscleMapCard data={quiet} />));
+    expect(levels).toContain('Recovering None Fatigued None');
+  });
+
+  test('Back is one muscle: one region on the back figure, none on the front, and one tag', () => {
+    const back = html.split('aria-label="Back of the body"')[1] ?? '';
+    const front = html.split('aria-label="Back of the body"')[0] ?? '';
+    expect(back.match(/aria-label="Back: /g)).toHaveLength(1);
+    expect(front).not.toContain('aria-label="Back: ');
+    expect(html.match(/class="muscle-tag[^"]*"[^>]*>Back</g)).toHaveLength(1);
+    expect(regions.map(([label]) => label?.split(':')[0])).not.toContainEqual(expect.stringMatching(/Lats|Traps|Lower back/));
   });
 
   test('every muscle is drawn and keyboard-reachable; one drawn on both figures has a region on each', () => {
@@ -78,16 +115,18 @@ describe('the muscle load card', () => {
   });
 
   test('the chosen muscle (the most loaded at first) lists the workouts that loaded it, with sets and basis', () => {
-    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
+    // Pressed on the figure and on its tag.
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
     expect(html).toMatch(/aria-pressed="true" aria-label="Quads: /);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Quads<\/button>/);
     const detail = text(html.split('class="muscle-detail"')[1] ?? '');
     expect(detail).toContain(`Quads ${11 + run} sets`);
-    expect(detail).toContain(`Easy run Jun 13 · Oura · estimated ${run} Full body Jun 12 · Tonal · recorded sets 11`);
+    expect(detail).toContain(`Easy run Jun 13 · Oura · from duration ${run} Full body Jun 12 · Tonal · recorded sets 11`);
     expect(detail).not.toContain('Upper body');
   });
 
   test('a map with nothing loaded says so for the chosen muscle', () => {
-    const fresh = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, effortOrder: [], maxHeartRate: null, today: TODAY });
+    const fresh = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, effortOrder: [], sessionOrder: SESSION_ORDER, maxHeartRate: null, today: TODAY });
     expect(text(renderToString(<MuscleMapCard data={fresh} />))).toContain('No workouts in the last four days');
   });
 

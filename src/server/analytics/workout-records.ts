@@ -47,6 +47,34 @@ export function countedWorkouts(db: Database, connected: readonly SourceId[]): R
   return { sql: `(SELECT * FROM ${all.sql} WHERE NOT excluded)`, params: all.params };
 }
 
+/** A workout record's identity in time, as `oneRecordPerSession` reads it. */
+type Timed = { source: SourceId; startedAt: string; endedAt: string };
+
+/**
+ * One record per session: a record is left out when it overlaps in time (back to back is not an
+ * overlap) a record kept from a different source earlier in `order`, so Tonal's stands for a
+ * session Oura recorded too. Records of one source never drop each other, and a record dropped
+ * never drops another. Returned in input order. Phase 6 replaces this with merged workouts; until
+ * then only the muscle map reads it.
+ */
+export function oneRecordPerSession<T extends Timed>(rows: readonly T[], order: readonly SourceId[]): T[] {
+  const span = (r: T) => [Date.parse(r.startedAt), Date.parse(r.endedAt)] as const;
+  const rank = (r: T) => {
+    const i = order.indexOf(r.source);
+    return i === -1 ? order.length : i;
+  };
+  const kept = new Set<T>();
+  for (const r of [...rows].sort((a, b) => rank(a) - rank(b) || span(a)[0] - span(b)[0])) {
+    const [start, end] = span(r);
+    const overlaps = [...kept].some((k) => {
+      const [kStart, kEnd] = span(k);
+      return k.source !== r.source && start < kEnd && kStart < end;
+    });
+    if (!overlaps) kept.add(r);
+  }
+  return rows.filter((r) => kept.has(r));
+}
+
 /** One entry of Settings' Workout types list. */
 export type WorkoutKind = { key: string; label: string };
 

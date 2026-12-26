@@ -13,12 +13,15 @@ import { muscleLoads, workoutType } from '../workout-types';
 import {
   AGE_MAX_HR,
   EFFORT_NORMAL,
+  INTENSITY_FACTOR,
+  LEVELS,
+  MODERATE_MINUTES,
   MODERATE_POINTS,
   POINTS_PER_SET,
-  TINTS,
   WINDOW_DAYS,
   ZONE_POINTS_PER_MIN,
 } from './muscle-load';
+import { SESSION_ORDER } from './measures';
 import { type LoadInput, type LoadRow, type MuscleMap, maxHrOn, muscleLoad, muscleMap } from './muscles';
 
 const dirs: string[] = [];
@@ -36,17 +39,21 @@ const NOW = new Date(2026, 5, 14, 18);
 /** Server-local noon `n` days before TODAY, as stored. */
 const daysAgo = (n: number) => new Date(`${addDays(TODAY, -n)}T12:00:00`).toISOString();
 const oneDecimal = (n: number) => Math.round(n * 10) / 10;
+/** Today, `h` hours after server-local noon, as stored. */
+const hoursAfterNoon = (h: number) => new Date(Date.parse(daysAgo(0)) + h * 3_600_000).toISOString();
 
 let seq = 0;
 const row = (source: SourceId, n: number, extra: Partial<LoadRow> = {}): LoadRow => ({
   source,
   vendorId: `${source}-${++seq}`,
   startedAt: daysAgo(n),
+  endedAt: new Date(Date.parse(daysAgo(n)) + 1800_000).toISOString(),
   durationS: 1800,
   kind: 'running',
   name: null,
   effort: null,
   hrSeries: null,
+  intensity: null,
   ...extra,
 });
 
@@ -55,23 +62,25 @@ const input = (extra: Partial<LoadInput>): LoadInput => ({
   sets: new Map(),
   effortHistory: {},
   effortOrder: ['oura', 'peloton', 'tonal', 'withings'],
+  sessionOrder: SESSION_ORDER,
   maxHeartRate: null,
   today: TODAY,
   ...extra,
 });
 
 const muscle = (map: MuscleMap | null, id: MuscleId) => map?.muscles.find((m) => m.id === id);
-/** Sets and tint of every muscle with any load. */
+/** Sets and level of every muscle with any load. */
 const loaded = (map: MuscleMap) =>
-  Object.fromEntries(map.muscles.filter((m) => m.sets > 0).map((m) => [m.id, [m.sets, m.tint]]));
+  Object.fromEntries(map.muscles.filter((m) => m.sets > 0).map((m) => [m.id, [m.sets, m.level]]));
 const RUN = muscleLoads('running');
 
 describe('recorded sets', () => {
-  // A Tonal set lands on each muscle its movement works; the counts sit on the tint thresholds.
+  // A Tonal set lands on each muscle its movement works; the counts sit on the level thresholds.
   const counts: [MuscleId, number][] = [
-    ['chest', TINTS.light],
-    ['quads', TINTS.light + 1],
-    ['lats', TINTS.strong + 1],
+    ['chest', LEVELS.recovering],
+    ['quads', LEVELS.recovering + 1],
+    ['shoulders', LEVELS.fatigued],
+    ['back', LEVELS.fatigued + 1],
   ];
   function tonal() {
     const workouts: LoadRow[] = [];
@@ -88,19 +97,20 @@ describe('recorded sets', () => {
     // A day before the window: never counted.
     const old = row('tonal', WINDOW_DAYS, { kind: 'Strength training' });
     workouts.push(old);
-    sets.set(`tonal:${old.vendorId}`, [['chest'], ['chest'], ['quads', 'lats'], ['calves']]);
+    sets.set(`tonal:${old.vendorId}`, [['chest'], ['chest'], ['quads', 'back'], ['calves']]);
     return { workouts, sets };
   }
 
-  test('about 5 or fewer sets is no tint, 5 to 10 light, more than 10 strong; older sets do not count', () => {
+  test('about 5 or fewer sets is fresh, 5 to 10 recovering, more than 10 fatigued; older sets do not count', () => {
     const map = muscleLoad(input(tonal()));
     expect(loaded(map)).toEqual({
-      chest: [TINTS.light, 'none'],
-      quads: [TINTS.light + 1, 'light'],
-      lats: [TINTS.strong + 1, 'strong'],
+      chest: [LEVELS.recovering, 'fresh'],
+      quads: [LEVELS.recovering + 1, 'recovering'],
+      shoulders: [LEVELS.fatigued, 'recovering'],
+      back: [LEVELS.fatigued + 1, 'fatigued'],
     });
     expect(map.muscles.map((m) => m.id)).toEqual(MUSCLES.map((m) => m.id));
-    expect(muscle(map, 'calves')).toMatchObject({ sets: 0, tint: 'none', workouts: [] });
+    expect(muscle(map, 'calves')).toMatchObject({ sets: 0, level: 'fresh', workouts: [] });
     for (const m of map.muscles.filter((x) => x.sets > 0)) {
       expect(m.workouts.every((w) => w.basis === 'recorded')).toBe(true);
     }
@@ -110,14 +120,14 @@ describe('recorded sets', () => {
     const w = row('tonal', 0, { kind: 'Strength training', effort: 500, hrSeries: [[0, 180]] });
     const sets = new Map([[`tonal:${w.vendorId}`, [['chest', 'triceps'], [], ['chest']] as MuscleId[][]]]);
     const map = muscleLoad(input({ workouts: [w], sets, maxHeartRate: { kind: 'max', bpm: 190 } }));
-    expect(loaded(map)).toEqual({ chest: [2, 'none'], triceps: [1, 'none'] });
+    expect(loaded(map)).toEqual({ chest: [2, 'fresh'], triceps: [1, 'fresh'] });
   });
 
   test('sets with no muscles (Tonal did not say) leave the workout to be estimated', () => {
     const w = row('tonal', 0, { kind: 'Strength training' });
     const map = muscleLoad(input({ workouts: [w], sets: new Map([[`tonal:${w.vendorId}`, [[], []]]]) }));
     const share = MODERATE_POINTS / POINTS_PER_SET / muscleLoads('Strength training').length;
-    expect(muscle(map, 'chest')?.workouts[0]).toMatchObject({ basis: 'default', sets: oneDecimal(share) });
+    expect(muscle(map, 'chest')?.workouts[0]).toMatchObject({ basis: 'duration', sets: oneDecimal(share) });
   });
 });
 
@@ -144,7 +154,7 @@ describe('an estimated workout', () => {
   test('without enough history for its source, effort is not used', () => {
     const history = Array.from({ length: EFFORT_NORMAL.minWorkouts - 1 }, (_, i) => ({ startedAt: daysAgo(10 + i), effort: 200 }));
     const map = muscleLoad(input({ workouts: [row('peloton', 1, { effort: 300 })], effortHistory: { peloton: history } }));
-    expect(muscle(map, 'quads')?.workouts[0]?.basis).toBe('default');
+    expect(muscle(map, 'quads')?.workouts[0]?.basis).toBe('duration');
   });
 
   // Three samples over 30 minutes: 10 minutes each at 55%, 75% and 95% of 200 bpm, zones 1, 3 and 5
@@ -169,18 +179,97 @@ describe('an estimated workout', () => {
     expect(muscle(map, 'calves')?.workouts[0]?.basis).toBe('heartRate');
   });
 
-  test('as a moderate session when there is neither effort nor heart rate with a max heart rate', () => {
+  test('from duration when there is neither effort nor heart rate with a max heart rate: 30 minutes moderate as before', () => {
+    expect(MODERATE_MINUTES * 60).toBe(1800);
     // No heart rate at all; and heart rate with no max heart rate or birthday to set its zones.
     for (const hrSeries of [null, series]) {
-      const map = muscleLoad(input({ workouts: [row('oura', 0, { hrSeries })] }));
-      onRunMuscles(map, MODERATE_POINTS / POINTS_PER_SET);
-      expect(muscle(map, 'quads')?.workouts[0]?.basis).toBe('default');
+      for (const intensity of ['moderate', null] as const) {
+        const map = muscleLoad(input({ workouts: [row('oura', 0, { hrSeries, intensity })] }));
+        onRunMuscles(map, MODERATE_POINTS / POINTS_PER_SET);
+        expect(muscle(map, 'quads')?.workouts[0]?.basis).toBe('duration');
+      }
     }
+  });
+
+  test('from duration, scaled by minutes and by intensity; no duration counts as MODERATE_MINUTES', () => {
+    const cases = [
+      { durationS: 3600, intensity: 'hard', minutes: 60 },
+      { durationS: 1200, intensity: 'easy', minutes: 20 },
+      { durationS: null, intensity: 'hard', minutes: MODERATE_MINUTES },
+    ] as const;
+    for (const { durationS, intensity, minutes } of cases) {
+      const map = muscleLoad(input({ workouts: [row('oura', 0, { durationS, intensity })] }));
+      onRunMuscles(map, (MODERATE_POINTS * (minutes / MODERATE_MINUTES) * INTENSITY_FACTOR[intensity]) / POINTS_PER_SET);
+    }
+  });
+
+  test('a strength workout loads the muscles its title names; only a title with no clue loads every muscle', () => {
+    const sets = MODERATE_POINTS / POINTS_PER_SET;
+    const upper = muscleLoads('Strength training', 'Upper Body');
+    const map = muscleLoad(input({ workouts: [row('tonal', 0, { kind: 'Strength training', name: 'Upper Body' })] }));
+    expect(Object.keys(loaded(map))).toEqual([...upper]);
+    expect(muscle(map, 'chest')?.sets).toBe(oneDecimal(sets / upper.length));
+    const vague = muscleLoad(input({ workouts: [row('tonal', 0, { kind: 'Strength training', name: 'Power Hour' })] }));
+    expect(Object.keys(loaded(vague))).toEqual(MUSCLES.map((m) => m.id));
+  });
+
+  test('a workout with recorded sets ignores its title', () => {
+    const w = row('tonal', 0, { kind: 'Strength training', name: 'Upper Body' });
+    const map = muscleLoad(input({ workouts: [w], sets: new Map([[`tonal:${w.vendorId}`, [['quads']] as MuscleId[][]]]) }));
+    expect(loaded(map)).toEqual({ quads: [1, 'fresh'] });
   });
 
   test('an activity that loads no muscles adds nothing', () => {
     const map = muscleLoad(input({ workouts: [row('oura', 0, { kind: 'yoga' })] }));
     expect(loaded(map)).toEqual({});
+  });
+});
+
+describe('each session once', () => {
+  /** A 30-minute record starting `min` minutes after noon today. */
+  const at = (source: SourceId, min: number, extra: Partial<LoadRow> = {}) => {
+    const start = Date.parse(daysAgo(0)) + min * 60_000;
+    return row(source, 0, { startedAt: new Date(start).toISOString(), endedAt: new Date(start + 1800_000).toISOString(), ...extra });
+  };
+  const sources = (workouts: LoadRow[]) => {
+    const map = muscleLoad(input({ workouts }));
+    return [...new Set(map.muscles.flatMap((m) => m.workouts.map((w) => w.id)))].sort();
+  };
+  const id = (w: LoadRow) => `${w.source}:${w.vendorId}`;
+
+  test('the session order is Tonal, then Peloton, then the rest in SOURCES order', () => {
+    expect(SESSION_ORDER).toEqual(['tonal', 'peloton', ...SOURCES.map((s) => s.id).filter((s) => s !== 'tonal' && s !== 'peloton')]);
+  });
+
+  test("Tonal's record stands for a session Oura recorded too", () => {
+    const tonal = at('tonal', 0, { kind: 'Strength training' });
+    expect(sources([at('oura', 10), tonal])).toEqual([id(tonal)]);
+  });
+
+  test("Peloton's record stands for a session Oura recorded too", () => {
+    const peloton = at('peloton', 5);
+    expect(sources([at('oura', 0), peloton])).toEqual([id(peloton)]);
+  });
+
+  test('two other sources overlapping: the one first in SOURCES order', () => {
+    const [first, second] = SESSION_ORDER.filter((s) => s !== 'tonal' && s !== 'peloton');
+    if (!first || !second) throw new Error('two other sources expected');
+    const kept = at(first, 15);
+    expect(sources([at(second, 0), kept])).toEqual([id(kept)]);
+  });
+
+  test('back-to-back records both count, and two records of one source never drop each other', () => {
+    const tonal = at('tonal', 0, { kind: 'Strength training' });
+    const after = at('oura', 30);
+    expect(sources([tonal, after])).toEqual([id(after), id(tonal)].sort());
+    const again = at('tonal', 10, { kind: 'Strength training' });
+    expect(sources([tonal, again])).toEqual([id(tonal), id(again)].sort());
+  });
+
+  test('a dropped record drops nothing else: Tonal, then Peloton overlapping it, then Oura overlapping only Peloton', () => {
+    const tonal = at('tonal', 0, { kind: 'Strength training' });
+    const oura = at('oura', 40);
+    expect(sources([tonal, at('peloton', 20), oura])).toEqual([id(tonal), id(oura)].sort());
   });
 });
 
@@ -201,8 +290,8 @@ test("choosing a muscle lists the workouts that loaded it, newest first, each wi
   const runShare = moderate / muscleLoads('running').length;
   const rideShare = moderate / muscleLoads('cycling').length;
   expect(muscle(map, 'quads')?.workouts.map((w) => [w.name, w.sets, w.basis])).toEqual([
-    ['Evening run', oneDecimal(runShare), 'default'],
-    ['Ride', oneDecimal(rideShare), 'default'],
+    ['Evening run', oneDecimal(runShare), 'duration'],
+    ['Ride', oneDecimal(rideShare), 'duration'],
     ['Leg Day', 2, 'recorded'],
   ]);
   expect(muscle(map, 'quads')?.sets).toBe(oneDecimal(2 + runShare + rideShare));
@@ -216,11 +305,12 @@ describe('muscleMap', () => {
   };
   const store = (db: Database, source: SourceId, n: number, extra: Partial<WorkoutSummary> = {}) => {
     const kind = extra.kind ?? 'running';
+    const startedAt = extra.startedAt ?? daysAgo(n);
     const summary: WorkoutSummary = {
       source,
       vendorId: `${source}-${++seq}`,
-      startedAt: daysAgo(n),
-      endedAt: daysAgo(n),
+      startedAt,
+      endedAt: new Date(Date.parse(startedAt) + 1800_000).toISOString(),
       kind,
       workoutType: workoutType(kind),
       name: null,
@@ -236,6 +326,7 @@ describe('muscleMap', () => {
       exerciseCount: null,
       volumeKg: null,
       hrSeries: null,
+      intensity: null,
       ...extra,
     };
     upsertWorkoutSummary(db, summary);
@@ -255,7 +346,7 @@ describe('muscleMap', () => {
     const db = tempDb();
     store(db, 'oura', 60);
     const map = muscleMap(db, ['oura'], NOW);
-    expect(map?.muscles.every((m) => m.sets === 0 && m.tint === 'none')).toBe(true);
+    expect(map?.muscles.every((m) => m.sets === 0 && m.level === 'fresh')).toBe(true);
   });
 
   test("Tonal's synced sets land on their movements' muscles", async () => {
@@ -267,12 +358,12 @@ describe('muscleMap', () => {
     // Three daily workouts, each two bench sets (chest, triceps), a row (back, biceps) and a squat (quads, glutes).
     const map = muscleMap(ctx.db, ['tonal'], syncNow) as MuscleMap;
     expect(loaded(map)).toEqual({
-      chest: [6, 'light'],
-      triceps: [6, 'light'],
-      lats: [3, 'none'],
-      biceps: [3, 'none'],
-      quads: [3, 'none'],
-      glutes: [3, 'none'],
+      chest: [6, 'recovering'],
+      triceps: [6, 'recovering'],
+      back: [3, 'fresh'],
+      biceps: [3, 'fresh'],
+      quads: [3, 'fresh'],
+      glutes: [3, 'fresh'],
     });
     expect(muscle(map, 'chest')?.workouts.map((w) => [w.name, w.sets, w.basis])).toEqual([
       ['Full Body Strength', 2, 'recorded'],
@@ -284,14 +375,15 @@ describe('muscleMap', () => {
   test('a max heart rate set in Settings estimates stored heart rate at once, without a re-sync', () => {
     const db = tempDb();
     store(db, 'oura', 0, { hrSeries: [[0, 190]] });
-    expect(muscle(muscleMap(db, ['oura'], NOW), 'quads')?.workouts[0]?.basis).toBe('default');
+    expect(muscle(muscleMap(db, ['oura'], NOW), 'quads')?.workouts[0]?.basis).toBe('duration');
     writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 200 } });
     expect(muscle(muscleMap(db, ['oura'], NOW), 'quads')?.workouts[0]?.basis).toBe('heartRate');
   });
 
   test("an unticked kind leaves a muscle's sets and its list, recorded sets too; ticking brings it back", () => {
     const db = tempDb();
-    store(db, 'oura', 0, { kind: 'Walking' });
+    // A different hour from the lift, so it is a session of its own.
+    store(db, 'oura', 0, { kind: 'Walking', startedAt: hoursAfterNoon(2) });
     const lift = store(db, 'tonal', 0, { kind: 'Strength training' });
     replaceWorkoutSets(db, 'tonal', lift.vendorId, [{ movementId: 'mv', muscles: ['quads'] }]);
     const quads = () => {
@@ -308,12 +400,41 @@ describe('muscleMap', () => {
     expect(quads()).toEqual(before);
   });
 
+  test("Tonal's record stands for a session Oura recorded too, unless its kind is unticked", () => {
+    const db = tempDb();
+    store(db, 'oura', 0, { kind: 'Strength training' });
+    const lift = store(db, 'tonal', 0, { kind: 'Strength training' });
+    replaceWorkoutSets(db, 'tonal', lift.vendorId, [{ movementId: 'mv', muscles: ['quads'] }]);
+    const sources = () => [...new Set(muscleMap(db, ['oura', 'tonal'], NOW)?.muscles.flatMap((m) => m.workouts.map((w) => w.source)))];
+    expect(sources()).toEqual(['tonal']);
+    writeSettings(db, { excludedKinds: ['strengthtraining'] });
+    expect(sources()).toEqual([]);
+    store(db, 'oura', 0, { kind: 'Running', startedAt: hoursAfterNoon(0) });
+    // An unticked record never drops another: the run at the same time as the unticked lift counts.
+    expect(sources()).toEqual(['oura']);
+  });
+
+  test('sets stored with the old ids (lats, traps, lowerBack) count once each on the one Back muscle', () => {
+    const db = tempDb();
+    const lift = store(db, 'tonal', 0, { kind: 'Strength training' });
+    db.query('INSERT INTO workout_sets (source, vendor_id, idx, movement_id, muscles) VALUES (?, ?, ?, ?, ?)').run(
+      'tonal', lift.vendorId, 0, 'mv-row', '["lats","traps"]',
+    );
+    db.query('INSERT INTO workout_sets (source, vendor_id, idx, movement_id, muscles) VALUES (?, ?, ?, ?, ?)').run(
+      'tonal', lift.vendorId, 1, 'mv-dead', '["lowerBack"]',
+    );
+    const map = muscleMap(db, ['tonal'], NOW) as MuscleMap;
+    expect(loaded(map)).toEqual({ back: [2, 'fresh'] });
+    expect(map.muscles.map((m) => m.id)).not.toContain('lats');
+  });
+
   test('every combination of sources, none included: shows only connected sources and is absent without a training source', () => {
     const ids = SOURCES.map((s) => s.id);
     const db = tempDb();
-    // Every source but Withings has a workout today; Tonal's with recorded sets.
-    for (const source of ids.filter((s) => s !== 'withings')) {
-      const w = store(db, source, 0, source === 'tonal' ? { kind: 'Strength training' } : {});
+    // Every source but Withings has a workout today, each at its own hour; Tonal's with recorded sets.
+    for (const [i, source] of ids.filter((s) => s !== 'withings').entries()) {
+      const at = { startedAt: hoursAfterNoon(-2 * i) };
+      const w = store(db, source, 0, source === 'tonal' ? { kind: 'Strength training', ...at } : at);
       if (source === 'tonal') replaceWorkoutSets(db, 'tonal', w.vendorId, [{ movementId: 'mv', muscles: ['chest'] }]);
     }
     for (let mask = 0; mask < 1 << ids.length; mask++) {

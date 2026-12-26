@@ -3,26 +3,39 @@
  * tune on the owner's real data; tests compute their expectations from these, so tuning one
  * never breaks a test.
  */
+import type { Intensity } from '../db';
 
 /** The days that count: today and the 3 server-local days before it. */
 export const WINDOW_DAYS = 4;
 
-/** A muscle with more sets than `light` is tinted light; more than `strong`, strong. */
-export const TINTS = { light: 5, strong: 10 } as const;
+/**
+ * A muscle with more sets than `recovering` is recovering; more than `fatigued`, fatigued; else
+ * fresh. Tonal's published rule: about 5 or fewer fresh, 5 to 10 recovering, more than 10 fatigued.
+ */
+export const LEVELS = { recovering: 5, fatigued: 10 } as const;
 
-export type Tint = 'none' | 'light' | 'strong';
+export type Level = 'fresh' | 'recovering' | 'fatigued';
 
-export function tintOf(sets: number): Tint {
-  if (sets > TINTS.strong) return 'strong';
-  if (sets > TINTS.light) return 'light';
-  return 'none';
+export function levelOf(sets: number): Level {
+  if (sets > LEVELS.fatigued) return 'fatigued';
+  if (sets > LEVELS.recovering) return 'recovering';
+  return 'fresh';
 }
 
 /** Effort points that make one set-equivalent. */
 export const POINTS_PER_SET = 10;
 
-/** The points of a workout with nothing better to go on: a moderate session. */
+/** The points of a moderate session of MODERATE_MINUTES: what a typical workout scores. */
 export const MODERATE_POINTS = 60;
+
+/**
+ * A workout with neither effort nor heart rate scores MODERATE_POINTS for every MODERATE_MINUTES
+ * of its duration (MODERATE_MINUTES when it has none), times its intensity's factor (moderate when
+ * the source did not say).
+ */
+export const MODERATE_MINUTES = 30;
+
+export const INTENSITY_FACTOR: Readonly<Record<Intensity, number>> = { easy: 0.5, moderate: 1, hard: 1.5 };
 
 /**
  * A workout's effort is compared with the median effort of the same source's workouts in the

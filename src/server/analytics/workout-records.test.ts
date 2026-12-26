@@ -39,6 +39,7 @@ function workout(db: Database, source: SourceId, vendorId: string, kind: string,
     exerciseCount: null,
     volumeKg: null,
     hrSeries: null,
+    intensity: null,
     ...extra,
   });
 }

@@ -115,6 +115,7 @@ describe('app', () => {
       exerciseCount: null,
       volumeKg: null,
       hrSeries: null,
+      intensity: null,
     });
     expect(await get()).toBeNull();
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
@@ -324,6 +325,7 @@ describe('connecting Oura', () => {
         exerciseCount: null,
         volumeKg: null,
         hrSeries: null,
+        intensity: null,
       });
     }
     const app = createApp(ctxFor(db));
@@ -500,6 +502,7 @@ describe('workout types', () => {
         exerciseCount: null,
         volumeKg: null,
         hrSeries: null,
+        intensity: null,
       });
     }
     const app = createApp(ctxFor(db));
@@ -631,6 +634,7 @@ describe('measure sources', () => {
         exerciseCount: null,
         volumeKg: null,
         hrSeries: null,
+        intensity: null,
       });
     }
     const app = createApp(ctxFor(db));

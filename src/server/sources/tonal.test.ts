@@ -262,7 +262,7 @@ describe('common records', () => {
     expect(setsOf(ctx, 'act-0000')).toEqual([
       ['mv-bench', ['chest', 'triceps']],
       ['mv-bench', ['chest', 'triceps']],
-      ['mv-row', ['lats', 'biceps']],
+      ['mv-row', ['back', 'biceps']],
       ['mv-squat', ['quads', 'glutes']],
     ]);
     expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(12);

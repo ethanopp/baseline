@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { readCursor, upsertDailyScores, upsertRaw, upsertWorkoutSummary, writeCursor } from '../db';
+import { INTENSITIES, readCursor, upsertDailyScores, upsertRaw, upsertWorkoutSummary, writeCursor } from '../db';
 import { workoutType } from '../workout-types';
 import type { SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
@@ -377,6 +377,7 @@ function normalize(db: Database): void {
         exerciseCount: null,
         volumeKg: null,
         hrSeries: series.length > 0 ? series : null,
+        intensity: INTENSITIES.find((i) => i === w.intensity) ?? null,
       });
     }
   })();
