@@ -81,7 +81,18 @@ describe('activityYear', () => {
       ],
       NOW,
     );
-    expect(counts).toEqual({ week: 2, month: 4, year: 5 });
+    expect(counts).toEqual({
+      week: 2,
+      month: 4,
+      year: 5,
+      // Split per source in source order; Peloton's only workouts this year are last December's and tomorrow's.
+      bySource: [
+        { source: { id: 'oura', label: 'Oura' }, week: 2, month: 3, year: 3 },
+        { source: { id: 'tonal', label: 'Tonal' }, week: 0, month: 1, year: 2 },
+      ],
+    });
+    // One source this year: no split.
+    expect(activityYear([w('oura', 0, 30), w('peloton', 180, 30)], NOW).counts.bySource).toEqual([]);
     expect(days.find((d) => d.day === day(180))?.minutes).toBe(30);
     expect(days.reduce((n, d) => n + d.workouts.length, 0)).toBe(6);
   });
@@ -149,10 +160,21 @@ describe('activity', () => {
       const a = activity(db, ['oura', 'tonal'], NOW);
       return { day: a?.days.find((x) => x.day === day(1))?.minutes, counts: a?.counts };
     };
-    const before = { day: 60, counts: { week: 3, month: 3, year: 3 } };
+    const before = {
+      day: 60,
+      counts: {
+        week: 3,
+        month: 3,
+        year: 3,
+        bySource: [
+          { source: { id: 'oura', label: 'Oura' }, week: 2, month: 2, year: 2 },
+          { source: { id: 'tonal', label: 'Tonal' }, week: 1, month: 1, year: 1 },
+        ],
+      },
+    };
     expect(figures()).toEqual(before);
     writeSettings(db, { excludedKinds: ['walking'] });
-    expect(figures()).toEqual({ day: 30, counts: { week: 1, month: 1, year: 1 } });
+    expect(figures()).toEqual({ day: 30, counts: { week: 1, month: 1, year: 1, bySource: [] } });
     writeSettings(db, { excludedKinds: [] });
     expect(figures()).toEqual(before);
   });

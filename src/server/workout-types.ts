@@ -15,6 +15,7 @@ type Activity = { type: WorkoutType; loads: readonly MuscleId[] };
 const LEGS: readonly MuscleId[] = ['quads', 'hamstrings', 'glutes', 'calves'];
 const RIDE: readonly MuscleId[] = ['quads', 'glutes', 'calves'];
 const ROW: readonly MuscleId[] = ['back', 'quads', 'glutes', 'hamstrings', 'biceps'];
+const HIIT: readonly MuscleId[] = ['quads', 'glutes', 'hamstrings', 'calves', 'abs', 'shoulders'];
 const strength: Activity = { type: 'strength', loads: ALL_MUSCLES };
 const cardio = (loads: readonly MuscleId[]): Activity => ({ type: 'cardio', loads });
 
@@ -27,6 +28,8 @@ const ACTIVITIES: Readonly<Record<string, Activity>> = {
   crosstraining: strength,
   crossfit: strength,
   bodyweight: strength,
+  // Peloton's discipline slug; the class title then names the muscles.
+  strength: strength,
 
   running: cardio(LEGS),
   treadmillrunning: cardio(LEGS),
@@ -40,11 +43,17 @@ const ACTIVITIES: Readonly<Record<string, Activity>> = {
   mountainbiking: cardio(RIDE),
   rowing: cardio(ROW),
   swimming: cardio(['shoulders', 'back', 'triceps', 'abs']),
-  hiit: cardio(['quads', 'glutes', 'hamstrings', 'calves', 'abs', 'shoulders']),
+  hiit: cardio(HIIT),
   crosscountryskiing: cardio(['quads', 'glutes', 'hamstrings', 'back', 'triceps', 'abs']),
   dancing: cardio(['quads', 'glutes', 'calves']),
   boxing: cardio(['shoulders', 'chest', 'triceps', 'abs', 'obliques', 'calves']),
   jumpingrope: cardio(['calves', 'quads', 'shoulders', 'forearms']),
+  // Peloton's discipline slugs: the Row (caesar), and its bootcamps and cardio classes.
+  caesar: cardio(ROW),
+  caesarbootcamp: cardio(ROW),
+  bikebootcamp: cardio(HIIT),
+  circuit: cardio(HIIT),
+  cardio: cardio(HIIT),
 };
 
 export function workoutType(kind: string): WorkoutType {

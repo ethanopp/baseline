@@ -126,9 +126,9 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   // The Overview's muscle load map, from stored records only; JSON null when no connected source has workouts with muscles.
   app.get('/api/muscles', (c) => c.json(muscleMap(db, connectedIds(), ctx.now())));
 
-  // Workout History: the connected sources' newest workouts, optionally of one type.
+  // Workout History: the connected sources' newest workouts, optionally of one type or one source.
   app.get('/api/workouts', (c) => {
-    const q = parseHistoryQuery({ type: c.req.query('type'), pages: c.req.query('pages') });
+    const q = parseHistoryQuery({ type: c.req.query('type'), source: c.req.query('source'), pages: c.req.query('pages') });
     if (!q.ok) return c.json({ error: q.error }, 400);
     return c.json(workoutHistory(db, connectedIds(), ctx.now(), q));
   });

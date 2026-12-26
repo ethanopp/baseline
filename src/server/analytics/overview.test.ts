@@ -207,6 +207,32 @@ describe('workouts', () => {
     expect(figures()).toEqual([4, 8400, 8000, 80]);
   });
 
+  test('workout tiles split their value by source once two sources have workouts in the window; one source has no split', () => {
+    const db = tempDb();
+    workout(db, 'tonal', 3, 3600);
+    workout(db, 'peloton', 4, 1800);
+    workout(db, 'peloton', 5, 1800);
+    // Before the window: no part for Oura.
+    workout(db, 'oura', 40, 1800);
+    const tiles = kpiTiles(db, ['oura', 'tonal', 'peloton'], NOW);
+    const tonal = { id: 'tonal', label: 'Tonal' } as const;
+    const peloton = { id: 'peloton', label: 'Peloton' } as const;
+    expect(tile(tiles, 'workouts')).toMatchObject({
+      value: 3,
+      parts: [
+        { source: tonal, value: 1 },
+        { source: peloton, value: 2 },
+      ],
+    });
+    expect(tile(tiles, 'trainingTime')?.parts).toEqual([
+      { source: tonal, value: 3600 },
+      { source: peloton, value: 3600 },
+    ]);
+    expect(tile(kpiTiles(db, ['oura', 'tonal'], NOW), 'workouts')?.parts).toEqual([]);
+    upsertDailyScores(db, { source: 'oura', day: day(1), readiness: 80 });
+    expect(tile(kpiTiles(db, ['oura', 'tonal', 'peloton'], NOW), 'readiness')?.parts).toEqual([]);
+  });
+
   test('records without a duration count as workouts but give no training time', () => {
     const db = tempDb();
     workout(db, 'oura', 3, null);

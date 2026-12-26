@@ -11,6 +11,8 @@ import { ouraAdapter } from './sources/oura';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
 import { tonalAdapter } from './sources/tonal';
 import { FAKE_TONAL_PASSWORD, FAKE_TONAL_USERNAME, fakeTonal } from './sources/tonal.fake';
+import { pelotonAdapter } from './sources/peloton';
+import { FAKE_PELOTON_PASSWORD, FAKE_PELOTON_USERNAME, fakePeloton } from './sources/peloton.fake';
 import { sourceStatuses } from './sources';
 import { isSyncing, startScheduler, syncAll, syncIntervalMs, syncSource } from './sync';
 
@@ -27,7 +29,7 @@ afterEach(async () => {
 });
 
 function context(): SourceContext {
-  return { db: openDb(tempDir()), env: FAKE_WITHINGS_ENV, fetch: fakeWithings().fetch, now: () => new Date() };
+  return { db: openDb(tempDir()), env: FAKE_WITHINGS_ENV, fetch: fakeWithings().fetch, now: () => new Date(), sleep: async () => {} };
 }
 
 /** Stand in a test adapter for a source that has none yet, connected. */
@@ -146,32 +148,40 @@ describe('schedule', () => {
     await waitFor(() => resolvedWeights(ctx.db, 1)[0]?.kg === 91);
   });
 
-  test('a failing Tonal shows its error while Withings and Oura still sync on schedule', async () => {
-    const fakes = { withings: fakeWithings(), oura: fakeOura(), tonal: fakeTonal() };
-    // One fetch for the three vendors, routed by host, as SourceContext has one fetch.
+  test('a failing Peloton shows its error while Withings, Oura and Tonal still sync on schedule', async () => {
+    const fakes = { withings: fakeWithings(), oura: fakeOura(), tonal: fakeTonal(), peloton: fakePeloton() };
+    // One fetch for the four vendors, routed by host, as SourceContext has one fetch.
     const route = (input: string | URL | Request, init?: RequestInit) => {
       const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
-      const fake = host.includes('tonal') ? fakes.tonal : host.endsWith('ouraring.com') ? fakes.oura : fakes.withings;
+      const fake = host.includes('tonal')
+        ? fakes.tonal
+        : host.endsWith('onepeloton.com')
+          ? fakes.peloton
+          : host.endsWith('ouraring.com')
+            ? fakes.oura
+            : fakes.withings;
       return fake.fetch(input, init);
     };
     const ctx: SourceContext = { ...context(), env: { ...FAKE_WITHINGS_ENV, ...FAKE_OURA_ENV }, fetch: route as typeof fetch };
     await withingsAdapter.connect.completeConnect(ctx, new URLSearchParams({ code: 'good-code' }));
     await ouraAdapter.connect.completeConnect(ctx, new URLSearchParams({ code: 'good-code' }));
     await tonalAdapter.connect.connectWithCredentials(ctx, { username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD });
-    fakes.tonal.state.errorsEverything = true;
+    await pelotonAdapter.connect.connectWithCredentials(ctx, { username: FAKE_PELOTON_USERNAME, password: FAKE_PELOTON_PASSWORD });
+    fakes.peloton.state.errorsEverything = true;
 
     cleanups.push(startScheduler(ctx, 50));
-    await waitFor(() => runs(ctx).length >= 3);
-    expect(runs(ctx).slice(0, 3)).toEqual([
+    await waitFor(() => runs(ctx).length >= 4);
+    expect(runs(ctx).slice(0, 4)).toEqual([
       expect.objectContaining({ source: 'withings', ok: 1 }),
       expect.objectContaining({ source: 'oura', ok: 1 }),
-      { source: 'tonal', ok: 0, message: 'Tonal: HTTP 503 (/v6/users/userinfo)' },
+      expect.objectContaining({ source: 'tonal', ok: 1 }),
+      { source: 'peloton', ok: 0, message: 'Peloton: HTTP 503 (/api/me)' },
     ]);
     expect(sourceStatuses(ctx.db, ctx.env).map((s) => [s.id, s.lastError])).toEqual([
       ['withings', null],
       ['oura', null],
-      ['tonal', 'Tonal: HTTP 503 (/v6/users/userinfo)'],
-      ['peloton', null],
+      ['tonal', null],
+      ['peloton', 'Peloton: HTTP 503 (/api/me)'],
     ]);
   });
 });

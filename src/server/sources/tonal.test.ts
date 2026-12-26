@@ -33,7 +33,7 @@ const CREDS = { username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD };
 
 function setup(opts: FakeTonalOptions = {}) {
   const fake = fakeTonal(opts);
-  const ctx: SourceContext = { db: openDb(tempDir()), env: {}, fetch: fake.fetch, now: () => NOW };
+  const ctx: SourceContext = { db: openDb(tempDir()), env: {}, fetch: fake.fetch, now: () => NOW, sleep: async () => {} };
   return { ctx, fake };
 }
 
@@ -357,7 +357,7 @@ describe('common records', () => {
   test('Tonal workouts reach Workout History as strength and shade the heatmap, with no Tonal code there', async () => {
     const { ctx } = await connected();
     await tonalAdapter.sync(ctx);
-    const history = workoutHistory(ctx.db, ['tonal'], NOW, { type: 'strength', limit: 20 });
+    const history = workoutHistory(ctx.db, ['tonal'], NOW, { type: 'strength', source: null, limit: 20 });
     expect(history.workouts.map((w) => [w.name, w.workoutType, w.custom, w.program, w.exerciseCount])).toEqual([
       ['Full Body Strength', 'strength', false, 'Program', 3],
       ['Upper Body Burn', 'strength', false, 'On demand', 3],
@@ -378,7 +378,7 @@ describe('the password', () => {
     try {
       const fake = fakeTonal();
       const db = openDb(tempDir());
-      const ctx: SourceContext = { db, env: {}, fetch: fake.fetch, now: () => NOW };
+      const ctx: SourceContext = { db, env: {}, fetch: fake.fetch, now: () => NOW, sleep: async () => {} };
       const app = createApp(ctx);
       const post = (password: string) =>
         app.request('/api/sources/tonal/connect', {

@@ -16,7 +16,6 @@ import {
   type MuscleScore,
   type Region,
   localDate,
-  readCursor,
   replaceMuscleScores,
   replaceStrengthSets,
   replaceWorkoutSets,
@@ -24,12 +23,12 @@ import {
   upsertMovement,
   upsertRaw,
   upsertWorkoutSummary,
-  writeCursor,
 } from '../db';
 import { type MuscleId, muscleOf } from '../muscles';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
+import { walkNewestFirst } from './walk';
 
 // ---- Constants (unofficial; from toneget's sync_workouts.py) ----------------------
 export const AUTH_URL = 'https://tonal.auth0.com/oauth/token';
@@ -80,9 +79,6 @@ export const NOTICE =
 // ---------------------------------------------------------------------------------
 
 type Item = Record<string, unknown>;
-
-/** Where the workout list stands: mid-walk at `offset`, or `complete` once it reached the end once. */
-type ActivityCursor = { offset: number; complete: boolean };
 
 export const tonalAdapter = {
   id: SOURCE,
@@ -250,33 +246,18 @@ class Run {
     }
   }
 
-  /**
-   * Every workout, newest first, a page at a time with the cursor saved per page. Until the walk
-   * has reached the end once, a run resumes at the saved offset. After that each run walks from
-   * the newest and stops at the first page with nothing new. Workouts that arrive mid-walk only
-   * push older ones later, so some are fetched twice and none are skipped.
-   */
+  /** Every workout, through the shared newest-first walk; Tonal pages with request headers. */
   private async activities(vars: Record<string, string>): Promise<void> {
-    const saved = readCursor<ActivityCursor>(this.db, SOURCE, 'workout_activity') ?? { offset: 0, complete: false };
-    const known = this.db.query<{ n: number }, [string]>(
-      "SELECT count(*) AS n FROM raw_records WHERE source = 'tonal' AND kind = 'workout_activity' AND vendor_id = ?",
-    );
-    let offset = saved.complete ? 0 : saved.offset;
-    for (;;) {
-      const res = await this.call(PATHS.activities, vars, {}, { 'pg-offset': String(offset), 'pg-limit': String(PAGE_SIZE) });
-      const total = Number(res.headers.get('pg-total') ?? 0);
-      const items = (await res.json()) as unknown;
-      const page = Array.isArray(items) ? (items as Item[]) : [];
-      const nothingNew = page.every((a) => (known.get(String(a.id))?.n ?? 0) > 0);
-      const next = offset + page.length;
-      const done = page.length === 0 || next >= total || (saved.complete && nothingNew);
-      this.db.transaction(() => {
-        this.store('workout_activity', page, (a) => String(a.id));
-        writeCursor(this.db, SOURCE, 'workout_activity', done ? { offset: 0, complete: true } : { offset: next, complete: false });
-      })();
-      if (done) return;
-      offset = next;
-    }
+    await walkNewestFirst(this.db, {
+      source: SOURCE,
+      stream: 'workout_activity',
+      fetchPage: async (offset) => {
+        const res = await this.call(PATHS.activities, vars, {}, { 'pg-offset': String(offset), 'pg-limit': String(PAGE_SIZE) });
+        const items = (await res.json()) as unknown;
+        return { items: Array.isArray(items) ? (items as Item[]) : [], total: Number(res.headers.get('pg-total') ?? 0) };
+      },
+      store: (page) => this.store('workout_activity', page, (a) => String(a.id)),
+    });
   }
 
   /** Each workout's details, fetched once: the stored records say which are still missing. */

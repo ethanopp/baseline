@@ -24,7 +24,7 @@ function setup(opts: FakeWithingsOptions = {}) {
   const clock = { t: new Date('2026-06-15T12:00:00Z') };
   const now = () => clock.t;
   const fake = fakeWithings({ now, ...opts });
-  const ctx: SourceContext = { db: openDb(tempDir()), env: FAKE_WITHINGS_ENV, fetch: fake.fetch, now };
+  const ctx: SourceContext = { db: openDb(tempDir()), env: FAKE_WITHINGS_ENV, fetch: fake.fetch, now, sleep: async () => {} };
   return { ctx, fake, clock };
 }
 

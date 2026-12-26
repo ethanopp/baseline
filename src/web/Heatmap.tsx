@@ -24,7 +24,7 @@ function weeksOf(days: ActivityDay[]): ActivityDay[][] {
 
 /**
  * The trailing 52 weeks of training, one square per day shaded by its minutes, with this week's,
- * month's and year's workout counts. Choosing a day lists its workouts. Absent with no workout source.
+ * month's and year's workout counts, split per source when two or more have workouts. Choosing a day lists its workouts. Absent with no workout source.
  */
 export function Heatmap({ activity, initialDay }: { activity: ActivityYear | null; initialDay?: string }) {
   const [selected, setSelected] = useState<string | null>(initialDay ?? null);
@@ -58,12 +58,18 @@ export function Heatmap({ activity, initialDay }: { activity: ActivityYear | nul
     button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
   const chosen = all.find((d) => d.day === selected);
-  const { week, month, year } = activity.counts;
+  const { bySource } = activity.counts;
+  const counts = ({ week, month, year }: ActivityYear['counts']) => `${week} this week · ${month} this month · ${year} this year`;
   return (
     <section className="card heatmap" aria-label="Activity">
       <div className="heatmap-head">
         <h2 className="label">Activity</h2>
-        <p className="heatmap-counts">{`${week} this week · ${month} this month · ${year} this year`}</p>
+        <div>
+          <p className="heatmap-counts">{counts(activity.counts)}</p>
+          {bySource.map((s) => (
+            <p key={s.source.id} className="heatmap-counts">{`${s.source.label}: ${counts({ ...s, bySource: [] })}`}</p>
+          ))}
+        </div>
       </div>
       <div className="heatmap-scroll" ref={scroller}>
         <div className="heatmap-grid" onKeyDown={move}>

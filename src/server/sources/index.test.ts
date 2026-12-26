@@ -28,13 +28,13 @@ const withings = (db: ReturnType<typeof openDb>) =>
   sourceStatuses(db, FAKE_WITHINGS_ENV).find((s) => s.id === 'withings');
 
 describe('sourceStatuses', () => {
-  test('with no variables set, Withings and Oura name what to add, Tonal needs none, Peloton is not available yet', () => {
+  test('with no variables set, Withings and Oura name what to add, Tonal and Peloton need none', () => {
     const statuses = sourceStatuses(openDb(tempDir()), {});
     expect(statuses.map((s) => [s.id, s.available, s.missingEnv, s.connect?.kind ?? null])).toEqual([
       ['withings', true, ['WITHINGS_CLIENT_ID', 'WITHINGS_CLIENT_SECRET', 'WITHINGS_REDIRECT_URI'], 'oauth'],
       ['oura', true, ['OURA_CLIENT_ID', 'OURA_CLIENT_SECRET', 'OURA_REDIRECT_URI'], 'oauth'],
       ['tonal', true, [], 'credentials'],
-      ['peloton', false, [], null],
+      ['peloton', true, [], 'credentials'],
     ]);
   });
 

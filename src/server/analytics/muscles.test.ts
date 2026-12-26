@@ -7,6 +7,8 @@ import { type WorkoutSummary, addDays, openDb, replaceWorkoutSets, upsertWorkout
 import { MUSCLES, type MuscleId } from '../muscles';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceContext, type SourceId } from '../sources';
+import { pelotonAdapter } from '../sources/peloton';
+import { FAKE_PELOTON_PASSWORD, FAKE_PELOTON_USERNAME, fakePeloton } from '../sources/peloton.fake';
 import { tonalAdapter } from '../sources/tonal';
 import { FAKE_TONAL_PASSWORD, FAKE_TONAL_USERNAME, fakeTonal } from '../sources/tonal.fake';
 import { muscleLoads, workoutType } from '../workout-types';
@@ -352,7 +354,7 @@ describe('muscleMap', () => {
   test("Tonal's synced sets land on their movements' muscles", async () => {
     const fake = fakeTonal();
     const syncNow = new Date('2026-06-15T12:00:00Z');
-    const ctx: SourceContext = { db: tempDb(), env: {}, fetch: fake.fetch, now: () => syncNow };
+    const ctx: SourceContext = { db: tempDb(), env: {}, fetch: fake.fetch, now: () => syncNow, sleep: async () => {} };
     await tonalAdapter.connect.connectWithCredentials(ctx, { username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD });
     await tonalAdapter.sync(ctx);
     // Three daily workouts, each two bench sets (chest, triceps), a row (back, biceps) and a squat (quads, glutes).
@@ -370,6 +372,21 @@ describe('muscleMap', () => {
       ['Upper Body Burn', 2, 'recorded'],
       ['My Push Day', 2, 'recorded'],
     ]);
+  });
+
+  test("Peloton's synced classes load their muscles: an upper-body strength class the upper body, a ride the legs", async () => {
+    const fake = fakePeloton();
+    const syncNow = new Date('2026-06-15T12:00:00Z');
+    const ctx: SourceContext = { db: tempDb(), env: {}, fetch: fake.fetch, now: () => syncNow, sleep: async () => {} };
+    await pelotonAdapter.connect.connectWithCredentials(ctx, { username: FAKE_PELOTON_USERNAME, password: FAKE_PELOTON_PASSWORD });
+    await pelotonAdapter.sync(ctx);
+    const map = muscleMap(ctx.db, ['peloton'], syncNow) as MuscleMap;
+    const names = (id: MuscleId) => muscle(map, id)?.workouts.map((w) => w.name);
+    // In the window: the ride (June 14), the upper-body class (June 13) and the run (June 12).
+    expect(names('chest')).toEqual(['20 min Upper Body Strength']);
+    expect(names('biceps')).toEqual(['20 min Upper Body Strength']);
+    expect(names('quads')).toEqual(['30 min Climb Ride', '20 min Tempo Run']);
+    expect(names('glutes')).toEqual(['30 min Climb Ride', '20 min Tempo Run']);
   });
 
   test('a max heart rate set in Settings estimates stored heart rate at once, without a re-sync', () => {

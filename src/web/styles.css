@@ -648,6 +648,14 @@ button:disabled {
   min-width: 0;
 }
 
+/* The filters stack at their natural width and wrap below the label rather than squeezing their buttons. */
+.workouts-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
 /* The filter keeps its natural width and wraps below the label rather than squeezing its buttons. */
 .workouts-head .segmented {
   flex: 0 1 auto;

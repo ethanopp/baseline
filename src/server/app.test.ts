@@ -6,10 +6,13 @@ import { join } from 'node:path';
 import type { MovementProgress, MovementRow } from './analytics/movements';
 import type { WorkoutHistory } from './analytics/workouts';
 import { createApp } from './app';
+import { syncSource } from './sync';
 import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
+import { pelotonAdapter } from './sources/peloton';
+import { FAKE_PELOTON_PASSWORD, FAKE_PELOTON_USERNAME, fakePeloton } from './sources/peloton.fake';
 import { FAKE_TONAL_PASSWORD, FAKE_TONAL_USERNAME, fakeTonal } from './sources/tonal.fake';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
 
@@ -28,7 +31,7 @@ afterEach(async () => {
 const NOW = new Date('2026-06-15T12:00:00Z');
 
 function ctxFor(db: Database, env: SourceEnv = {}, fake = fakeWithings({ now: () => NOW })) {
-  return { db, env, fetch: fake.fetch, now: () => NOW };
+  return { db, env, fetch: fake.fetch, now: () => NOW, sleep: async () => {} };
 }
 
 /** Connect → approve (the fake) → back at the callback, carrying the state cookie. */
@@ -181,7 +184,7 @@ describe('connecting Tonal with a password', () => {
   test('an OAuth source, or one without an adapter, has no password route', async () => {
     const app = createApp(ctxFor(openDb(tempDir()), FAKE_WITHINGS_ENV));
     expect((await post(app, 'withings', { username: 'a', password: 'b' })).status).toBe(404);
-    expect((await post(app, 'peloton', { username: 'a', password: 'b' })).status).toBe(404);
+    expect((await post(app, 'strava', { username: 'a', password: 'b' })).status).toBe(404);
   });
 });
 
@@ -204,7 +207,7 @@ describe('connecting Withings', () => {
 
   test('sources without an adapter, or that sign in with a password, have no OAuth connect route', async () => {
     const app = createApp(ctxFor(openDb(tempDir()), FAKE_WITHINGS_ENV));
-    expect((await app.request('/api/sources/peloton/connect')).status).toBe(404);
+    expect((await app.request('/api/sources/strava/connect')).status).toBe(404);
     expect((await app.request('/api/sources/tonal/connect')).status).toBe(404);
     expect((await app.request('/api/sources/tonal/callback?code=x&state=y')).status).toBe(404);
     expect((await app.request('/api/sources/nope/sync', { method: 'POST' })).status).toBe(404);
@@ -264,7 +267,7 @@ describe('connecting Withings', () => {
 
 describe('connecting Oura', () => {
   test('connect, approve, and the first sync runs by itself and ends in a freshness line', async () => {
-    const app = createApp({ db: openDb(tempDir()), env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW });
+    const app = createApp({ db: openDb(tempDir()), env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW, sleep: async () => {} });
     const start = await app.request('/api/sources/oura/connect');
     expect(start.status).toBe(302);
     expect(start.headers.get('location')).toStartWith('https://cloud.ouraring.com/oauth/authorize?');
@@ -280,9 +283,9 @@ describe('connecting Oura', () => {
 
   test("GET /api/workouts lists the synced Oura workouts newest first, filters by type and refuses an unknown type", async () => {
     const db = openDb(tempDir());
-    const app = createApp({ db, env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW });
+    const app = createApp({ db, env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW, sleep: async () => {} });
     const list = async (query = '') => (await app.request(`/api/workouts${query}`)).json() as Promise<WorkoutHistory>;
-    expect(await list()).toEqual({ workouts: [], more: false });
+    expect(await list()).toEqual({ workouts: [], more: false, sources: [] });
 
     await connect(app, 'good-code', 'oura');
     await syncEnded(app, 'oura');
@@ -294,6 +297,9 @@ describe('connecting Oura', () => {
     ]);
     expect(all.more).toBe(false);
     expect((await list('?type=cardio')).workouts.map((w) => w.id)).toEqual(['oura:w-run']);
+    expect((await list('?source=oura&type=cardio')).workouts.map((w) => w.id)).toEqual(['oura:w-run']);
+    expect((await list('?source=tonal')).workouts).toEqual([]);
+    expect((await app.request('/api/workouts?source=strava')).status).toBe(400);
 
     const bad = await app.request('/api/workouts?type=bogus');
     expect(bad.status).toBe(400);
@@ -558,6 +564,39 @@ describe('measure sources', () => {
     expect(await kpis()).toEqual([]);
     bothConnected(db);
     expect(await kpis()).toEqual([['sleepScore', 85, 'oura']]);
+  });
+
+  test("after a Peloton sync its Strive Score is ranked for effort beside Oura's", async () => {
+    const db = openDb(tempDir());
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
+    upsertWorkoutSummary(db, {
+      source: 'oura',
+      vendorId: 'o1',
+      startedAt: '2026-06-14T07:00:00.000Z',
+      endedAt: '2026-06-14T07:30:00.000Z',
+      kind: 'cycling',
+      workoutType: 'cardio',
+      name: null,
+      durationS: 1800,
+      calories: null,
+      distanceM: null,
+      avgHr: null,
+      maxHr: null,
+      output: null,
+      effort: 6,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
+      hrSeries: null,
+      intensity: null,
+    });
+    const ctx = { ...ctxFor(db), fetch: fakePeloton().fetch };
+    const app = createApp(ctx);
+    expect(await order(app)).toEqual([]);
+    await pelotonAdapter.connect.connectWithCredentials(ctx, { username: FAKE_PELOTON_USERNAME, password: FAKE_PELOTON_PASSWORD });
+    await syncSource(ctx, 'peloton');
+    expect(await order(app)).toContainEqual(['effort', ['oura', 'peloton']]);
   });
 
   test('nothing connected: nothing to rank, even with stored data from both', async () => {

@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { addDays, localDate, weekStart } from '../db';
-import { type SourceId, sourceLabel } from '../sources';
+import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { type ActivityLevel, activityLevel } from './activity-levels';
 import { workoutSources } from './overview';
 import { countedWorkouts } from './workout-records';
@@ -33,8 +33,17 @@ export type ActivityDay = {
 export type ActivityYear = {
   /** Every day from the Sunday 51 weeks before this week's to today, oldest first. */
   days: ActivityDay[];
-  /** Workout records this week (from Sunday), this calendar month and this calendar year, to today. */
-  counts: { week: number; month: number; year: number };
+  /**
+   * Workout records this week (from Sunday), this calendar month and this calendar year, to today;
+   * `bySource` splits them per source, in SOURCES order, when this year's records come from two or
+   * more sources, and is empty otherwise.
+   */
+  counts: {
+    week: number;
+    month: number;
+    year: number;
+    bySource: { source: { id: string; label: string }; week: number; month: number; year: number }[];
+  };
 };
 
 /** Server-local YYYY-MM-DD dates: today, the Sunday starting this week, the grid's first day and 1 January. */
@@ -76,19 +85,24 @@ export function activityYear(workouts: readonly ActivityWorkout[], now: Date): A
     });
   }
 
-  const countFrom = (from: string) => {
-    let n = 0;
-    for (const [day, ws] of byDay) if (day >= from) n += ws.length;
-    return n;
+  const monthStart = localDate(new Date(now.getFullYear(), now.getMonth(), 1));
+  const countsOf = (counted: (w: ActivityWorkout) => boolean) => {
+    const countFrom = (from: string) => {
+      let n = 0;
+      for (const [day, ws] of byDay) if (day >= from) n += ws.filter(counted).length;
+      return n;
+    };
+    return { week: countFrom(week), month: countFrom(monthStart), year: countFrom(yearStart) };
   };
-  return {
-    days,
-    counts: {
-      week: countFrom(week),
-      month: countFrom(localDate(new Date(now.getFullYear(), now.getMonth(), 1))),
-      year: countFrom(yearStart),
-    },
+  const rank = (id: string) => {
+    const i = SOURCES.findIndex((s) => s.id === id);
+    return i === -1 ? SOURCES.length : i;
   };
+  const sources = [...new Set([...byDay.values()].flat().map((w) => w.source))]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((id) => ({ source: { id, label: sourceLabel(id) }, ...countsOf((w) => w.source === id) }))
+    .filter((s) => s.year > 0);
+  return { days, counts: { ...countsOf(() => true), bySource: sources.length >= 2 ? sources : [] } };
 }
 
 /** The heatmap from the connected sources' counted workouts; null when none of them records workouts. */

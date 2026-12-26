@@ -4,7 +4,10 @@ import type { SourceContext } from './index';
 /**
  * The one owner of how a connection's OAuth tokens are kept: saved at connect, and refreshed
  * when due with the rotated pair saved before the new access token is used. Each vendor
- * supplies only its own token request; its errors stay inside that request.
+ * supplies only its own token request; its errors stay inside that request. A refresh the vendor
+ * refused for good (the request throws `SignInRefused`) makes the owner forget both tokens, so
+ * later runs stop before calling the vendor until the person connects again; the connection row
+ * stays, so the source still shows as connected, with its error and the Reconnect link.
  */
 
 /** Refresh an access token this long before it expires. */
@@ -41,6 +44,9 @@ export function saveConnection(db: Database, source: string, tokens: TokenSet, n
   });
 }
 
+/** Thrown by a refresh request when the vendor will not accept the saved sign-in again. */
+export class SignInRefused extends Error {}
+
 /** A source's access token for one sync run. */
 export class TokenKeeper {
   private token: string | null = null;
@@ -64,7 +70,15 @@ export class TokenKeeper {
     const now = this.ctx.now();
     const due = !row.expires_at || Date.parse(row.expires_at) - REFRESH_MARGIN_MS <= now.getTime();
     if (!force && !due) return (this.token = row.access_token);
-    const fresh = await this.refresh(row.refresh_token);
+    let fresh: TokenSet;
+    try {
+      fresh = await this.refresh(row.refresh_token);
+    } catch (err) {
+      if (err instanceof SignInRefused) {
+        this.ctx.db.query('UPDATE connections SET access_token = NULL, refresh_token = NULL WHERE source = ?').run(this.source);
+      }
+      throw err;
+    }
     this.ctx.db
       .query('UPDATE connections SET access_token = ?, refresh_token = ?, expires_at = ? WHERE source = ?')
       .run(fresh.accessToken, fresh.refreshToken, expiresAt(now, fresh), this.source);

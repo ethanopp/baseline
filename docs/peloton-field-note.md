@@ -1,0 +1,76 @@
+# Peloton field note
+
+**Source of these facts: the fake (`src/server/sources/peloton.fake.ts`) and the community notes only. The owner's real sync has not run yet.** The community notes are https://github.com/edwork/homeassistant-peloton-sensor/blob/master/docs/api.md, licensed Apache-2.0: Baseline adapts the requests and response facts they describe, with attribution in `src/server/sources/peloton.ts`, and copies no code. Every "notes" below means "described in the community notes"; every "guess" means a field name Baseline reads and the fake serves that the notes do not show, which a real sync must confirm or correct. Field names are read in one place, the readers at the top of the normalizer in `src/server/sources/peloton.ts`, so a correction lands there.
+
+## Signing in
+
+Peloton has no public API. Baseline signs in the way Peloton's web and iOS apps do, settled on the owner's account on 2026-12-26:
+
+- `POST https://auth.onepeloton.com/oauth/token` with JSON `grant_type: password`, the apps' client id (in the constants block of `peloton.ts`), `scope: openid offline_access`, username and password. It returns an access token, a refresh token and `expires_in`.
+- The Peloton user id is the access token's `http://onepeloton.com/user_id` claim. Connecting makes no other call.
+- The password is used once, inside the connect request, and never stored or logged; only the tokens and the user id are kept in `connections`. No token value is logged.
+- A sign-in is attempted exactly once, whatever it answers: sign-ins are rate limited per IP (notes). A 429 says to wait a few minutes; `mfa_required` says multi-factor accounts are not supported.
+- A refresh (`grant_type: refresh_token`) returns no new refresh token (notes), so the stored one stays in use. When Peloton refuses it (400, 401, 403 or `invalid_grant`), `sources/tokens.ts` forgets both tokens: the Peloton row asks to reconnect, and later scheduled runs stop with "Peloton has no saved token; connect again" without calling Peloton, until the person reconnects in Settings.
+- `/oauth/revoke` exists (notes); Baseline does not call it yet.
+
+Every API call sends `Authorization: Bearer <access token>`, `Accept: application/json` and `Peloton-Platform: web`.
+
+## What is stored
+
+Everything is stored as received in `raw_records` (`source = 'peloton'`). These kind names are stable; later views (the Cardio page, the Phase 7 performance sheet) read them.
+
+| Data | Endpoint | `raw_records.kind` | Keyed by | Source of the shape |
+| --- | --- | --- | --- | --- |
+| User | `/api/me` | `user` | user id | notes |
+| Settings | `/api/user/{userId}/settings` | `settings` | user id | **guess**: a 403 or 404 is tolerated and the sync log says `not offered: settings` |
+| Overview (totals) | `/api/user/{userId}/overview` | `overview` | user id | **guess**: tolerated like settings |
+| Workouts, with the class and instructor joined | `/api/user/{userId}/workouts?joins=ride,ride.instructor&limit=100&page=<n>&sort_by=-created`, `data` and `total` in the response | `workout` | workout `id` | notes |
+| Workout details | `/api/workout/{workoutId}?joins=ride,ride.instructor` | `workout_detail` | workout id | notes |
+| Performance graph (output, cadence, resistance, heart rate over time) | `/api/workout/{workoutId}/performance_graph?every_n=5` | `performance_graph` | workout id | notes |
+
+From those, each sync rebuilds `workout_summaries`: one common record per `COMPLETE` workout, its kind the `fitness_discipline` slug as received (typed through `src/server/workout-types.ts`: `cycling`, `running`, `walking`, `caesar` (the Row), `caesar_bootcamp`, `bike_bootcamp`, `circuit` and `cardio` are cardio; `strength` is strength, its muscles from the class title; `yoga`, `stretching`, `meditation` and anything unlisted are other). Peloton records no sets, so it writes no `workout_sets` or `strength_sets`.
+
+## Throttle and resume
+
+- One pause of 500 ms (`PAUSE_MS`) before every API call after a run's first, through `ctx.sleep`, to keep the load on the unofficial API gentle. With about 1,000 workouts and two calls each, the first sync takes roughly 17 minutes; later syncs fetch only what is new.
+- The workout list is walked through `sources/walk.ts`, as Tonal's is: once in full with its offset saved per page in `sync_cursors` (`peloton`, `workout`), then from the newest, stopping at the first page with nothing new. **That assumes `sort_by=-created` lists newest first.**
+- Details and graphs are fetched once per completed workout, newest first, each stored as it arrives: the stored records are the resume point, so a run cut short (an error, a 429) never fetches them again. A 403 or 404 skips that workout.
+- A workout still in progress gets no details or graph. It is the newest, so the next run's first page stores it again as `COMPLETE`, and then its details are fetched.
+- A 429 fails the run with "Peloton rate limit reached; the sync resumes where it stopped next time".
+
+## The fields
+
+| Field | Status | Where |
+| --- | --- | --- |
+| Start, end | notes | workout `start_time`, `end_time` (unix seconds); when the end equals the start, start + class `ride.duration` |
+| Status | notes | workout `status` (`COMPLETE`, `IN_PROGRESS`) |
+| Discipline | notes | workout `fitness_discipline` (slug) |
+| Class name | notes | `ride.title` (detail, else list) |
+| Instructor | notes | `ride.instructor`, stored only |
+| Total output (kJ) | notes | detail `total_work` in joules ÷ 1000, else the graph's `summaries[slug=total_output]` in kJ; 0 is no value |
+| Calories | notes | graph `summaries[slug=calories]` (or `total_calories`), kcal |
+| Distance | notes | graph `summaries[slug=distance]` with its `display_unit` (`mi`, `km`, `m`), stored in metres; 0 is no value |
+| Output, cadence, resistance over time | notes | graph `metrics[]` with `slug`, `values`, `average_value`, `max_value`; stored only |
+| **Effort score (Strive Score) on the workout?** | **guess, open** | detail `effort_zones.total_effort_points`, else the graph's. If neither exists, Peloton is not offered as an effort source in Measure sources and the muscle map uses its heart rate or duration |
+| **Heart rate with the workout, or only in the graph?** | **guess, open** | only the graph's `metrics[slug=heart_rate]` is read: `average_value` and `max_value` for the common record's average and maximum, and `values` paired with `seconds_since_pedaling_start` (a guess) for `hr_series` |
+| **Birthday or maximum heart rate?** | **guess, open** | `/api/me` `birthday` and `customized_max_heart_rate`, settings `max_heart_rate`: stored only, never used to fill the `maxHeartRate` setting |
+
+## To confirm on the first real sync
+
+Run each against `data/app.db` and fix the readers in `peloton.ts`, the fake and this note to match.
+
+- [ ] Is the workout list newest first?
+  `SELECT vendor_id, json_extract(payload, '$.start_time') FROM raw_records WHERE source = 'peloton' AND kind = 'workout' ORDER BY rowid LIMIT 5;`
+- [ ] Does a workout carry a Strive Score, and where?
+  `SELECT DISTINCT j.key FROM raw_records, json_each(payload) j WHERE source = 'peloton' AND kind IN ('workout_detail', 'performance_graph');`
+  then `SELECT json_extract(payload, '$.effort_zones') FROM raw_records WHERE source = 'peloton' AND kind = 'workout_detail' LIMIT 3;`
+- [ ] Does heart rate come with the workout, or only in the graph?
+  `SELECT DISTINCT j.key FROM raw_records, json_each(payload) j WHERE source = 'peloton' AND kind = 'workout';` (look for heart-rate fields) and
+  `SELECT json_extract(m.value, '$.slug') FROM raw_records, json_each(json_extract(payload, '$.metrics')) m WHERE source = 'peloton' AND kind = 'performance_graph' GROUP BY 1;`
+- [ ] Is the graph's clock `seconds_since_pedaling_start`, one entry per sample?
+  `SELECT json_array_length(json_extract(payload, '$.seconds_since_pedaling_start')) FROM raw_records WHERE source = 'peloton' AND kind = 'performance_graph' LIMIT 3;`
+- [ ] Is a birthday or maximum heart rate available?
+  `SELECT DISTINCT j.key FROM raw_records, json_each(payload) j WHERE source = 'peloton' AND kind IN ('user', 'settings');`
+- [ ] Which disciplines occur, so `workout-types.ts` covers them?
+  `SELECT json_extract(payload, '$.fitness_discipline'), count(*) FROM raw_records WHERE source = 'peloton' AND kind = 'workout' GROUP BY 1;`
+- [ ] Are settings and overview served? The last Peloton row of `sync_runs` says `not offered: …` when not.

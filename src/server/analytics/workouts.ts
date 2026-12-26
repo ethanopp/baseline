@@ -1,7 +1,8 @@
 import type { Database } from 'bun:sqlite';
 import { daysBetween, localDate } from '../db';
-import { type SourceId, sourceLabel } from '../sources';
+import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { workoutSources } from './overview';
 import { connectedWorkouts } from './workout-records';
 
 /** How many workouts the list shows first, and how many more each "Show more" adds. */
@@ -17,6 +18,8 @@ export type HistoryWorkout = {
   sourceLabel: string;
   /** The workout's name, else the source's activity name. */
   name: string;
+  /** The source's own activity name (a discipline, say), as received. */
+  kind: string;
   custom: boolean | null;
   program: string | null;
   workoutType: WorkoutType;
@@ -24,6 +27,8 @@ export type HistoryWorkout = {
   exerciseCount: number | null;
   /** Total volume lifted, in kg; the screen converts it to the person's units. */
   volumeKg: number | null;
+  /** Total output in kJ. */
+  output: number | null;
   startedAt: string;
   /** The server-local date the workout started. */
   day: string;
@@ -33,8 +38,15 @@ export type HistoryWorkout = {
   excluded: boolean;
 };
 
-/** Newest first; `more` says older workouts exist beyond these. */
-export type WorkoutHistory = { workouts: HistoryWorkout[]; more: boolean };
+/**
+ * Newest first; `more` says older workouts exist beyond these. `sources` are the connected sources
+ * that record workouts, which the list can be filtered by.
+ */
+export type WorkoutHistory = {
+  workouts: HistoryWorkout[];
+  more: boolean;
+  sources: { id: SourceId; label: string }[];
+};
 
 type Row = {
   source: SourceId;
@@ -48,11 +60,12 @@ type Row = {
   program: string | null;
   exerciseCount: number | null;
   volumeKg: number | null;
+  output: number | null;
   excluded: number;
 };
 
 /**
- * The newest `limit` workouts of the connected sources, optionally of one type, each marked when
+ * The newest `limit` workouts of the connected sources, optionally of one type or one source, each marked when
  * its kind is excluded (never left out). Reads only the common workout records and the type
  * stored with them, so every source appears the same way.
  */
@@ -60,18 +73,21 @@ export function workoutHistory(
   db: Database,
   connected: readonly SourceId[],
   now: Date,
-  opts: { type: WorkoutType | null; limit: number },
+  opts: { type: WorkoutType | null; source: SourceId | null; limit: number },
 ): WorkoutHistory {
   const w = connectedWorkouts(db, connected);
-  const params: (string | number)[] = [...w.params];
-  if (opts.type) params.push(opts.type);
-  params.push(opts.limit + 1);
+  const filters = [
+    ['workout_type', opts.type],
+    ['source', opts.source],
+  ].filter((f): f is [string, string] => f[1] !== null);
+  const where = filters.length ? `WHERE ${filters.map(([column]) => `${column} = ?`).join(' AND ')}` : '';
+  const params: (string | number)[] = [...w.params, ...filters.map(([, value]) => value), opts.limit + 1];
   const rows = db
     .query<Row, (string | number)[]>(
       `SELECT source, vendor_id AS vendorId, started_at AS startedAt, kind, workout_type AS workoutType, name,
-         duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg, excluded
+         duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg, output, excluded
        FROM ${w.sql} w
-       ${opts.type ? 'WHERE workout_type = ?' : ''}
+       ${where}
        ORDER BY started_at DESC, source, vendor_id
        LIMIT ?`,
     )
@@ -84,32 +100,39 @@ export function workoutHistory(
       source: r.source,
       sourceLabel: sourceLabel(r.source),
       name: r.name ?? r.kind,
+      kind: r.kind,
       custom: r.custom === null ? null : r.custom === 1,
       program: r.program,
       workoutType: r.workoutType,
       durationS: r.durationS,
       exerciseCount: r.exerciseCount,
       volumeKg: r.volumeKg,
+      output: r.output,
       startedAt: r.startedAt,
       day,
       daysAgo: daysBetween(day, today),
       excluded: r.excluded === 1,
     };
   });
-  return { workouts, more: rows.length > opts.limit };
+  const sources = workoutSources(db, connected).map((id) => ({ id, label: sourceLabel(id) }));
+  return { workouts, more: rows.length > opts.limit, sources };
 }
 
-export type HistoryQuery = { ok: true; type: WorkoutType | null; limit: number } | { ok: false; error: string };
+export type HistoryQuery =
+  | { ok: true; type: WorkoutType | null; source: SourceId | null; limit: number }
+  | { ok: false; error: string };
 
 /**
  * The list's query string: `type` is one of WORKOUT_TYPES or absent (all); `pages` is how many
- * pages of HISTORY_PAGE to show, a positive whole number, 1 when absent. The page size lives only
+ * pages of HISTORY_PAGE to show, a positive whole number, 1 when absent; `source` is a source id or absent (all). The page size lives only
  * here, so the browser asks for pages and never needs to know it.
  */
-export function parseHistoryQuery(q: { type?: string; pages?: string }): HistoryQuery {
+export function parseHistoryQuery(q: { type?: string; source?: string; pages?: string }): HistoryQuery {
   const type = WORKOUT_TYPES.find((t) => t === q.type) ?? null;
   if (q.type && !type) return { ok: false, error: `Unknown workout type: ${q.type}` };
+  const source = SOURCES.find((s) => s.id === q.source)?.id ?? null;
+  if (q.source && !source) return { ok: false, error: `Unknown source: ${q.source}` };
   const pages = q.pages ? Number(q.pages) : 1;
   if (!Number.isInteger(pages) || pages < 1) return { ok: false, error: `Invalid pages: ${q.pages}` };
-  return { ok: true, type, limit: Math.min(pages, HISTORY_MAX_PAGES) * HISTORY_PAGE };
+  return { ok: true, type, source, limit: Math.min(pages, HISTORY_MAX_PAGES) * HISTORY_PAGE };
 }
