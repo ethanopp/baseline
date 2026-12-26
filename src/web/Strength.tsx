@@ -24,7 +24,7 @@ function Figure({ value, unit }: { value: string; unit?: string }) {
 }
 
 /** One horizontal bar, as long as `value` is of `max`; drawn in SVG so it needs no inline style. */
-function Bar({ value, max }: { value: number; max: number }) {
+export function Bar({ value, max }: { value: number; max: number }) {
   const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
   return (
     <svg className="strength-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">

@@ -1,8 +1,10 @@
 import type { Database } from 'bun:sqlite';
 import { addDays, localDate, weekStart } from '../db';
+import { nameKey } from '../muscles';
 import { SOURCES, type SourceId } from '../sources';
 import { reportingSources } from './measures';
-import { countedWorkouts } from './workout-records';
+import { RANGES, rangeSince } from './ranges';
+import { countedWorkouts, workoutKinds } from './workout-records';
 
 /**
  * The person's usual range for a week: the middle half (25th to 75th percentile) of the weekly
@@ -12,6 +14,14 @@ export const USUAL_RANGE = { weeks: 12, low: 0.25, high: 0.75 } as const;
 
 /** The most weeks the chart shows: its longest range, 6 months. */
 export const CHART_WEEKS = 26;
+
+/** The weeks the Cardio page charts, the last being the week in progress. */
+export const CARDIO_WEEKS = 12;
+/** How many recent cardio workouts the Cardio page lists. */
+export const RECENT_CARDIO = 20;
+/** The Cardio page's range choices: the card ranges less all time. */
+export const CARDIO_RANGES = RANGES.filter((r) => r.days !== null);
+export type CardioRangeId = (typeof CARDIO_RANGES)[number]['id'];
 
 export type EffortStatus = 'above' | 'within' | 'below';
 
@@ -60,9 +70,27 @@ export type CardioRow = {
   name: string | null;
   kind: string;
   durationS: number | null;
+  distanceM: number | null;
   avgHr: number | null;
+  /** Total work in kJ, where the source reports it. */
+  output: number | null;
   effort: number | null;
 };
+
+/**
+ * The counted cardio workout records of the connected sources, from `from` (an ISO time) on, or
+ * all of them. The one selection of cardio records: the effort card and the Cardio page read it.
+ */
+function cardioRows(db: Database, connected: readonly SourceId[], from: string | null): CardioRow[] {
+  const w = countedWorkouts(db, connected);
+  return db
+    .query<CardioRow, string[]>(
+      `SELECT source, vendor_id AS vendorId, started_at AS startedAt, name, kind, duration_s AS durationS,
+         distance_m AS distanceM, avg_hr AS avgHr, output, effort
+       FROM ${w.sql} w WHERE workout_type = 'cardio'${from === null ? '' : ' AND started_at >= ?'}`,
+    )
+    .all(...w.params, ...(from === null ? [] : [from]));
+}
 
 const sourceLabel = (id: SourceId) => SOURCES.find((s) => s.id === id)?.label ?? id;
 
@@ -158,14 +186,118 @@ export function cardioEffort(db: Database, connected: readonly SourceId[], now: 
     .get(...w.params, chart)?.at;
   // A day before the first week, so a DST shift never drops a workout; the week filter is exact.
   const fetchFrom = new Date(`${addDays(earliestWeek(today), -1)}T00:00:00`).toISOString();
-  const rows = db
-    .query<CardioRow, string[]>(
-      `SELECT source, vendor_id AS vendorId, started_at AS startedAt, name, kind, duration_s AS durationS,
-         avg_hr AS avgHr, effort
-       FROM ${w.sql} w WHERE workout_type = 'cardio' AND started_at >= ?`,
-    )
-    .all(...w.params, fetchFrom);
+  const rows = cardioRows(db, connected, fetchFrom);
   const weeks = weeklyEffort(rows, chart, today, first ? localDate(new Date(first)) : today);
   if (weeks.length === 0) return null;
   return { source: { id: chart, label: sourceLabel(chart) }, named: sources.length >= 2, weeks };
+}
+
+export type CardioWeek = {
+  /** Sunday, server-local. */
+  start: string;
+  /** Saturday, server-local. */
+  end: string;
+  /** The week's cardio workouts; 0 for a week without any. */
+  workouts: number;
+  /** Summed output (kJ) of the week's workouts that report one; null when none does. */
+  output: number | null;
+};
+
+/** Time spent on one discipline (a workout kind, by `nameKey`). */
+export type DisciplineTime = { key: string; label: string; durationS: number; workouts: number };
+
+export type RecentCardio = {
+  /** `${source}:${vendorId}`, unique across sources. */
+  id: string;
+  source: SourceId;
+  sourceLabel: string;
+  name: string;
+  discipline: string;
+  startedAt: string;
+  durationS: number | null;
+  distanceM: number | null;
+  avgHr: number | null;
+  output: number | null;
+};
+
+export type CardioPage = {
+  /** CARDIO_WEEKS weeks, Sunday first, oldest first; the last is the week holding today (in progress). */
+  weeks: CardioWeek[];
+  /** False when no week reports output: the chart is not drawn, never a row of zeros. */
+  hasOutput: boolean;
+  ranges: { id: CardioRangeId; label: string; since: string }[];
+  /** Per range: time per discipline, longest first; a discipline with no known duration is left out. */
+  disciplines: Record<CardioRangeId, DisciplineTime[]>;
+  /** The RECENT_CARDIO newest counted cardio workouts, newest first. */
+  recent: RecentCardio[];
+};
+
+const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
+
+/**
+ * Every figure of the Cardio page from counted cardio rows. `labels` maps a kind's `nameKey` to its
+ * Settings label; a kind missing from it is shown as recorded.
+ */
+export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>, today: string): CardioPage {
+  const label = (kind: string) => labels.get(nameKey(kind)) ?? kind;
+
+  const byWeek = new Map<string, CardioRow[]>();
+  for (let i = CARDIO_WEEKS - 1; i >= 0; i--) byWeek.set(addDays(weekStart(today), -7 * i), []);
+  for (const r of rows) byWeek.get(weekStart(dayOf(r)))?.push(r);
+  const weeks = [...byWeek].map(([start, ws]): CardioWeek => {
+    const outputs = ws.flatMap((w) => (w.output === null ? [] : [w.output]));
+    return {
+      start,
+      end: addDays(start, 6),
+      workouts: ws.length,
+      output: outputs.length ? outputs.reduce((a, b) => a + b, 0) : null,
+    };
+  });
+
+  const ranges = CARDIO_RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) ?? today }));
+  const disciplines = Object.fromEntries(
+    ranges.map((r) => {
+      const groups = new Map<string, DisciplineTime>();
+      for (const w of rows) {
+        const day = dayOf(w);
+        if (day < r.since || day > today) continue;
+        const key = nameKey(w.kind);
+        const g = groups.get(key) ?? { key, label: label(w.kind), durationS: 0, workouts: 0 };
+        g.durationS += w.durationS ?? 0;
+        g.workouts++;
+        groups.set(key, g);
+      }
+      const list = [...groups.values()]
+        .filter((g) => g.durationS > 0)
+        .sort((a, b) => b.durationS - a.durationS || a.label.localeCompare(b.label));
+      return [r.id, list];
+    }),
+  ) as Record<CardioRangeId, DisciplineTime[]>;
+
+  const recent = [...rows]
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+    .slice(0, RECENT_CARDIO)
+    .map((r) => ({
+      id: `${r.source}:${r.vendorId}`,
+      source: r.source,
+      sourceLabel: sourceLabel(r.source),
+      name: r.name ?? label(r.kind),
+      discipline: label(r.kind),
+      startedAt: r.startedAt,
+      durationS: r.durationS,
+      distanceM: r.distanceM,
+      avgHr: r.avgHr,
+      output: r.output,
+    }));
+
+  return { weeks, hasOutput: weeks.some((w) => w.output !== null), ranges, disciplines, recent };
+}
+
+/**
+ * The Cardio page, from the counted cardio records of the connected sources. Whole history is
+ * read: the recent list needs it, and one person's history is small.
+ */
+export function cardioPage(db: Database, connected: readonly SourceId[], now: Date): CardioPage {
+  const labels = new Map(workoutKinds(db, connected).map((k) => [k.key, k.label]));
+  return cardioFigures(cardioRows(db, connected, null), labels, localDate(now));
 }

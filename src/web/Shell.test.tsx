@@ -8,7 +8,7 @@ const tabLinks = (html: string) => links(html).filter((a) => /class="tab( curren
 const settingsLink = (html: string) => links(html).find((a) => a.includes('class="settings-link"'));
 
 test('the current tab is marked, and Settings is a link in the top bar', () => {
-  const html = renderToString(<Shell tabs={tabsFor([])} view="overview">{null}</Shell>);
+  const html = renderToString(<Shell tabs={tabsFor([], [])} view="overview">{null}</Shell>);
   expect(html).toMatch(/<header class="topbar">.*href="#settings".*<\/header>/);
   expect(html).toContain('<nav class="tabs" aria-label="Pages">');
   expect(tabLinks(html)).toEqual([expect.stringMatching(/class="tab current" href="#overview" aria-current="page"/)]);
@@ -16,14 +16,14 @@ test('the current tab is marked, and Settings is a link in the top bar', () => {
 });
 
 test('on Settings, the Settings link is marked and no tab is', () => {
-  const html = renderToString(<Shell tabs={tabsFor([])} view="settings">{null}</Shell>);
+  const html = renderToString(<Shell tabs={tabsFor([], [])} view="settings">{null}</Shell>);
   expect(settingsLink(html)).toContain('aria-current="page"');
   for (const a of tabLinks(html)) expect(a).not.toMatch(/aria-current|current/);
 });
 
 test('every tab is a link, so Tab reaches it, and only the current one is marked', () => {
   const extra: Page = { id: 'body' as Page['id'], label: 'Body', icon: 'overview', anyOf: ['withings'] };
-  const html = renderToString(<Shell tabs={tabsFor(['withings'], [...PAGES, extra])} view="overview">{null}</Shell>);
+  const html = renderToString(<Shell tabs={tabsFor(['withings'], [], [...PAGES, extra])} view="overview">{null}</Shell>);
   const tabs = tabLinks(html);
   // Overview, Weekly (Withings has a column there) and the extra page.
   expect(tabs).toHaveLength(3);

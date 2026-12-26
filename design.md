@@ -54,6 +54,7 @@ The look and feel is inspired by retone.fit (a Tonal analytics dashboard), from 
 - Overview: the shared home, built from measures. An optional full-width Next best action card as the first row (added in Phase 8, absent until then), a full-width KPI bar (wrapping to more rows), a full-width activity heatmap, then a row of two half-width cards: the muscle soreness map on the left and the cardio effort chart on the right (stacked on a phone, and a lone card takes the full row). No per-source widgets.
 - Movements: left, a searchable list (muscle filter, sort by recently trained) with each movement's best value; right, the chosen movement's progression chart.
 - Strength: four score tiles (overall, upper body, lower body, core) with change, a progress chart with toggles, three small region charts, then a muscle ranking (strongest and needs-work lists, then bars grouped by region).
+- Cardio: a bar chart of workouts per week (12 weeks, this week faded), a bar chart of output per week only when a source reports output, ranked bars of time by discipline with a range dropdown (30 days, 90 days, 1 year), then a list of the recent cardio workouts.
 
 ## Responsive
 - At 390 px wide, tile rows become two columns then one, side-by-side cards stack, the movement list sits above its chart, and the tab bar scrolls sideways inside its own row. The page itself never scrolls sideways.
