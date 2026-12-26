@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
-import type { WorkoutDetail } from '../server/analytics/workouts';
+import type { TonalSection } from '../server/analytics/tonal-workout';
+import type { MergeDetail, PelotonSection, WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
 import { WorkoutSheet } from './WorkoutSheet';
 
-const figures = (f: Partial<WorkoutDetail['members'][number]['figures']>) => ({
+const figures = (f: Partial<MergeDetail['members'][number]['figures']>) => ({
   avg_hr: null,
   max_hr: null,
   calories: null,
@@ -18,11 +19,7 @@ const figures = (f: Partial<WorkoutDetail['members'][number]['figures']>) => ({
 });
 
 /** A Peloton run and the Oura run recorded during it. */
-const RUN: WorkoutDetail = {
-  id: 'oura:s1',
-  name: '30 min Tempo Run',
-  day: '2026-06-13',
-  workoutType: 'cardio',
+const MERGE: MergeDetail = {
   sources: [
     { id: 'peloton', label: 'Peloton' },
     { id: 'oura', label: 'Oura' },
@@ -53,32 +50,61 @@ const RUN: WorkoutDetail = {
   candidates: [
     { id: 'tonal:s2', name: 'Full Body', day: '2026-06-13', sources: [{ id: 'tonal', label: 'Tonal' }] },
   ],
-  performance: null,
 };
+const RUN: WorkoutDetail = { id: 'oura:s1', name: '30 min Tempo Run', day: '2026-06-13', workoutType: 'cardio', merge: MERGE, sections: [] };
+
+/** A Tonal workout's part with one of every measure on its first set and none but weight and reps on its second. */
+const TONAL: TonalSection = {
+  kind: 'tonal',
+  times: { n: 3, of: 5 },
+  last: { id: 'oura:prev', day: '2026-06-06', volumeChangeKg: -10, volumeChangePct: -2.5 },
+  tiles: { durationS: 2700, volumeKg: 1000, work: 300, sets: 2, reps: 18, exercises: 1 },
+  columns: ['warmUp', 'weight', 'reps', 'volume', 'oneRepMax', 'mode', 'effortPct', 'repsInReserve', 'rangeOfMotion', 'power', 'work', 'consistency'],
+  exercises: [
+    {
+      movementId: 'mv-bench',
+      name: 'Bench Press',
+      sets: 2,
+      bestWeightKg: 50,
+      oneRepMaxKg: 60,
+      rows: [
+        { warmUp: true, weightKg: 40, reps: 8, targetReps: 10, volumeKg: 320, oneRepMaxKg: 60, mode: 'Eccentric', effortPct: 85, repsInReserve: 2, rangeOfMotion: 0.94, power: 210.5, work: 300, consistency: 91 },
+        { warmUp: null, weightKg: 50, reps: 10, targetReps: null, volumeKg: 500, oneRepMaxKg: null, mode: null, effortPct: 60, repsInReserve: null, rangeOfMotion: null, power: null, work: null, consistency: null },
+      ],
+      totals: { reps: 18, volumeKg: 820, work: 300 },
+    },
+  ],
+};
+const LIFT: WorkoutDetail = { id: 'tonal:a1', name: 'Full Body Strength', day: '2026-06-13', workoutType: 'strength', merge: null, sections: [TONAL] };
 
 const series = (...values: number[]): [number, number][] => values.map((v, i) => [i * 5, v]);
-/** A Peloton ride's performance with all four metrics, 45 minutes long. */
-const ALL_FOUR: NonNullable<WorkoutDetail['performance']> = [
-  { slug: 'output', points: [...series(100, 200, 150), [2700, 180]] },
-  { slug: 'cadence', points: [...series(80, 90, 85), [2700, 88]] },
-  { slug: 'resistance', points: [...series(30, 45, 40), [2700, 42]] },
-  { slug: 'heart_rate', points: [...series(120, 150, 160), [2700, 170]] },
-];
-/** A Peloton ride alone: one source, no split or merge. */
-const RIDE: WorkoutDetail = {
-  ...RUN,
-  id: 'peloton:r1',
-  sources: [{ id: 'peloton', label: 'Peloton' }],
-  members: RUN.members.filter((m) => m.source === 'peloton'),
-  canSplit: false,
-  candidates: [],
-  performance: ALL_FOUR,
+/** A Peloton ride's part with all four metrics, 45 minutes long. */
+const PERFORMANCE: PelotonSection = {
+  kind: 'peloton',
+  metrics: [
+    { slug: 'output', points: [...series(100, 200, 150), [2700, 180]] },
+    { slug: 'cadence', points: [...series(80, 90, 85), [2700, 88]] },
+    { slug: 'resistance', points: [...series(30, 45, 40), [2700, 42]] },
+    { slug: 'heart_rate', points: [...series(120, 150, 160), [2700, 170]] },
+  ],
 };
+/** A Peloton ride alone: one source, no merge details. */
+const RIDE: WorkoutDetail = { id: 'peloton:r1', name: '45 min Climb Ride', day: '2026-06-13', workoutType: 'cardio', merge: null, sections: [PERFORMANCE] };
+const ridePart = (metrics: PelotonSection['metrics']): WorkoutDetail => ({ ...RIDE, sections: [{ kind: 'peloton', metrics }] });
 const performance = (html: string) => html.match(/<section class="sheet-performance"[^>]*>(.*?)<\/section>/s)?.[1] ?? null;
 
 const render = (detail: WorkoutDetail, units: Units = 'kg', error: string | null = null) =>
   renderToString(
-    <WorkoutSheet detail={detail} units={units} busy={false} error={error} onSplit={() => {}} onMerge={() => {}} onClose={() => {}} />,
+    <WorkoutSheet
+      detail={detail}
+      units={units}
+      busy={false}
+      error={error}
+      onSplit={() => {}}
+      onMerge={() => {}}
+      onOpenWorkout={() => {}}
+      onClose={() => {}}
+    />,
   );
 
 const text = (html: string) =>
@@ -116,7 +142,7 @@ describe("a workout's sheet", () => {
   });
 
   test('an imported copy is marked so', () => {
-    const copy = { ...RUN, members: RUN.members.map((m) => (m.source === 'peloton' ? { ...m, imported: true } : m)) };
+    const copy = { ...RUN, merge: { ...MERGE, members: MERGE.members.map((m) => (m.source === 'peloton' ? { ...m, imported: true } : m)) } };
     expect(figureRows(render(copy))['Heart rate']).toBe('148 bpm from Oura Peloton (imported): 150 bpm');
     expect(text(render(copy))).toContain('Peloton: an imported copy');
   });
@@ -126,51 +152,100 @@ describe("a workout's sheet", () => {
     expect(html).toMatch(/<button type="button" class="text-button">Split into separate workouts<\/button>/);
     expect(html).toContain('<summary class="text-button">Merge with…</summary>');
     expect(html).toMatch(/<button type="button" class="text-button">Full Body · Jun 13 · Tonal<\/button>/);
-    const single = render({ ...RUN, sources: [RUN.sources[0] as WorkoutDetail['sources'][number]], canSplit: false, candidates: [] });
+    const single = render({ ...RUN, merge: { ...MERGE, sources: [MERGE.sources[0] as MergeDetail['sources'][number]], canSplit: false, candidates: [] } });
     expect(single).not.toContain('Split into separate workouts');
     expect(single).not.toContain('Merge with');
     expect(text(single)).toContain('Recorded by Peloton');
     expect(single).toContain('>Close</button>');
   });
 
-  test('a split or merge that was not saved says why inside the sheet', () => {
-    expect(render(RUN)).not.toContain('role="alert"');
-    const html = render(RUN, 'kg', 'Your choice was not saved: Error: 404 Not Found: No such workout');
-    expect(html).toMatch(/<section class="card sheet"[^>]*>.*<p class="note failed" role="alert">Your choice was not saved: Error: 404 Not Found: No such workout<\/p>.*<\/section>/s);
+  test('with one source recording workouts there is no sources line, split or merge', () => {
+    const html = render(LIFT);
+    expect(html).not.toContain('Recorded by');
+    expect(html).not.toContain('Split into separate workouts');
+    expect(html).not.toContain('Merge with');
+    expect(html).toContain('>Close</button>');
   });
 
-  test('a Peloton ride shows one chart per metric it reported, labelled, with average, peak and its length', () => {
+  test('a merged workout with a Tonal recording keeps its sources and merge controls beside the Tonal part', () => {
+    const html = render({ ...RUN, sections: [TONAL] });
+    expect(text(html)).toContain('Recorded by Peloton and Oura');
+    expect(html).toContain('Split into separate workouts');
+    expect(text(html)).toContain('#3 of 5');
+  });
+
+  test("a Tonal part: the times pill, the change since last time with its date as a link, the tiles", () => {
+    const t = text(render(LIFT));
+    expect(t).toContain('#3 of 5');
+    expect(t).toContain('▼ −10.0 kg (−2.5%) vs last time, Jun 6');
+    expect(render(LIFT)).toMatch(/<button type="button" class="text-button">Jun 6<\/button>/);
+    expect(t).toMatch(/Duration 45 min Volume 1000\.0 kg Work 300 Sets 2 Reps 18 Exercises 1/);
+    // The first time: no pill when Tonal names no workout, and no comparison.
+    const first = text(render({ ...LIFT, sections: [{ ...TONAL, times: null, last: null }] }));
+    expect(first).not.toContain('#');
+    expect(first).not.toContain('last time');
+    // A tile with no value is left out, never shown as 0.
+    const bare = text(render({ ...LIFT, sections: [{ ...TONAL, tiles: { ...TONAL.tiles, work: null, reps: null } }] }));
+    expect(bare).toContain('Duration 45 min Volume 1000.0 kg Sets 2 Exercises 1 Compact view');
+  });
+
+  test('an exercise shows its sets, best weight and one-rep max, and its table has only the columns given, in the person\'s units', () => {
+    const html = render(LIFT, 'lb');
+    expect(text(html)).toContain('Bench Press 2 sets · best 110.2 lb · 1RM 132.3 lb');
+    const head = [...(html.match(/<thead>(.*?)<\/thead>/s)?.[1] ?? '').matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1]);
+    expect(head).toEqual(['Set', 'Warm-up', 'Weight (lb)', 'Reps', 'Volume (lb)', '1RM (lb)', 'Mode', 'Effort', 'RIR', 'ROM', 'Power', 'Work', 'Consistency']);
+    const body = (html.match(/<tbody>(.*?)<\/tbody>/s)?.[1] ?? '').split('</tr>').map((r) => text(r).trim()).filter(Boolean);
+    expect(body).toEqual(['1 Yes 88.2 8/10 705.5 132.3 Eccentric 85% 2 94% 211 W 300 91', '2 110.2 10 1102.3 60%']);
+    expect(text(html.match(/<tfoot>(.*?)<\/tfoot>/s)?.[1] ?? '').trim()).toBe('Total 18 1807.8 300');
+    // Effort at or above HIGH_EFFORT_PCT is amber; below, the plain tint.
+    expect(html).toContain('<span class="tonal-effort high">85%</span>');
+    expect(html).toContain('<span class="tonal-effort">60%</span>');
+
+    // Only weight, reps, volume and one-rep max reported: only their columns.
+    const minimal = render({ ...LIFT, sections: [{ ...TONAL, columns: ['weight', 'reps', 'volume', 'oneRepMax'] }] });
+    const minHead = [...(minimal.match(/<thead>(.*?)<\/thead>/s)?.[1] ?? '').matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1]);
+    expect(minHead).toEqual(['Set', 'Weight (kg)', 'Reps', 'Volume (kg)', '1RM (kg)']);
+    expect(minimal).not.toContain('tonal-effort');
+  });
+
+  test('a Peloton part shows one chart per metric it reported, labelled, with average, peak and its length', () => {
     const section = performance(render(RIDE)) ?? '';
     expect(section.match(/<svg/g)).toHaveLength(4);
-    expect(text(section)).toContain('Performance Output avg 158 · peak 200 W');
     for (const label of ['Output', 'Cadence', 'Resistance', 'Heart rate']) expect(section).toContain(`aria-label="${label} over the workout`);
+    expect(text(section)).toContain('Performance Output avg 158 · peak 200 W');
     expect(text(section)).toContain('Heart rate avg 150 · peak 170 bpm');
     expect(text(section)).toContain('0 min');
     expect(text(section)).toContain('45 min');
   });
 
   test('a metric Peloton did not report has no chart', () => {
-    const section = performance(render({ ...RIDE, performance: ALL_FOUR.filter((m) => m.slug === 'heart_rate') })) ?? '';
+    const section = performance(render(ridePart(PERFORMANCE.metrics.filter((m) => m.slug === 'heart_rate')))) ?? '';
     expect(section.match(/<svg/g)).toHaveLength(1);
     expect(section).toContain('Heart rate');
     expect(section).not.toContain('Cadence');
     expect(section).not.toContain('Output');
   });
 
-  test('a Peloton recording with no performance detail says "No detail available"; a workout without one has no section', () => {
-    const empty = performance(render({ ...RIDE, performance: [] })) ?? '';
+  test('a Peloton part with no performance detail says "No detail available"; a workout without one has no Performance', () => {
+    const empty = performance(render(ridePart([]))) ?? '';
     expect(text(empty)).toContain('No detail available');
     expect(empty).not.toContain('<svg');
     expect(render(RUN)).not.toContain('sheet-performance');
-    expect(render(RUN)).not.toContain('Performance');
+    expect(render(LIFT)).not.toContain('sheet-performance');
   });
 
   test('a merged workout with a Peloton recording shows its charts as well as its sources, split and merge', () => {
-    const html = render({ ...RUN, performance: ALL_FOUR });
+    const html = render({ ...RUN, sections: [PERFORMANCE] });
     expect(performance(html)?.match(/<svg/g)).toHaveLength(4);
     expect(text(html)).toContain('Recorded by Peloton and Oura');
     expect(html).toContain('Split into separate workouts');
     expect(html).toContain('Merge with…');
+  });
+
+  test('a split or merge that was not saved says why inside the sheet', () => {
+    expect(render(RUN)).not.toContain('role="alert"');
+    const html = render(RUN, 'kg', 'Your choice was not saved: Error: 404 Not Found: No such workout');
+    expect(html).toMatch(/<section class="card sheet"[^>]*>.*<p class="note failed" role="alert">Your choice was not saved: Error: 404 Not Found: No such workout<\/p>.*<\/section>/s);
   });
 
   // No browser runs in the tests: a static check of what would make the sheet wider than a phone.
@@ -185,6 +260,12 @@ describe("a workout's sheet", () => {
       expect(body).not.toContain('nowrap');
     }
     expect(render(RUN)).not.toContain('style=');
+    expect(render(LIFT)).not.toContain('style=');
+    // The per-set table may be wider than a phone: it scrolls inside its own wrapper, never the page.
+    expect(rule('.tonal-table-wrap')).toContain('overflow-x: auto');
+    expect(rule('.tonal-table-wrap')).toContain('max-width: 100%');
+    expect(render(LIFT)).toMatch(/<div class="tonal-table-wrap"><table class="tonal-table">/);
+    // The performance charts scale to the sheet's width.
     const charts = render(RIDE).match(/<svg[^>]*>/g) ?? [];
     expect(charts).toHaveLength(4);
     for (const svg of charts) {

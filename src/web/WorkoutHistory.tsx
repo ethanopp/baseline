@@ -12,13 +12,13 @@ const ago = (days: number) => (days === 0 ? 'today' : days === 1 ? '1 day ago' :
  * One workout. A field the source does not have renders nothing at all. A workout of a type
  * unticked in Settings is muted and marked Excluded: no figure counts it, but it is still here.
  */
-function Row({ w, units, onOpen }: { w: HistoryWorkout; units: Units; onOpen: ((id: string) => void) | null }) {
+function Row({ w, units, onOpen }: { w: HistoryWorkout; units: Units; onOpen: (id: string) => void }) {
   const volume = w.volumeKg === null ? null : formatWeight(w.volumeKg, units);
   return (
     <li className={w.excluded ? 'workout-row excluded' : 'workout-row'}>
       <div className="workout-main">
         <p className="workout-name">
-          {onOpen ? (
+          {w.opens ? (
             <button type="button" className="text-button workout-open" onClick={() => onOpen(w.id)}>
               {w.name}
             </button>
@@ -84,8 +84,8 @@ function Filter<T extends string>({
 
 /**
  * Workout History: every connected training source's workouts, newest first, filterable by type,
- * and by source once two or more record workouts. A workout's name opens its sheet when the server
- * marks it `opens`, and a merged one lists its sources stacked. Built only from
+ * and by source once two or more record workouts. A workout's name opens its sheet when the
+ * server says it has one (`opens`), and a merged one lists its sources stacked. Built only from
  * the common workout records and the sources the server sends, so a new source needs no change here.
  */
 export function WorkoutHistoryCard({
@@ -132,7 +132,7 @@ export function WorkoutHistoryCard({
         ) : (
           <ul className="workout-list">
             {history.workouts.map((w) => (
-              <Row key={w.id} w={w} units={units} onOpen={w.opens ? onOpen : null} />
+              <Row key={w.id} w={w} units={units} onOpen={onOpen} />
             ))}
           </ul>
         ))}

@@ -137,8 +137,7 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
     return c.json(workoutHistory(db, connectedIds(), ctx.now(), q));
   });
   // A workout's sheet, and the person's manual split and merge. The id is a merged workout's
-  // `source:vendorId`, URL-encoded. A sheet exists when `hasSheet` says so (workouts.ts); split
-  // and merge do not exist below two sources that record workouts.
+  // `source:vendorId`, URL-encoded. Split and merge exist only from two sources that record workouts.
   app.get('/api/workouts/:id', (c) => {
     const detail = workoutDetail(db, connectedIds(), c.req.param('id'));
     return detail ? c.json(detail) : c.notFound();

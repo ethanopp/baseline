@@ -212,12 +212,10 @@ describe('Workout History', () => {
     expect(run).toContain('running');
   });
 
-  test("a row opens its sheet exactly when the server marks it `opens`, whatever the sources; a merged one has its sources stacked", () => {
-    expect(render(of([base, OTHER]))).not.toContain('<button type="button" class="text-button workout-open"');
-    const alone = render(of([{ ...RIDE, opens: true }, base], false, [{ id: 'peloton', label: 'Peloton' }]));
-    const [ride1, run] = rows(alone);
-    expect(ride1).toMatch(/<button type="button" class="text-button workout-open">30 min Climb Ride<\/button>/);
-    expect(run).not.toContain('workout-open');
+  test('a name opens the sheet when the server says the workout has one, whatever the sources; a merged one has its sources stacked', () => {
+    expect(render(of([base, OTHER], false, TWO_SOURCES))).not.toContain('<button type="button" class="text-button workout-open"');
+    // A lone Tonal connection: its workout opens.
+    expect(render(of([{ ...FULL, opens: true }]))).toMatch(/<button type="button" class="text-button workout-open">Upper Push<\/button>/);
     const merged: HistoryWorkout = { ...RIDE, opens: true, sources: [{ id: 'peloton', label: 'Peloton' }, { id: 'oura', label: 'Oura' }] };
     const html = render(of([{ ...FULL, opens: true }, merged], false, TWO_SOURCES));
     const [lift, ride] = rows(html);

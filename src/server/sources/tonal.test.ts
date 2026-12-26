@@ -9,7 +9,7 @@ import { createApp } from '../app';
 import { openDb, readCursor, upsertMovement, upsertRaw } from '../db';
 import { syncSource } from '../sync';
 import { type SourceContext, sourceStatuses } from './index';
-import { PAGE_SIZE, tonalAdapter } from './tonal';
+import { PAGE_SIZE, readTonalActivity, tonalAdapter } from './tonal';
 import {
   FAKE_TONAL_PASSWORD,
   FAKE_TONAL_USER_ID,
@@ -367,6 +367,17 @@ describe('common records', () => {
     const days = activity(ctx.db, ['tonal'], NOW)?.days ?? [];
     expect(days.find((d) => d.day === '2026-06-14')).toMatchObject({ minutes: 45 });
     expect(days.find((d) => d.day === '2026-06-14')?.level).not.toBe(0);
+  });
+});
+
+describe('the activity reader', () => {
+  test('a wrong-typed or empty value, and Tonal\'s 0 weight, read as no value, never 0', () => {
+    const [s] = readTonalActivity({
+      id: 'a1',
+      beginTime: '2026-06-14T17:00:00Z',
+      workoutSetActivity: [{ movementId: 'mv-row', weight: 0, repCount: '10', isWarmUp: 'yes', mode: '', effort: null }],
+    }).sets;
+    expect(s).toMatchObject({ weightKg: null, reps: null, warmUp: null, mode: null, effortPct: null });
   });
 });
 

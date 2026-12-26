@@ -75,6 +75,9 @@ function set(activityId: string, i: number, movementId: string): Item {
   };
   // Not every set has the effort fields: the stored record keeps whatever came.
   if (i % 2 === 0) Object.assign(s, { avgPower: 210.5, timeUnderTension: 32.4, repsInReserve: 2 });
+  // Guessed names (field note): a warm-up first set, a mode and effort figures on some sets.
+  if (i === 0) Object.assign(s, { isWarmUp: true });
+  if (i % 2 === 1) Object.assign(s, { targetReps: 12, mode: i === 1 ? 'Eccentric' : 'Chains', effort: 70 + i * 4, work: 1500 + i * 100, consistency: 88 });
   return s;
 }
 

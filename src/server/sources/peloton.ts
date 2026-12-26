@@ -392,14 +392,14 @@ export function performanceMetrics(g: unknown): PerformanceMetric[] {
   });
 }
 
-/** A workout's stored performance graph read by performanceMetrics; null when none was stored. */
-export function storedPerformance(db: Database, vendorId: string): PerformanceMetric[] | null {
+/** A workout's stored performance graph read by performanceMetrics; empty when none was stored. */
+export function storedPerformance(db: Database, vendorId: string): PerformanceMetric[] {
   const row = db
     .query<{ payload: string }, [string, string]>(
       "SELECT payload FROM raw_records WHERE source = ? AND kind = 'performance_graph' AND vendor_id = ?",
     )
     .get(SOURCE, vendorId);
-  return row ? performanceMetrics(JSON.parse(row.payload)) : null;
+  return row ? performanceMetrics(JSON.parse(row.payload)) : [];
 }
 
 /** The performance graph's totals and heart rate. */
