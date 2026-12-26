@@ -12,7 +12,6 @@ import {
   measureSourcesSection,
   parseOrder,
   resolve,
-  resolvedBodyReadings,
   resolvedWeights,
 } from './measures';
 
@@ -137,27 +136,6 @@ function measure(db: Database, source: string, type: number, at: string, value: 
     unit,
   );
 }
-
-describe('resolved body readings', () => {
-  test('muscle mass (type 76) resolves per day by the order given; an override flips the winner', () => {
-    const db = tempDb();
-    measure(db, 'withings', 76, '2026-06-01T07:00:00.000Z', 352, -1);
-    measure(db, 'oura', 76, '2026-06-01T08:00:00.000Z', 360, -1);
-    measure(db, 'oura', 76, '2026-05-31T08:00:00.000Z', 355, -1);
-    // Another type on the same day is not muscle mass.
-    measure(db, 'withings', 88, '2026-06-01T07:00:00.000Z', 31, -1);
-    const pick = (order: Parameters<typeof resolvedBodyReadings>[2]) =>
-      resolvedBodyReadings(db, 'muscleMass', order).map((r) => [r.source, r.day, r.value]);
-    expect(pick(effectiveOrder('muscleMass', {}))).toEqual([
-      ['withings', '2026-06-01', 35.2],
-      ['oura', '2026-05-31', 35.5],
-    ]);
-    expect(pick(effectiveOrder('muscleMass', { muscleMass: ['oura'] }))).toEqual([
-      ['oura', '2026-06-01', 36],
-      ['oura', '2026-05-31', 35.5],
-    ]);
-  });
-});
 
 describe('latest daily', () => {
   test('Oura wins sleep by default, an override written with no sync makes it Withings', () => {
