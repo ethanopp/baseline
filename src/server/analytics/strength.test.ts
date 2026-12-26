@@ -120,7 +120,8 @@ const COMBOS: SourceId[][] = IDS.reduce<SourceId[][]>((acc, id) => [...acc, ...a
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected: %s', (_, connected) => {
   test('builds without errors; a missing source adds nothing, and scores need the score source', () => {
     const db = tempDb();
-    for (const id of IDS) workout(db, id, 5, { durationS: 600, volumeKg: 100 });
+    // Each source's at its own hour, so none is a session another recorded too.
+    for (const [i, id] of IDS.entries()) workout(db, id, 5, { durationS: 600, volumeKg: 100, hour: i });
     scoreHistory(db);
     replaceMuscleScores(db, 'tonal', SEVEN_MUSCLES);
     const page = strengthPage(db, connected, NOW);

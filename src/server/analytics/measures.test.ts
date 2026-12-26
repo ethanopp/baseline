@@ -23,7 +23,7 @@ describe('registry', () => {
     for (const id of ['weight', 'bodyFat', 'sleepScore', 'readiness', 'activityScore', 'heartRate', 'calories']) {
       expect(ids).toContain(id);
     }
-    for (const id of ['duration', 'distance', 'output', 'effort', 'volume', 'strengthScore']) expect(ids).toContain(id);
+    for (const id of ['duration', 'distance', 'output', 'effort', 'volume', 'strengthScore', 'workoutName']) expect(ids).toContain(id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
@@ -33,6 +33,7 @@ describe('effective order', () => {
     ['body signal: the wearable, Oura then Withings', 'sleepScore', ['oura', 'withings', 'tonal', 'peloton']],
     ['heart rate is a body signal too', 'heartRate', ['oura', 'withings', 'tonal', 'peloton']],
     ['training measure: Tonal then Peloton', 'output', ['tonal', 'peloton', 'withings', 'oura']],
+    ['workout name: the class taken, Tonal then Peloton', 'workoutName', ['tonal', 'peloton', 'withings', 'oura']],
     ['effort: Oura then Peloton', 'effort', ['oura', 'peloton', 'withings', 'tonal']],
     ['sources in no default follow in SOURCES order', 'weight', ['withings', 'oura', 'tonal', 'peloton']],
   ] as const)('%s', (_, id, order) => {

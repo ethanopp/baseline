@@ -45,6 +45,7 @@ From those, each sync rebuilds `workout_summaries`: one common record per `COMPL
 | --- | --- | --- |
 | Start, end | notes | workout `start_time`, `end_time` (unix seconds); when the end equals the start, start + class `ride.duration` |
 | Status | notes | workout `status` (`COMPLETE`, `IN_PROGRESS`) |
+| Imported copy | the owner's data (2026-12-26) | workout `is_peloton_originated_workout`: `false` on copies Peloton imported from Apple Health (`device_type: apple_health`, `ride.id` all zeros), 175 of 1,056 workouts. Stored as `workout_summaries.imported` (false is 1, true is 0, absent is NULL); merging ranks an imported copy below every original and matches it to another source's workout by start and end alone |
 | Discipline | notes | workout `fitness_discipline` (slug) |
 | Class name | notes | `ride.title` (detail, else list) |
 | Instructor | notes | `ride.instructor`, stored only |

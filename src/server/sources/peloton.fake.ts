@@ -136,6 +136,11 @@ function workoutAt(i: number, joinedRideScore = false): Item {
     end_time: c.discipline === 'yoga' ? start : start + c.duration,
     name: `${c.discipline} Workout`,
     total_work: c.discipline === 'cycling' ? 312_456.7 : 0,
+    // The sixth workout is a copy Peloton imported from Apple Health, as the owner's data shows
+    // (there its class id is all zeros; the fake keeps its class so class details stay one per class).
+    ...(i === 5
+      ? { is_peloton_originated_workout: false, device_type: 'apple_health' }
+      : { is_peloton_originated_workout: true, device_type: 'home_bike_v1' }),
     ride,
   };
 }

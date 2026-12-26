@@ -12,7 +12,7 @@ export type Storage =
     }
   | {
       table: 'workout_summaries';
-      column: 'avg_hr' | 'calories' | 'duration_s' | 'distance_m' | 'output' | 'effort' | 'volume_kg';
+      column: 'avg_hr' | 'calories' | 'duration_s' | 'distance_m' | 'output' | 'effort' | 'volume_kg' | 'name';
     };
 
 type Measure = { id: string; label: string; storage: Storage; order: readonly SourceId[] };
@@ -60,6 +60,9 @@ export const MEASURES = [
   { id: 'output', label: 'Output', storage: { table: 'workout_summaries', column: 'output' }, order: TRAINING },
   { id: 'effort', label: 'Effort', storage: { table: 'workout_summaries', column: 'effort' }, order: ['oura', 'peloton'] },
   { id: 'volume', label: 'Volume', storage: { table: 'workout_summaries', column: 'volume_kg' }, order: TRAINING },
+  // Which record a merged workout is named after (merge.ts): the class the person took, so the
+  // training platforms first. Its own row, so re-ranking a figure never renames a workout.
+  { id: 'workoutName', label: 'Workout name', storage: { table: 'workout_summaries', column: 'name' }, order: TRAINING },
   {
     id: 'strengthScore',
     label: 'Strength score',
@@ -78,13 +81,6 @@ export type Overrides = Readonly<Record<string, readonly string[]>>;
 const SOURCE_IDS: readonly SourceId[] = SOURCES.map((s) => s.id);
 const isSourceId = (id: string): id is SourceId => (SOURCE_IDS as readonly string[]).includes(id);
 const measureOf = (id: string): Measure | undefined => MEASURES.find((m) => m.id === id);
-
-/**
- * Which source's record stands for a session two sources recorded: the training platforms first
- * (Tonal, then Peloton), then the rest in `SOURCES` order. Read by the muscle map and the Weekly view until Phase 6's
- * merged workouts replace it with per-measure ranking.
- */
-export const SESSION_ORDER: readonly SourceId[] = [...new Set([...TRAINING, ...SOURCE_IDS])];
 
 /**
  * Every source, best first, for one measure: the person's override, then the shipped default,

@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import { LEVELS, MODERATE_POINTS, POINTS_PER_SET } from '../server/analytics/muscle-load';
-import { SESSION_ORDER } from '../server/analytics/measures';
 import { type LoadRow, muscleLoad } from '../server/analytics/muscles';
 import { addDays } from '../server/db';
 import { MUSCLES, type MuscleId } from '../server/muscles';
@@ -11,19 +10,22 @@ import { MuscleMapCard } from './MuscleMap';
 
 const TODAY = '2026-06-14';
 const at = (n: number) => new Date(`${addDays(TODAY, -n)}T12:00:00`).toISOString();
-const workout = (vendorId: string, n: number, kind: string, name: string): LoadRow => ({
-  source: vendorId.startsWith('t') ? 'tonal' : 'oura',
-  vendorId,
-  startedAt: at(n),
-  endedAt: new Date(Date.parse(at(n)) + 1800_000).toISOString(),
-  durationS: 1800,
-  kind,
-  name,
-  effort: null,
-  hrSeries: null,
-  intensity: null,
-  muscleShares: null,
-});
+const workout = (vendorId: string, n: number, kind: string, name: string): LoadRow => {
+  const source = vendorId.startsWith('t') ? 'tonal' : 'oura';
+  return {
+    id: `${source}:${vendorId}`,
+    source,
+    startedAt: at(n),
+    durationS: 1800,
+    kind,
+    name,
+    effort: null,
+    effortSource: null,
+    hrSeries: null,
+    intensity: null,
+    muscleShares: null,
+  };
+};
 const times = (n: number, muscles: MuscleId[]) => Array.from({ length: n }, () => muscles);
 
 /**
@@ -41,8 +43,6 @@ const data = muscleLoad({
     ['tonal:t2', times(11, ['quads'])],
   ]),
   effortHistory: {},
-  effortOrder: ['oura', 'tonal'],
-  sessionOrder: SESSION_ORDER,
   maxHeartRate: null,
   today: TODAY,
 });
@@ -89,7 +89,7 @@ describe('the muscle load card', () => {
   });
 
   test('a level with no muscles says None', () => {
-    const quiet = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, effortOrder: [], sessionOrder: SESSION_ORDER, maxHeartRate: null, today: TODAY });
+    const quiet = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY });
     const levels = text(renderToString(<MuscleMapCard data={quiet} />));
     expect(levels).toContain('Recovering None Fatigued None');
   });
@@ -128,7 +128,7 @@ describe('the muscle load card', () => {
   });
 
   test('a map with nothing loaded says so for the chosen muscle', () => {
-    const fresh = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, effortOrder: [], sessionOrder: SESSION_ORDER, maxHeartRate: null, today: TODAY });
+    const fresh = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY });
     expect(text(renderToString(<MuscleMapCard data={fresh} />))).toContain('No workouts in the last four days');
   });
 

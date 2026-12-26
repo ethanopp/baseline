@@ -3,11 +3,10 @@ import { localDate, type Region } from '../db';
 import { MUSCLES, type MuscleId } from '../muscles';
 import { readSettings } from '../settings';
 import { type SourceId, sourceLabel } from '../sources';
-import { SESSION_ORDER } from './measures';
 import { muscleSplit, parseShares, recordedSets } from './muscles';
 import { percentChange } from './overview';
 import { RANGES, type RangeId, rangeSince } from './ranges';
-import { countedWorkouts, oneRecordPerSession } from './workout-records';
+import { countedWorkouts } from './workout-records';
 
 /**
  * The source whose strength scores the page shows. Strength is a source-named page; this is the
@@ -70,7 +69,7 @@ export type MuscleRanking = {
 
 /** One strength workout from any connected source, as the page lists it. */
 export type StrengthWorkout = {
-  /** `${source}:${vendorId}`, unique across sources. */
+  /** The merged workout's id (workout-records.ts). */
   id: string;
   source: SourceId;
   sourceLabel: string;
@@ -132,14 +131,24 @@ function training(
   if (connected.length === 0) return null;
   const counted = countedWorkouts(db, connected);
   const workouts = db
-    .query<{ source: string; vendorId: string; startedAt: string; durationS: number | null; volumeKg: number | null }, string[]>(
-      `SELECT source, vendor_id AS vendorId, started_at AS startedAt, duration_s AS durationS, volume_kg AS volumeKg
+    .query<{ startedAt: string; durationS: number | null; volumeKg: number | null }, string[]>(
+      `SELECT started_at AS startedAt, duration_s AS durationS, volume_kg AS volumeKg
        FROM ${counted.sql} w WHERE workout_type = 'strength'`,
     )
     .all(...counted.params)
     .map((w) => ({ ...w, day: localDate(new Date(w.startedAt)) }));
   if (workouts.length === 0) return null;
-  const dayOf = new Map(workouts.map((w) => [`${w.source}\u0000${w.vendorId}`, w.day]));
+  // Every member record of each counted workout, so a session's sets count whichever member leads.
+  const dayOf = new Map(
+    db
+      .query<{ startedAt: string; source: string; vendorId: string }, string[]>(
+        `SELECT w.started_at AS startedAt, json_extract(m.value, '$.source') AS source,
+           json_extract(m.value, '$.vendorId') AS vendorId
+         FROM ${counted.sql} w, json_each(w.members) m WHERE w.workout_type = 'strength'`,
+      )
+      .all(...counted.params)
+      .map((m) => [`${m.source}\u0000${m.vendorId}`, localDate(new Date(m.startedAt))]),
+  );
   const inSources = `source IN (${connected.map(() => '?').join(', ')})`;
   // Only the sets of the counted workouts above (dayOf), so an unticked kind's sets drop out too.
   // Each workout's volume (weight × reps) per movement, counted once, toward the movement's primary
@@ -188,7 +197,7 @@ function training(
 }
 
 /**
- * The connected sources' newest counted strength workouts, one record per session, with the muscles
+ * The connected sources' newest counted strength workouts, each session once, with the muscles
  * each worked by the one order muscleSplit keeps. A strength title with no clue names no muscles, so
  * its list is empty rather than every muscle.
  */
@@ -198,35 +207,29 @@ function recentWorkouts(db: Database, connected: readonly SourceId[]): StrengthW
   const rows = db
     .query<
       {
+        id: string;
         source: SourceId;
-        vendorId: string;
         startedAt: string;
-        endedAt: string;
         durationS: number | null;
         kind: string;
         name: string | null;
         muscleShares: string | null;
       },
-      string[]
+      (string | number)[]
     >(
-      `SELECT source, vendor_id AS vendorId, started_at AS startedAt, ended_at AS endedAt, duration_s AS durationS,
-         kind, name, muscle_shares AS muscleShares
-       FROM ${counted.sql} w WHERE workout_type = 'strength'`,
+      `SELECT id, source, started_at AS startedAt, duration_s AS durationS, kind, name, muscle_shares AS muscleShares
+       FROM ${counted.sql} w WHERE workout_type = 'strength' ORDER BY started_at DESC LIMIT ?`,
     )
-    .all(...counted.params);
-  const recent = oneRecordPerSession(rows, SESSION_ORDER)
-    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
-    .slice(0, RECENT_WORKOUTS);
-  const oldest = recent.at(-1);
+    .all(...counted.params, RECENT_WORKOUTS);
+  const oldest = rows.at(-1);
   if (!oldest) return null;
   const owner = readSettings(db).muscleNames;
   const sets = recordedSets(db, counted, oldest.startedAt, owner);
-  return recent.map((w) => {
-    const id = `${w.source}:${w.vendorId}`;
-    const split = muscleSplit({ ...w, muscleShares: parseShares(w.muscleShares, owner) }, sets.get(id) ?? []);
+  return rows.map((w) => {
+    const split = muscleSplit({ ...w, muscleShares: parseShares(w.muscleShares, owner) }, sets.get(w.id) ?? []);
     const worked = !split || split.from === 'activity' ? null : split.from === 'recorded' ? split.sets : split.shares;
     return {
-      id,
+      id: w.id,
       source: w.source,
       sourceLabel: sourceLabel(w.source),
       name: w.name,

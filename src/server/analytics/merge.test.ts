@@ -1,0 +1,210 @@
+import { describe, expect, test } from 'bun:test';
+import { SOURCES, type SourceId } from '../sources';
+import { workoutType } from '../workout-types';
+import { MEASURES, type MeasureId, type Overrides } from './measures';
+import { type MergeRecord, type MergedWorkout, RESOLVED, mergeWorkouts } from './merge';
+import { MERGE_RULES } from './merge-rules';
+
+const NOON = Date.parse('2026-06-14T12:00:00.000Z');
+const iso = (seconds: number) => new Date(NOON + seconds * 1000).toISOString();
+
+/** A stored record from `start` seconds after noon lasting `minutes`, every measure empty. */
+function rec(source: SourceId, vendorId: string, start: number, minutes: number, extra: Partial<MergeRecord> = {}): MergeRecord {
+  const kind = extra.kind ?? 'running';
+  return {
+    source,
+    vendor_id: vendorId,
+    started_at: iso(start),
+    ended_at: iso(start + minutes * 60),
+    kind,
+    workout_type: workoutType(kind),
+    name: null,
+    duration_s: null,
+    calories: null,
+    distance_m: null,
+    avg_hr: null,
+    max_hr: null,
+    output: null,
+    effort: null,
+    volume_kg: null,
+    hr_series: null,
+    imported: null,
+    excluded: 0,
+    ...extra,
+  };
+}
+
+const merge = (records: MergeRecord[], overrides: Overrides = {}) => mergeWorkouts(records, overrides);
+const groups = (merged: MergedWorkout[]) => merged.map((w) => w.members.map((m) => `${m.source}:${m.vendorId}`));
+
+describe('which records are one session', () => {
+  test("a Peloton treadmill class and the Oura run recorded during it are one workout: Peloton's class and output, Oura's heart rate", () => {
+    const peloton = rec('peloton', 'p', 120, 30, {
+      name: '30 min Tempo Run',
+      output: 310,
+      duration_s: 1800,
+      avg_hr: 150,
+      hr_series: '[[0,150]]',
+      effort: 40,
+      imported: 0,
+    });
+    const oura = rec('oura', 'o', 0, 32, { avg_hr: 148, hr_series: '[[0,148]]', effort: 75, duration_s: 1920 });
+    const [w, ...rest] = merge([peloton, oura]);
+    expect(rest).toEqual([]);
+    expect(w).toMatchObject({
+      id: 'oura:o',
+      source: 'peloton',
+      name: '30 min Tempo Run',
+      started_at: peloton.started_at,
+      output: 310,
+      output_source: 'peloton',
+      duration_s: 1800,
+      avg_hr: 148,
+      avg_hr_source: 'oura',
+      hr_series: '[[0,148]]',
+      effort: 75,
+      effort_source: 'oura',
+    });
+    expect(groups([w as MergedWorkout])).toEqual([['oura:o', 'peloton:p']]);
+  });
+
+  test('back-to-back workouts are two', () => {
+    expect(groups(merge([rec('oura', 'o', 0, 30), rec('peloton', 'p', 30 * 60, 30)]))).toEqual([['oura:o'], ['peloton:p']]);
+  });
+
+  test('two records of one source never merge, even through a record of another source matching both', () => {
+    const merged = merge([rec('peloton', 'p1', 0, 30), rec('peloton', 'p2', 60, 30), rec('oura', 'o', 30, 30)]);
+    expect(groups(merged)).toEqual([['peloton:p1', 'oura:o'], ['peloton:p2']]);
+  });
+
+  test('a record joins a workout through any member it matches itself, and only then', () => {
+    // Peloton's run matches Oura's; Tonal's matches Peloton's but not Oura's, so it joins through Peloton's.
+    const chain = merge([rec('oura', 'o', 0, 60), rec('peloton', 'p', 30 * 60, 40), rec('tonal', 't', 55 * 60, 20)]);
+    expect(groups(chain)).toEqual([['oura:o', 'peloton:p', 'tonal:t']]);
+    // Tonal's overlapping only Oura's, and by too little, joins nothing.
+    const apart = merge([rec('oura', 'o', 0, 60), rec('peloton', 'p', 10 * 60, 40), rec('tonal', 't', 55 * 60, 60)]);
+    expect(groups(apart)).toEqual([['oura:o', 'peloton:p'], ['tonal:t']]);
+  });
+
+  test('less than half of the shorter one is not enough; exactly half is', () => {
+    const shorter = 20 * 60;
+    const at = (overlap: number) => rec('peloton', 'p', 30 * 60 - overlap, shorter / 60);
+    expect(MERGE_RULES.minOverlapOfShorter).toBe(0.5);
+    expect(merge([rec('oura', 'o', 0, 30), at(shorter / 2 - 1)])).toHaveLength(2);
+    expect(merge([rec('oura', 'o', 0, 30), at(shorter / 2)])).toHaveLength(1);
+  });
+
+  test('different kinds of activity never merge on overlap; an unlisted activity merges only with the same name', () => {
+    expect(merge([rec('tonal', 't', 0, 30, { kind: 'Strength training' }), rec('oura', 'o', 0, 30)])).toHaveLength(2);
+    expect(merge([rec('peloton', 'p', 0, 30, { kind: 'yoga' }), rec('oura', 'o', 0, 30, { kind: 'meditation' })])).toHaveLength(2);
+    expect(merge([rec('peloton', 'p', 0, 30, { kind: 'yoga' }), rec('oura', 'o', 0, 30, { kind: 'Yoga' })])).toHaveLength(1);
+  });
+});
+
+describe('imported copies', () => {
+  const tolerance = MERGE_RULES.importedMatchS;
+
+  test(`an imported Peloton copy whose start and end are within ${tolerance} s of an Oura workout merges whatever the names; Oura leads`, () => {
+    const copy = rec('peloton', 'p', 2, 45, { kind: 'cardio', imported: 1, duration_s: 2700, calories: 300 });
+    const oura = rec('oura', 'o', 0, 45, { kind: 'yardwork', duration_s: 2702, calories: null });
+    const [w, ...rest] = merge([copy, oura]);
+    expect(rest).toEqual([]);
+    expect(w).toMatchObject({ id: 'oura:o', source: 'oura', kind: 'yardwork', duration_s: 2702, calories: 300, calories_source: 'peloton' });
+  });
+
+  test(`${tolerance + 1} s off, the import rule does not match`, () => {
+    const copy = rec('peloton', 'p', tolerance + 1, 45, { kind: 'cardio', imported: 1 });
+    expect(merge([copy, rec('oura', 'o', 0, 45, { kind: 'yardwork' })])).toHaveLength(2);
+  });
+
+  test('an imported copy nothing else recorded is a workout of its own, as stored', () => {
+    const copy = rec('peloton', 'p', 0, 30, { imported: 1, duration_s: 1800 });
+    expect(merge([copy, rec('oura', 'o', 3600, 30)])).toEqual([
+      expect.objectContaining({ ...copy, id: 'peloton:p', duration_s: 1800, duration_s_source: 'peloton' }),
+      expect.objectContaining({ id: 'oura:o' }),
+    ]);
+  });
+
+  test('under every ranking of every measure, an imported copy never supplies a value an original has', () => {
+    const sources = SOURCES.map((s) => s.id);
+    const orders = (rest: SourceId[]): SourceId[][] =>
+      rest.length === 0 ? [[]] : rest.flatMap((s) => orders(rest.filter((x) => x !== s)).map((o) => [s, ...o]));
+    const values = Object.fromEntries(Object.keys(RESOLVED).map((c) => [c, 1]));
+    const copy = rec('peloton', 'p', 0, 30, { imported: 1, ...values });
+    const originals = [rec('oura', 'o', 1, 30, values), rec('tonal', 't', 2, 30, values)];
+    for (const measure of MEASURES.map((m) => m.id as MeasureId)) {
+      for (const order of orders(sources)) {
+        const [w] = merge([copy, ...originals], { [measure]: order });
+        for (const column of Object.keys(RESOLVED)) {
+          expect(w?.[`${column}_source` as keyof MergedWorkout]).not.toBe('peloton');
+        }
+        expect(w?.source).not.toBe('peloton');
+      }
+    }
+  });
+});
+
+describe('each measure', () => {
+  test('falls back to the next-ranked member when the best has no value', () => {
+    const tonal = rec('tonal', 't', 0, 30, { duration_s: 1800, calories: null, avg_hr: 140 });
+    const oura = rec('oura', 'o', 0, 30, { duration_s: null, calories: 250, avg_hr: null });
+    const [w] = merge([tonal, oura]);
+    expect(w).toMatchObject({
+      duration_s: 1800,
+      duration_s_source: 'tonal',
+      calories: 250,
+      calories_source: 'oura',
+      avg_hr: 140,
+      avg_hr_source: 'tonal',
+      distance_m: null,
+      distance_m_source: null,
+    });
+  });
+
+  test('with no override, the lead is Tonal, then Peloton’s own recording, then Oura, then an imported copy', () => {
+    const lead = (records: MergeRecord[]) => merge(records)[0]?.source;
+    const tonal = rec('tonal', 't', 0, 30);
+    const peloton = rec('peloton', 'p', 0, 30, { imported: 0 });
+    const oura = rec('oura', 'o', 0, 30);
+    const copy = rec('peloton', 'c', 0, 30, { imported: 1 });
+    expect(lead([oura, peloton, tonal])).toBe('tonal');
+    expect(lead([oura, peloton])).toBe('peloton');
+    expect(lead([oura, copy])).toBe('oura');
+  });
+
+  test("a ranking change changes the values but never the workout's id", () => {
+    const records = [rec('peloton', 'p', 0, 30, { avg_hr: 150 }), rec('oura', 'o', 60, 30, { avg_hr: 140 })];
+    const before = merge(records)[0];
+    const after = merge(records, { heartRate: ['peloton'] })[0];
+    expect(before?.avg_hr).toBe(140);
+    expect(after?.avg_hr).toBe(150);
+    expect(after?.id).toBe(before?.id as string);
+  });
+
+  test('only the Workout name rank picks the lead: ranking a figure, Duration included, never renames a workout', () => {
+    const peloton = rec('peloton', 'p', 0, 30, { name: '30 min Tempo Run', duration_s: 1800 });
+    const oura = rec('oura', 'o', 60, 30, { name: 'Running', duration_s: 1790 });
+    const figuresFirst = Object.fromEntries(MEASURES.filter((m) => m.id !== 'workoutName').map((m) => [m.id, ['oura']]));
+    expect(merge([peloton, oura], figuresFirst)[0]).toMatchObject({
+      source: 'peloton',
+      name: '30 min Tempo Run',
+      started_at: peloton.started_at,
+      duration_s: 1790,
+      duration_s_source: 'oura',
+    });
+    expect(merge([peloton, oura], { workoutName: ['oura'] })[0]).toMatchObject({
+      source: 'oura',
+      name: 'Running',
+      started_at: oura.started_at,
+      duration_s: 1800,
+    });
+    // An imported copy is never the name, whatever the rank.
+    const copy = rec('peloton', 'c', 0, 30, { imported: 1, name: 'Imported' });
+    expect(merge([copy, oura], { workoutName: ['peloton'] })[0]?.source).toBe('oura');
+  });
+
+  test("the lead's excluded flag is the workout's", () => {
+    const [w] = merge([rec('tonal', 't', 0, 30, { excluded: 1 }), rec('oura', 'o', 0, 30)]);
+    expect(w?.excluded).toBe(1);
+  });
+});

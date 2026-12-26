@@ -3,6 +3,8 @@ import { nameKey } from '../muscles';
 import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { overridesIn } from './measures';
+import { MERGED_COLUMNS, type MergeRecord, mergeWorkouts } from './merge';
 
 /**
  * A subquery of workout records to put in a FROM or JOIN as `${r.sql} w`, with the values for its
@@ -25,10 +27,10 @@ function excludedKinds(db: Database, connected: readonly SourceId[]): string[] {
 }
 
 /**
- * Every workout record of the connected sources, each with `excluded` (1 when its kind is
- * unticked in Settings, else 0). For Workout History, which lists every workout, and for
- * "do the connected sources record workouts of a type" (`connectedWorkoutTypes`), which an
- * unticked kind does not change.
+ * Every workout record of the connected sources, as each source stored it (unmerged), each with
+ * `excluded` (1 when its kind is unticked in Settings, else 0). What merging reads, and what
+ * answers "what do the connected sources record" (`connectedWorkoutTypes`, `workoutKinds`), which
+ * neither merging nor an unticked kind changes.
  */
 export function connectedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
   const excluded = excludedKinds(db, connected);
@@ -55,41 +57,34 @@ export function connectedWorkoutTypes(db: Database, connected: readonly SourceId
 }
 
 /**
- * The workout records every figure the app computes counts: the connected sources' records less
- * the unticked kinds. The only place that decides which workouts count; nothing is deleted, so
- * ticking a kind again brings its workouts straight back.
+ * One row per real-world workout of the connected sources, excluded ones included (`excluded` is
+ * the lead record's flag): what `mergeWorkouts` makes of the stored records and the current
+ * measure ranks, worked out on every read, so a ranking change needs no sync. Its columns are
+ * `workout_summaries`' and `excluded`, holding the lead's values and each measure resolved from the
+ * members, plus `id`, `members` (JSON `[{source, vendorId}]`) and `<column>_source` for each
+ * resolved column (`MERGED_COLUMNS`). For Workout History, which lists every workout.
  */
-export function countedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
+export function mergedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
   const all = connectedWorkouts(db, connected);
-  return { sql: `(SELECT * FROM ${all.sql} WHERE NOT excluded)`, params: all.params };
+  const records = db.query<MergeRecord, string[]>(`SELECT * FROM ${all.sql} w`).all(...all.params);
+  const merged = mergeWorkouts(records, overridesIn(db));
+  const stored = db.query<{ name: string }, []>('PRAGMA table_info(workout_summaries)').all().map((c) => c.name);
+  const columns = [...stored, 'excluded', ...MERGED_COLUMNS];
+  return {
+    sql: `(SELECT ${columns.map((c) => `json_extract(value, '$.${c}') AS ${c}`).join(', ')} FROM json_each(?))`,
+    params: [JSON.stringify(merged)],
+  };
 }
 
-/** A workout record's identity in time, as `oneRecordPerSession` reads it. */
-type Timed = { source: SourceId; startedAt: string; endedAt: string };
-
 /**
- * One record per session: a record is left out when it overlaps in time (back to back is not an
- * overlap) a record kept from a different source earlier in `order`, so Tonal's stands for a
- * session Oura recorded too. Records of one source never drop each other, and a record dropped
- * never drops another. Returned in input order. Phase 6 replaces this with merged workouts; until
- * then the muscle map and the Weekly view read it.
+ * The workouts every figure the app computes counts: the merged workouts less those whose kind is
+ * unticked. The only place that decides which workouts count; a session two sources recorded counts
+ * once. Nothing is deleted, so ticking a kind again brings its workouts straight back, and every
+ * source's own record stays as received.
  */
-export function oneRecordPerSession<T extends Timed>(rows: readonly T[], order: readonly SourceId[]): T[] {
-  const span = (r: T) => [Date.parse(r.startedAt), Date.parse(r.endedAt)] as const;
-  const rank = (r: T) => {
-    const i = order.indexOf(r.source);
-    return i === -1 ? order.length : i;
-  };
-  const kept = new Set<T>();
-  for (const r of [...rows].sort((a, b) => rank(a) - rank(b) || span(a)[0] - span(b)[0])) {
-    const [start, end] = span(r);
-    const overlaps = [...kept].some((k) => {
-      const [kStart, kEnd] = span(k);
-      return k.source !== r.source && start < kEnd && kStart < end;
-    });
-    if (!overlaps) kept.add(r);
-  }
-  return rows.filter((r) => kept.has(r));
+export function countedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
+  const merged = mergedWorkouts(db, connected);
+  return { sql: `(SELECT * FROM ${merged.sql} WHERE NOT excluded)`, params: merged.params };
 }
 
 /** One entry of Settings' Workout types list. */

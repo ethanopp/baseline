@@ -348,6 +348,7 @@ function workout(w: Item, detail: Item | undefined, classDetail: Item | undefine
   // A workout whose end equals its start (some class types) lasts its class's length.
   const end = ended > start ? ended : start + (num(ride.duration) ?? 0) * 1000;
   const work = positive(obj(detail).total_work) ?? positive(w.total_work);
+  const originated = w.is_peloton_originated_workout;
   return {
     id: String(w.id),
     start,
@@ -359,6 +360,8 @@ function workout(w: Item, detail: Item | undefined, classDetail: Item | undefine
     workJ: work,
     strive: num(obj(obj(detail).effort_zones).total_effort_points),
     muscleShares: muscleScores(obj(obj(classDetail).ride)) ?? muscleScores(ride),
+    /** A copy Peloton imported from another app (Apple Health) when it says it did not originate it. */
+    imported: originated === false ? true : originated === true ? false : null,
   };
 }
 
@@ -432,6 +435,7 @@ function normalize(db: Database): void {
         hrSeries: g.hrSeries,
         intensity: null,
         muscleShares: w.muscleShares,
+        imported: w.imported,
       });
     }
   })();

@@ -125,6 +125,9 @@ export function openDb(dir: string): Database {
   // JSON ReportedMuscles (muscles.ts): the muscles the source reported, by its own names, with
   // their weights; read through sharesOf.
   addColumnIfMissing(db, 'workout_summaries', 'muscle_shares', 'TEXT');
+  // 1 when the source marks the record as a copy imported from elsewhere (Peloton's Apple Health
+  // imports), 0 when it marks it as its own recording, NULL when it does not say. Merging reads it.
+  addColumnIfMissing(db, 'workout_summaries', 'imported', 'INTEGER');
   db.run('CREATE INDEX IF NOT EXISTS workout_summaries_started ON workout_summaries (started_at)');
   // The common per-set record: one row per recorded set of a workout in workout_summaries (see WorkoutSet).
   db.run(`CREATE TABLE IF NOT EXISTS workout_sets (
@@ -230,6 +233,11 @@ export type WorkoutSummary = {
    * scores); read through sharesOf. Null or absent when it does not report them.
    */
   muscleShares?: ReportedMuscles | null;
+  /**
+   * Whether the source marks this record as a copy imported from another app (true) or as its own
+   * recording (false). Null or absent when it does not say.
+   */
+  imported?: boolean | null;
 };
 
 /** The one writer of the common workout record; a repeat replaces it. */
@@ -237,15 +245,16 @@ export function upsertWorkoutSummary(db: Database, w: WorkoutSummary): void {
   db.query(
     `INSERT OR REPLACE INTO workout_summaries (source, vendor_id, started_at, ended_at, kind, workout_type, name,
        duration_s, calories, distance_m, avg_hr, max_hr, output, effort, custom, program, exercise_count, volume_kg,
-       hr_series, intensity, muscle_shares)
+       hr_series, intensity, muscle_shares, imported)
      VALUES ($source, $vendorId, $startedAt, $endedAt, $kind, $workoutType, $name,
        $durationS, $calories, $distanceM, $avgHr, $maxHr, $output, $effort, $custom, $program, $exerciseCount, $volumeKg,
-       $hrSeries, $intensity, $muscleShares)`,
+       $hrSeries, $intensity, $muscleShares, $imported)`,
   ).run({
     ...w,
     custom: w.custom === null ? null : w.custom ? 1 : 0,
     hrSeries: w.hrSeries === null ? null : JSON.stringify(w.hrSeries),
     muscleShares: w.muscleShares ? JSON.stringify(w.muscleShares) : null,
+    imported: w.imported === null || w.imported === undefined ? null : w.imported ? 1 : 0,
   });
 }
 

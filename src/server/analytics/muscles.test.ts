@@ -21,7 +21,6 @@ import {
   WINDOW_DAYS,
   ZONE_POINTS_PER_MIN,
 } from './muscle-load';
-import { SESSION_ORDER } from './measures';
 import { type LoadInput, type LoadRow, type MuscleMap, maxHrOn, muscleLoad, muscleMap, muscleNames } from './muscles';
 
 const dirs: string[] = [];
@@ -43,15 +42,16 @@ const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 const hoursAfterNoon = (h: number) => new Date(Date.parse(daysAgo(0)) + h * 3_600_000).toISOString();
 
 let seq = 0;
+/** A counted workout of one record; an effort given is its own source's. */
 const row = (source: SourceId, n: number, extra: Partial<LoadRow> = {}): LoadRow => ({
+  id: `${source}:${source}-${++seq}`,
   source,
-  vendorId: `${source}-${++seq}`,
   startedAt: daysAgo(n),
-  endedAt: new Date(Date.parse(daysAgo(n)) + 1800_000).toISOString(),
   durationS: 1800,
   kind: 'running',
   name: null,
   effort: null,
+  effortSource: extra.effort === undefined || extra.effort === null ? null : source,
   hrSeries: null,
   intensity: null,
   muscleShares: null,
@@ -62,8 +62,6 @@ const input = (extra: Partial<LoadInput>): LoadInput => ({
   workouts: [],
   sets: new Map(),
   effortHistory: {},
-  effortOrder: ['oura', 'peloton', 'tonal', 'withings'],
-  sessionOrder: SESSION_ORDER,
   maxHeartRate: null,
   today: TODAY,
   ...extra,
@@ -91,14 +89,14 @@ describe('recorded sets', () => {
       const w = row('tonal', day, { kind: 'Strength training' });
       workouts.push(w);
       sets.set(
-        `tonal:${w.vendorId}`,
+        w.id,
         counts.flatMap(([m, n]) => Array.from({ length: Math.floor(n / WINDOW_DAYS) + (day < n % WINDOW_DAYS ? 1 : 0) }, () => [m])),
       );
     }
     // A day before the window: never counted.
     const old = row('tonal', WINDOW_DAYS, { kind: 'Strength training' });
     workouts.push(old);
-    sets.set(`tonal:${old.vendorId}`, [['chest'], ['chest'], ['quads', 'back'], ['calves']]);
+    sets.set(old.id, [['chest'], ['chest'], ['quads', 'back'], ['calves']]);
     return { workouts, sets };
   }
 
@@ -119,14 +117,14 @@ describe('recorded sets', () => {
 
   test('a workout with recorded sets is counted from them, never estimated as well', () => {
     const w = row('tonal', 0, { kind: 'Strength training', effort: 500, hrSeries: [[0, 180]] });
-    const sets = new Map([[`tonal:${w.vendorId}`, [['chest', 'triceps'], [], ['chest']] as MuscleId[][]]]);
+    const sets = new Map([[w.id, [['chest', 'triceps'], [], ['chest']] as MuscleId[][]]]);
     const map = muscleLoad(input({ workouts: [w], sets, maxHeartRate: { kind: 'max', bpm: 190 } }));
     expect(loaded(map)).toEqual({ chest: [2, 'fresh'], triceps: [1, 'fresh'] });
   });
 
   test('sets with no muscles (Tonal did not say) leave the workout to be estimated', () => {
     const w = row('tonal', 0, { kind: 'Strength training' });
-    const map = muscleLoad(input({ workouts: [w], sets: new Map([[`tonal:${w.vendorId}`, [[], []]]]) }));
+    const map = muscleLoad(input({ workouts: [w], sets: new Map([[w.id, [[], []]]]) }));
     const share = MODERATE_POINTS / POINTS_PER_SET / muscleLoads('Strength training').muscles.length;
     expect(muscle(map, 'chest')?.workouts[0]).toMatchObject({ basis: 'duration', sets: oneDecimal(share) });
   });
@@ -148,7 +146,7 @@ describe('an estimated workout', () => {
     onRunMuscles(map, total);
     const sets = oneDecimal(total / RUN.length);
     expect(muscle(map, 'quads')?.workouts).toEqual([
-      { id: `peloton:${run.vendorId}`, source: 'peloton', sourceLabel: 'Peloton', name: 'running', startedAt: run.startedAt, sets, basis: 'effort' },
+      { id: run.id, source: 'peloton', sourceLabel: 'Peloton', name: 'running', startedAt: run.startedAt, sets, basis: 'effort' },
     ]);
   });
 
@@ -216,7 +214,7 @@ describe('an estimated workout', () => {
 
   test('a workout with recorded sets ignores its title', () => {
     const w = row('tonal', 0, { kind: 'Strength training', name: 'Upper Body' });
-    const map = muscleLoad(input({ workouts: [w], sets: new Map([[`tonal:${w.vendorId}`, [['quads']] as MuscleId[][]]]) }));
+    const map = muscleLoad(input({ workouts: [w], sets: new Map([[w.id, [['quads']] as MuscleId[][]]]) }));
     expect(loaded(map)).toEqual({ quads: [1, 'fresh'] });
   });
 
@@ -239,7 +237,7 @@ describe('reported muscle shares', () => {
 
   test('recorded sets still win over reported shares', () => {
     const w = row('tonal', 0, { kind: 'Strength training', muscleShares: { glutes: 1 } });
-    const map = muscleLoad(input({ workouts: [w], sets: new Map([[`tonal:${w.vendorId}`, [['chest'], ['chest']] as MuscleId[][]]]) }));
+    const map = muscleLoad(input({ workouts: [w], sets: new Map([[w.id, [['chest'], ['chest']] as MuscleId[][]]]) }));
     expect(loaded(map)).toEqual({ chest: [2, 'fresh'] });
     expect(muscle(map, 'chest')?.workouts[0]?.basis).toBe('recorded');
   });
@@ -247,54 +245,6 @@ describe('reported muscle shares', () => {
   test('an activity that loads no muscles adds nothing, even with reported shares', () => {
     const map = muscleLoad(input({ workouts: [row('peloton', 0, { kind: 'yoga', muscleShares: { abs: 1 } })] }));
     expect(loaded(map)).toEqual({});
-  });
-});
-
-describe('each session once', () => {
-  /** A 30-minute record starting `min` minutes after noon today. */
-  const at = (source: SourceId, min: number, extra: Partial<LoadRow> = {}) => {
-    const start = Date.parse(daysAgo(0)) + min * 60_000;
-    return row(source, 0, { startedAt: new Date(start).toISOString(), endedAt: new Date(start + 1800_000).toISOString(), ...extra });
-  };
-  const sources = (workouts: LoadRow[]) => {
-    const map = muscleLoad(input({ workouts }));
-    return [...new Set(map.muscles.flatMap((m) => m.workouts.map((w) => w.id)))].sort();
-  };
-  const id = (w: LoadRow) => `${w.source}:${w.vendorId}`;
-
-  test('the session order is Tonal, then Peloton, then the rest in SOURCES order', () => {
-    expect(SESSION_ORDER).toEqual(['tonal', 'peloton', ...SOURCES.map((s) => s.id).filter((s) => s !== 'tonal' && s !== 'peloton')]);
-  });
-
-  test("Tonal's record stands for a session Oura recorded too", () => {
-    const tonal = at('tonal', 0, { kind: 'Strength training' });
-    expect(sources([at('oura', 10), tonal])).toEqual([id(tonal)]);
-  });
-
-  test("Peloton's record stands for a session Oura recorded too", () => {
-    const peloton = at('peloton', 5);
-    expect(sources([at('oura', 0), peloton])).toEqual([id(peloton)]);
-  });
-
-  test('two other sources overlapping: the one first in SOURCES order', () => {
-    const [first, second] = SESSION_ORDER.filter((s) => s !== 'tonal' && s !== 'peloton');
-    if (!first || !second) throw new Error('two other sources expected');
-    const kept = at(first, 15);
-    expect(sources([at(second, 0), kept])).toEqual([id(kept)]);
-  });
-
-  test('back-to-back records both count, and two records of one source never drop each other', () => {
-    const tonal = at('tonal', 0, { kind: 'Strength training' });
-    const after = at('oura', 30);
-    expect(sources([tonal, after])).toEqual([id(after), id(tonal)].sort());
-    const again = at('tonal', 10, { kind: 'Strength training' });
-    expect(sources([tonal, again])).toEqual([id(tonal), id(again)].sort());
-  });
-
-  test('a dropped record drops nothing else: Tonal, then Peloton overlapping it, then Oura overlapping only Peloton', () => {
-    const tonal = at('tonal', 0, { kind: 'Strength training' });
-    const oura = at('oura', 40);
-    expect(sources([tonal, at('peloton', 20), oura])).toEqual([id(tonal), id(oura)].sort());
   });
 });
 
@@ -309,7 +259,7 @@ test("choosing a muscle lists the workouts that loaded it, newest first, each wi
   const lift = row('tonal', 2, { kind: 'Strength training', name: 'Leg Day' });
   const run = row('oura', 0, { name: 'Evening run' });
   const ride = row('oura', 1, { kind: 'cycling', name: 'Ride' });
-  const sets = new Map([[`tonal:${lift.vendorId}`, [['quads'], ['quads', 'glutes'], ['chest']] as MuscleId[][]]]);
+  const sets = new Map([[lift.id, [['quads'], ['quads', 'glutes'], ['chest']] as MuscleId[][]]]);
   const map = muscleLoad(input({ workouts: [lift, run, ride], sets }));
   const moderate = MODERATE_POINTS / POINTS_PER_SET;
   const runShare = moderate / muscleLoads('running').muscles.length;
@@ -449,7 +399,7 @@ describe('muscleMap', () => {
     expect(quads()).toEqual(before);
   });
 
-  test("Tonal's record stands for a session Oura recorded too, unless its kind is unticked", () => {
+  test('a Tonal and an Oura strength session merge and count once, led by Tonal; unticked, neither counts', () => {
     const db = tempDb();
     store(db, 'oura', 0, { kind: 'Strength training' });
     const lift = store(db, 'tonal', 0, { kind: 'Strength training' });
@@ -459,8 +409,49 @@ describe('muscleMap', () => {
     writeSettings(db, { excludedKinds: ['strengthtraining'] });
     expect(sources()).toEqual([]);
     store(db, 'oura', 0, { kind: 'Running', startedAt: hoursAfterNoon(0) });
-    // An unticked record never drops another: the run at the same time as the unticked lift counts.
+    // A run at the same time is a different kind of activity: a session of its own, and it counts.
     expect(sources()).toEqual(['oura']);
+  });
+
+  describe('each session once, by the merged workouts', () => {
+    /** Workout ids on the map, sorted. */
+    const ids = (db: Database, connected: SourceId[]) =>
+      [...new Set(muscleMap(db, connected, NOW)?.muscles.flatMap((m) => m.workouts.map((w) => w.id)))].sort();
+    /** 30 minutes from `min` minutes after noon today. */
+    const at = (min: number) => {
+      const start = Date.parse(daysAgo(0)) + min * 60_000;
+      return { startedAt: new Date(start).toISOString(), endedAt: new Date(start + 1800_000).toISOString() };
+    };
+
+    test("a Peloton run and the Oura run recorded during it are one workout, Peloton's", () => {
+      const db = tempDb();
+      const oura = store(db, 'oura', 0, at(0));
+      store(db, 'peloton', 0, at(2));
+      expect(ids(db, ['oura', 'peloton'])).toEqual([`oura:${oura.vendorId}`]);
+      const sources = muscleMap(db, ['oura', 'peloton'], NOW)?.muscles.flatMap((m) => m.workouts.map((w) => w.source));
+      expect(new Set(sources)).toEqual(new Set(['peloton']));
+    });
+
+    test('Oura yardwork during a Peloton run is a different activity, and back-to-back workouts are two', () => {
+      const db = tempDb();
+      // Started first, the yardwork would give a merged workout its id.
+      store(db, 'oura', 0, { ...at(-5), kind: 'yardwork', workoutType: 'other' });
+      const run = store(db, 'peloton', 0, at(0));
+      const after = store(db, 'oura', 0, at(30));
+      expect(ids(db, ['oura', 'peloton'])).toEqual([`oura:${after.vendorId}`, `peloton:${run.vendorId}`]);
+    });
+
+    test("a merged workout's effort is the ranked member's, against that source's own usual effort", () => {
+      const db = tempDb();
+      // Oura's usual effort is 100; Peloton has no history of its own.
+      for (let i = 0; i < EFFORT_NORMAL.minWorkouts; i++) store(db, 'oura', 10 + i, { effort: 100 });
+      store(db, 'oura', 0, { ...at(0), effort: 200 });
+      store(db, 'peloton', 0, { ...at(1), effort: 50 });
+      const quads = muscle(muscleMap(db, ['oura', 'peloton'], NOW), 'quads')?.workouts;
+      expect(quads?.map((w) => [w.source, w.basis, w.sets])).toEqual([
+        ['peloton', 'effort', oneDecimal(((200 / 100) * MODERATE_POINTS) / POINTS_PER_SET / RUN.length)],
+      ]);
+    });
   });
 
   test('sets stored with the old ids (lats, traps, lowerBack) count once each on the one Back muscle', () => {
