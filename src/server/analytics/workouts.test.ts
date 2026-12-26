@@ -8,6 +8,7 @@ import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { NOW as SESSIONS_NOW, seedMergeSessions } from './merge.fixture';
+import type { TonalSection } from './tonal-workout';
 import {
   HISTORY_MAX_PAGES,
   HISTORY_PAGE,
@@ -285,14 +286,15 @@ describe('which workouts have a sheet', () => {
     expect(history.map((w) => w.source).sort()).toEqual(connected.filter((s) => s !== 'withings').sort());
     for (const w of history) {
       const detail = workoutDetail(db, connected, w.id);
-      // A Tonal workout opens with Tonal alone or with others; any other only when workouts can merge.
-      expect(w.opens).toBe(w.source === 'tonal' || merging);
+      // A Tonal or Peloton workout opens with its source alone or with others; any other only when workouts can merge.
+      expect(w.opens).toBe(w.source === 'tonal' || w.source === 'peloton' || merging);
       expect(detail !== null).toBe(w.opens);
       if (!detail) continue;
       expect(detail.merge !== null).toBe(merging);
-      expect(detail.sections.map((x) => x.kind)).toEqual(w.source === 'tonal' ? ['tonal'] : []);
+      expect(detail.sections.map((x): string => x.kind)).toEqual(w.source === 'oura' ? [] : [w.source]);
     }
     if (!connected.includes('tonal')) expect(workoutDetail(db, connected, 'tonal:t1')).toBeNull();
+    if (!connected.includes('peloton')) expect(workoutDetail(db, connected, 'peloton:peloton-2')).toBeNull();
   });
 
   test('a Tonal workout merged with Oura has both the merge details and the Tonal part', () => {
@@ -314,9 +316,45 @@ describe('which workouts have a sheet', () => {
     workout(db, 'oura', 8, { vendorId: 'o-prev' }, 11);
     placeWorkouts(db, [[{ source: 'tonal', vendorId: 'prev' }, { source: 'oura', vendorId: 'o-prev' }]]);
     tonalWorkout(db, 'now', 1);
-    const detail = workoutDetail(db, ['oura', 'tonal'], 'tonal:now');
-    expect(detail?.sections[0]?.last).toMatchObject({ id: 'oura:o-prev', day: localDate(noon(8)), volumeChangeKg: 0 });
-    expect(detail?.sections[0]?.times).toEqual({ n: 2, of: 2 });
+    const detail = workoutDetail(db, ['oura', 'tonal'], 'tonal:now')?.sections.find((x): x is TonalSection => x.kind === 'tonal');
+    expect(detail?.last).toMatchObject({ id: 'oura:o-prev', day: localDate(noon(8)), volumeChangeKg: 0 });
+    expect(detail?.times).toEqual({ n: 2, of: 2 });
+  });
+});
+
+describe("a Peloton workout's part of the sheet", () => {
+  /** A stored performance graph with these metrics, four samples each, every 5 seconds. */
+  const storeGraph = (db: Database, vendorId: string, slugs: string[]) =>
+    upsertRaw(db, {
+      source: 'peloton',
+      kind: 'performance_graph',
+      vendorId,
+      payload: { seconds_since_pedaling_start: [0, 5, 10, 15], metrics: slugs.map((slug) => ({ slug, values: [100, 120, 140, 130] })) },
+      fetchedAt: NOW,
+    });
+  const sections = (db: Database, connected: SourceId[], id: string) => workoutDetail(db, connected, id)?.sections;
+
+  test('with Peloton alone each ride has one metric per metric its graph reports, or none when no graph was stored', () => {
+    const db = tempDb();
+    for (const n of [1, 2, 3]) workout(db, 'peloton', n);
+    storeGraph(db, 'peloton-1', ['output', 'cadence', 'resistance', 'heart_rate']);
+    storeGraph(db, 'peloton-2', ['heart_rate']);
+    const slugs = (id: string) => sections(db, ['peloton'], id)?.map((x) => (x.kind === 'peloton' ? x.metrics.map((m) => m.slug) : x.kind));
+    expect(slugs('peloton:peloton-1')).toEqual([['output', 'cadence', 'resistance', 'heart_rate']]);
+    expect(slugs('peloton:peloton-2')).toEqual([['heart_rate']]);
+    expect(sections(db, ['peloton'], 'peloton:peloton-3')).toEqual([{ kind: 'peloton', metrics: [] }]);
+    expect(workoutDetail(db, ['peloton'], 'peloton:peloton-3')?.merge).toBeNull();
+  });
+
+  test('a merged Oura and Peloton workout has both the merge details and the Peloton part', () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    storeGraph(db, 's1', ['output', 'heart_rate']);
+    const detail = workoutDetail(db, SOURCES.map((s) => s.id), 'oura:s1');
+    expect(detail?.merge?.canSplit).toBe(true);
+    expect(detail?.sections).toEqual([
+      { kind: 'peloton', metrics: [expect.objectContaining({ slug: 'output' }), expect.objectContaining({ slug: 'heart_rate' })] },
+    ]);
   });
 });
 

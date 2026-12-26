@@ -6,7 +6,7 @@ import { createApp } from '../app';
 import { openDb, readCursor } from '../db';
 import { syncSource } from '../sync';
 import { type SourceContext, sourceStatuses } from './index';
-import { PAGE_SIZE, PAUSE_MS, pelotonAdapter } from './peloton';
+import { PAGE_SIZE, PAUSE_MS, pelotonAdapter, performanceMetrics } from './peloton';
 import {
   FAKE_PELOTON_PASSWORD,
   FAKE_PELOTON_USER_ID,
@@ -291,6 +291,44 @@ describe('common records', () => {
     ]);
     expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(0);
     expect(count(ctx, 'SELECT count(*) AS n FROM strength_sets')).toBe(0);
+  });
+});
+
+describe('performance metrics', () => {
+  const metric = (slug: string, values: unknown[]) => ({ slug, values });
+  const graphOf = (...metrics: unknown[]) => ({ seconds_since_pedaling_start: [0, 5, 10], metrics });
+
+  test('each charted metric the graph reports, in chart order, paired with the time axis; other slugs are ignored', () => {
+    const g = graphOf(
+      metric('heart_rate', [120, 130, 140]),
+      metric('speed', [20, 21, 22]),
+      metric('resistance', [40, 45, 50]),
+      metric('cadence', [80, 85, 90]),
+      metric('output', [150, 170, 180]),
+    );
+    expect(performanceMetrics(g)).toEqual([
+      { slug: 'output', points: [[0, 150], [5, 170], [10, 180]] },
+      { slug: 'cadence', points: [[0, 80], [5, 85], [10, 90]] },
+      { slug: 'resistance', points: [[0, 40], [5, 45], [10, 50]] },
+      { slug: 'heart_rate', points: [[0, 120], [5, 130], [10, 140]] },
+    ]);
+  });
+
+  test('a strength class with heart rate only gives heart rate only', () => {
+    expect(performanceMetrics(graphOf(metric('heart_rate', [100, 110, 120]))).map((m) => m.slug)).toEqual(['heart_rate']);
+  });
+
+  test('a heart rate of 0 is no reading; an output of 0 is coasting and kept', () => {
+    const [output, hr] = performanceMetrics(graphOf(metric('output', [0, 100, 0]), metric('heart_rate', [0, 120, 130])));
+    expect(output?.points).toEqual([[0, 0], [5, 100], [10, 0]]);
+    expect(hr?.points).toEqual([[5, 120], [10, 130]]);
+  });
+
+  test('values beyond the time axis, a missing axis, no metrics or no graph give fewer or none, never an error', () => {
+    expect(performanceMetrics(graphOf(metric('cadence', [80, 85, 90, 95, 99])))[0]?.points).toEqual([[0, 80], [5, 85], [10, 90]]);
+    expect(performanceMetrics({ metrics: [metric('output', [1, 2, 3])] })).toEqual([]);
+    expect(performanceMetrics({ seconds_since_pedaling_start: [0, 5] })).toEqual([]);
+    expect(performanceMetrics(undefined)).toEqual([]);
   });
 });
 

@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { daysBetween, localDate, placeWorkouts } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
+import { type PerformanceMetric, storedPerformance } from '../sources/peloton';
 import { displayName, kindLabel, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { type FigureColumn, type Member, type MergedWorkout, canMergeByHand } from './merge';
 import { MERGE_RULES } from './merge-rules';
@@ -183,11 +184,20 @@ type SectionBuilder = (
   idOf: (vendorId: string) => string | null,
 ) => WorkoutSection | null;
 
+/**
+ * A Peloton recording's part of the sheet: each performance metric its stored graph reports over
+ * the workout; empty when no graph or no usable metric was stored ("No detail available").
+ */
+export type PelotonSection = { kind: 'peloton'; metrics: PerformanceMetric[] };
+
 /** Each source's own part of a workout's sheet, one per kind. */
-export type WorkoutSection = TonalSection;
+export type WorkoutSection = TonalSection | PelotonSection;
 
 /** The sources that add their own part to a workout's sheet. */
-const SECTIONS: Partial<Record<SourceId, SectionBuilder>> = { tonal: tonalSection };
+const SECTIONS: Partial<Record<SourceId, SectionBuilder>> = {
+  tonal: tonalSection,
+  peloton: (db, _connected, vendorId) => ({ kind: 'peloton', metrics: storedPerformance(db, vendorId) }),
+};
 
 /** Whether workouts can merge, given the connected sources that record workouts: two or more. */
 const merging = (workoutSourceIds: readonly SourceId[]) => workoutSourceIds.length >= 2;

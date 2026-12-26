@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { MergeDetail, WorkoutDetail, WorkoutSection } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
 import type { WorkoutType } from '../server/workout-types';
+import { PelotonPerformance } from './PelotonPerformance';
 import { TonalWorkout } from './TonalWorkout';
 import { formatDay, formatDistance, formatMinutes } from './units';
 
@@ -50,6 +51,7 @@ type SectionProps<K extends WorkoutSection['kind']> = {
 /** Each source part's view, by its kind; a source with its own part adds one entry here. */
 const SECTION_VIEWS: { [K in WorkoutSection['kind']]: (props: SectionProps<K>) => ReactNode } = {
   tonal: TonalWorkout,
+  peloton: PelotonPerformance,
 };
 
 /** A section through its kind's view. */
