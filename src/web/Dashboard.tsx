@@ -15,39 +15,52 @@ type Props = {
 
 /** The first screen: every source's state, then the latest weights once there are any. */
 export function Dashboard({ sources, weights = [], units, onSync, now = new Date() }: Props) {
-  const anyConnected = sources.some((s) => s.connected);
   return (
     <>
-      <section className="card">
-        <h2 className="label">{anyConnected ? 'Sources' : 'Connect a source'}</h2>
-        <ul className="sources">
-          {sources.map((s) => (
-            <li key={s.id}>
-              <span>{s.label}</span>
-              <SourceControls source={s} now={now} onSync={onSync} />
-            </li>
-          ))}
-        </ul>
-      </section>
-      {weights.length > 0 && (
-        <section className="card">
-          <h2 className="label">Weight</h2>
-          <ol className="readings">
-            {weights.map((w) => {
-              const { value, unit } = formatWeight(w.kg, units);
-              return (
-                <li key={`${w.source}:${w.measuredAt}`}>
-                  <time dateTime={w.measuredAt}>{formatDate(w.measuredAt)}</time>
-                  <span className="reading">
-                    {value} <span className="unit">{unit}</span>
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-      )}
+      <SourcesCard sources={sources} onSync={onSync} now={now} />
+      <WeightsCard weights={weights} units={units} />
     </>
+  );
+}
+
+/** Every source's state, with its Connect or Sync control. */
+export function SourcesCard({ sources, onSync, now = new Date() }: Pick<Props, 'sources' | 'onSync' | 'now'>) {
+  const anyConnected = sources.some((s) => s.connected);
+  return (
+    <section className="card">
+      <h2 className="label">{anyConnected ? 'Sources' : 'Connect a source'}</h2>
+      <ul className="sources">
+        {sources.map((s) => (
+          <li key={s.id}>
+            <span>{s.label}</span>
+            <SourceControls source={s} now={now} onSync={onSync} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The latest weights; absent until there are any. */
+export function WeightsCard({ weights, units }: { weights: WeightReading[]; units: Units }) {
+  if (weights.length === 0) return null;
+  return (
+    <section className="card">
+      <h2 className="label">Weight</h2>
+      <ol className="readings">
+        {weights.map((w) => {
+          const { value, unit } = formatWeight(w.kg, units);
+          return (
+            <li key={`${w.source}:${w.measuredAt}`}>
+              <time dateTime={w.measuredAt}>{formatDate(w.measuredAt)}</time>
+              <span className="reading">
+                {value} <span className="unit">{unit}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
