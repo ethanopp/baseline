@@ -220,6 +220,23 @@ Fixed rules, applied on read to every source; nothing stored is deleted. This re
   - [ ] These views appear only when their source is connected, are covered by fixture-based tests, and work at 390 px wide.
 - **Before Phase 8 is filed:** all three views show the owner's real data and the Tonal field note shows whether per-set effort exists.
 
+### Visual revision (before Phase 8)
+
+Owner's review of the running app. Where this differs from an earlier line in this document, this section wins.
+
+- [ ] No page scrolls sideways. On a computer the Overview and the chart pages fit one screen; long lists show a few rows with "show more". On a phone, scrolling down is fine. Where an element does not fit without clutter, say so and ask whether it earns its space; do not shrink it until unreadable.
+- [ ] Connecting sources lives in Settings, together with the sign-in settings already there, not on the Overview.
+- [ ] The Overview's list of every weight reading is removed; the Body page has a weight chart.
+- [ ] The Overview's "Last 30 days" figures move into the activity card with the heatmap, replacing the counts text above the heatmap. The "Latest" figures stay where they are.
+- [ ] The Weekly page is removed.
+- [ ] Strength page: one progress chart, full width of its card, with a line per score (overall, upper, lower, core) in its own colour, and pills that show or hide each line. The three small charts are removed.
+- [ ] Cardio page, section 1, fitness trend (main chart): output per heartbeat over time, a coloured line per workout type (every cardio type that has the data), pills to show or hide each, shown as percent change, with a switch to plain output or pace. A type appears once it has enough workouts; workouts lacking output or heart rate are left out.
+- [ ] Cardio page, section 2, weekly effort: the same chart and figures as on the Overview, which keeps it.
+- [ ] Cardio page, section 3, body signals: resting heart rate and HRV trends from Oura, smoothed over 4 weeks. VO2 max appears as a small figure with its trend only if a source sends it.
+- [ ] Cardio page, section 4, personal bests by workout type and length (for example 30-minute rides).
+- [ ] The Cardio page's old workouts-per-week and output-per-week charts, time per discipline and 20-recent-workouts list are removed; Workout History lists workouts.
+- [ ] Settings' Measure sources: compact rows with a position number and a three-line drag handle instead of up/down buttons; dragging works with touch and the order can also be changed with the keyboard.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
