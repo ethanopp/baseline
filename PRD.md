@@ -199,6 +199,15 @@ Replaces the Phase 4 soreness map's figure and counting. A small item of its own
   - [ ] With fewer than two training sources connected, no merge settings or controls appear and nothing changes; tests cover every combination of sources, and the screens work at 390 px wide.
 - **Before the bet window starts and Phase 7 is filed:** all four sources are connected and syncing, and a real Peloton class with an Oura workout from the same session shows as one workout that counts once.
 
+### Junk and duplicate records (before Phase 8)
+
+Fixed rules, applied on read to every source; nothing stored is deleted. This replaces "two workouts from the same source never merge" for copies of one session only.
+
+- [ ] A record shorter than the minimum length (default 3 minutes, changeable in Settings, 0 turns it off) is ignored: it appears nowhere, counts nowhere and never joins a merged workout.
+- [ ] A class record that ran under half its planned length is ignored when the same class was started again within 15 minutes of it ending. This applies to any source that records a class with a planned length.
+- [ ] Two records from one source whose starts and ends are each within 60 seconds are one workout (including an imported copy of the source's own session): the fuller record is kept and gaps are filled from the other. An imported copy never keeps the source's original record out of a merged workout.
+- [ ] A class whose title says warm up or cool down has its own workout type, "Warm-up & cool-down", in Settings' Workout types, unticked by default.
+
 ### Phase 7: Deeper detail (body composition, Tonal effort, Peloton performance)
 
 - **Proves:** the data already stored supports detail views with no new connection, permission or data-model change, and they degrade cleanly where a source or field is missing.
