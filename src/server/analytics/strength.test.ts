@@ -325,6 +325,9 @@ describe('changeOver', () => {
     expect(changeOver([r('2026-06-10', 500)], null)).toBeNull();
     expect(changeOver([], null)).toBeNull();
   });
+  test('in percentage points when asked', () => {
+    expect(changeOver([r('2026-05-01', 21), r('2026-06-10', 20.5)], null, 'points')).toBe(-0.5);
+  });
 });
 
 describe('scores', () => {

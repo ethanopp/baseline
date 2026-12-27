@@ -5,7 +5,7 @@ import { readSettings } from '../settings';
 import { type SourceId, sourceLabel } from '../sources';
 import { displayName } from '../workout-types';
 import { muscleSplit, parseShares, recordedSets } from './muscles';
-import { percentChange } from './overview';
+import { type ChangeUnit, changeBetween } from './overview';
 import { RANGES, type RangeId, rangeSince } from './ranges';
 import { countedWorkouts } from './workout-records';
 
@@ -106,16 +106,20 @@ type Reading = { day: string; value: number };
 /**
  * A score's change over a range: the latest reading against a baseline, which is the last reading
  * on a day before `since`, else the first reading on or after it (for all time, `since` is null and
- * the baseline is the first reading). Null when the baseline is the latest reading itself.
- * `readings` are oldest first.
+ * the baseline is the first reading), in whole percent or percentage points (changeBetween). Null
+ * when the baseline is the latest reading itself. `readings` are oldest first.
  */
-export function changeOver(readings: readonly Reading[], since: string | null): number | null {
+export function changeOver(
+  readings: readonly Reading[],
+  since: string | null,
+  changeUnit: ChangeUnit = 'percent',
+): number | null {
   const latest = readings.length - 1;
   if (latest < 0) return null;
   const before = since === null ? -1 : readings.findLastIndex((r) => r.day < since);
   const baseline = before >= 0 ? before : 0;
   if (baseline === latest) return null;
-  return percentChange(readings[latest]?.value ?? null, readings[baseline]?.value ?? null);
+  return changeBetween(readings[latest]?.value ?? null, readings[baseline]?.value ?? null, changeUnit);
 }
 
 const sumOrNull = (vs: (number | null)[]): number | null => {

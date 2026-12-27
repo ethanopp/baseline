@@ -206,7 +206,9 @@ describe('every combination of sources', () => {
     }
     if (on(['withings'])) {
       expect(tiles['Weight']).toContain('class="change neutral"');
-      expect(tiles['Body fat']).toContain('class="change down"');
+      // Body fat falls 23.0 → 22.4, in percentage points, and a fall is good.
+      expect(tiles['Body fat']).toContain('class="change down inverted"');
+      expect(tiles['Body fat']).toContain('▼ 0.6 pts vs prior 30d');
     }
     if (on(['oura', 'tonal', 'peloton'])) {
       const n = connected.filter((id) => id !== 'withings').length;
@@ -341,7 +343,7 @@ describe('layout', () => {
       id: 'latest',
       label: 'Latest',
       tiles: [
-        { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, against: 'average', neutral: false, parts: [] },
+        { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, changeUnit: 'percent', against: 'average', tone: 'normal', parts: [] },
       ],
     },
   ];

@@ -15,7 +15,20 @@ export type Storage =
       column: 'avg_hr' | 'calories' | 'duration_s' | 'distance_m' | 'output' | 'effort' | 'volume_kg' | 'name';
     };
 
-type Measure = { id: string; label: string; storage: Storage; order: readonly SourceId[] };
+/**
+ * Whether a measure's change is good or bad: `normal` (an increase is good), `neutral` (neither,
+ * such as body weight) or `inverted` (a decrease is good, such as body fat).
+ */
+export type ChangeTone = 'normal' | 'neutral' | 'inverted';
+
+type Measure = {
+  id: string;
+  label: string;
+  storage: Storage;
+  order: readonly SourceId[];
+  /** Left out for `normal`. */
+  tone?: Exclude<ChangeTone, 'normal'>;
+};
 
 const WEARABLE = ['oura', 'withings'] as const;
 const TRAINING = ['tonal', 'peloton'] as const;
@@ -27,11 +40,23 @@ const TRAINING = ['tonal', 'peloton'] as const;
  * follows in `SOURCES` order.
  */
 // Withings measure types; values are stored as received, value × 10^unit.
-const WEIGHT = { id: 'weight', label: 'Weight', storage: { table: 'body_measures', type: 1 }, order: ['withings'] } as const;
+const WEIGHT = {
+  id: 'weight',
+  label: 'Weight',
+  storage: { table: 'body_measures', type: 1 },
+  order: ['withings'],
+  tone: 'neutral',
+} as const;
 
 export const MEASURES = [
   WEIGHT,
-  { id: 'bodyFat', label: 'Body fat', storage: { table: 'body_measures', type: 6 }, order: ['withings'] },
+  {
+    id: 'bodyFat',
+    label: 'Body fat',
+    storage: { table: 'body_measures', type: 6 },
+    order: ['withings'],
+    tone: 'inverted',
+  },
   { id: 'muscleMass', label: 'Muscle mass', storage: { table: 'body_measures', type: 76 }, order: ['withings'] },
   { id: 'boneMass', label: 'Bone mass', storage: { table: 'body_measures', type: 88 }, order: ['withings'] },
   { id: 'sleepScore', label: 'Sleep score', storage: { table: 'daily_scores', column: 'sleep_score' }, order: WEARABLE },
@@ -84,6 +109,9 @@ export type Overrides = Readonly<Record<string, readonly string[]>>;
 const SOURCE_IDS: readonly SourceId[] = SOURCES.map((s) => s.id);
 const isSourceId = (id: string): id is SourceId => (SOURCE_IDS as readonly string[]).includes(id);
 const measureOf = (id: string): Measure | undefined => MEASURES.find((m) => m.id === id);
+
+/** Whether a measure's change is good, bad or neither (see ChangeTone). */
+export const toneOf = (id: MeasureId): ChangeTone => measureOf(id)?.tone ?? 'normal';
 
 /**
  * Every source, best first, for one measure: the person's override, then the shipped default,
