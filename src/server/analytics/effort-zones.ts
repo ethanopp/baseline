@@ -3,12 +3,6 @@
  * in one place). The Effort by movement section uses them today; Phase 8's insights import the same.
  */
 
-/**
- * Per-set effort (percent of capacity) from which a set counts as high effort: the start of the
- * max zone (PRD Phase 7). The workout sheet marks such sets amber. A first draft, to tune on real data.
- */
-export const HIGH_EFFORT_PCT = 80;
-
 /** A set's effort zone, from Tonal's estimate of reps left in it (reps in reserve). */
 export type EffortZone = 'easy' | 'optimal' | 'max';
 

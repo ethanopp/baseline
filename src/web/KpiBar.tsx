@@ -1,4 +1,5 @@
-import type { KpiAgainst, KpiSection, KpiTile, KpiUnit } from '../server/analytics/overview';
+import type { ChangeTone } from '../server/analytics/measures';
+import type { ChangeUnit, KpiAgainst, KpiSection, KpiTile, KpiUnit } from '../server/analytics/overview';
 import type { Units } from '../server/settings';
 import { formatHours, formatWeightCompact } from './units';
 
@@ -22,27 +23,32 @@ function formatValue(v: number, unit: KpiUnit, units: Units): { value: string; u
   }
 }
 
-/** A change's class: green up, orange down, flat for none. */
-export function changeTone(change: number | null): string {
+/**
+ * A change's class: green up, orange down, flat for none. A neutral measure (body weight) is
+ * neither; an inverted one (body fat) swaps the colours.
+ */
+export function changeTone(change: number | null, tone: ChangeTone = 'normal'): string {
+  if (tone === 'neutral') return 'change neutral';
   if (change === null || change === 0) return 'change flat';
-  return change > 0 ? 'change up' : 'change down';
-}
-
-/** A tile's change class; a neutral measure (body weight) is neither up nor down. */
-export function changeClass(tile: KpiTile): string {
-  return tile.neutral ? 'change neutral' : changeTone(tile.change);
+  const direction = change > 0 ? 'change up' : 'change down';
+  return tone === 'inverted' ? `${direction} inverted` : direction;
 }
 
 const AGAINST: Record<KpiAgainst, string> = { average: 'vs 30-day avg', previous: 'vs prior 30d' };
 
-/** A whole-percent change for display: an arrow, the size of the change and what it is against. */
-export function formatChange(change: number | null, suffix: string): string {
+/**
+ * A change for display: an arrow, the size of the change (whole percent, or percentage points with
+ * one decimal) and what it is against.
+ */
+export function formatChange(change: number | null, suffix: string, changeUnit: ChangeUnit = 'percent'): string {
   if (change === null) return '—';
   const arrow = change > 0 ? '▲ ' : change < 0 ? '▼ ' : '';
-  return `${arrow}${Math.abs(change)}% ${suffix}`;
+  const size = changeUnit === 'points' ? `${Math.abs(change).toFixed(1)} pts` : `${Math.abs(change)}%`;
+  return `${arrow}${size} ${suffix}`;
 }
 
-const changeText = ({ change, against }: KpiTile): string => formatChange(change, AGAINST[against]);
+const changeText = ({ change, changeUnit, against }: KpiTile): string =>
+  formatChange(change, AGAINST[against], changeUnit);
 
 /** A workout tile's per-source split as one line, `Tonal 4 · Peloton 9`; empty when there is none. */
 export function partsText(tile: KpiTile, units: Units): string {
@@ -77,7 +83,7 @@ export function KpiBar({ sections, units }: { sections: KpiSection[]; units: Uni
                   </p>
                   {t.source && <p className="tag">{`from ${t.source.label}`}</p>}
                   {t.parts.length > 0 && <p className="tag kpi-parts">{partsText(t, units)}</p>}
-                  <p className={changeClass(t)}>{changeText(t)}</p>
+                  <p className={changeTone(t.change, t.tone)}>{changeText(t)}</p>
                 </li>
               );
             })}

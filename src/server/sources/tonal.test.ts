@@ -134,17 +134,28 @@ describe('sync', () => {
       strength_score_history: 3,
       strength_score_current: 1,
     });
-    // Byte for byte what the fake served, effort fields and all.
+    // Byte for byte what the fake served, every set field and all.
     expect(raw(ctx, 'workout_activity', 'act-0000')).toEqual(fake.state.activities[0] as object);
     expect(raw(ctx, 'workout_activity', 'act-0000').workoutSetActivity[0]).toMatchObject({
       movementId: 'mv-bench',
       weight: 60,
       repCount: 10,
       oneRepMax: 80,
-      rangeOfMotion: 0.94,
-      avgPower: 210.5,
+      warmUp: 1,
+      weightControlMode: 0,
+      inconsistencyScore: -1,
+      rom: 42.5,
+      maxConPower: 210.5,
+      repsInReserve: 2.4,
       timeUnderTension: 32.4,
-      repsInReserve: 2,
+    });
+    expect(raw(ctx, 'workout_activity', 'act-0000').workoutSetActivity[1]).toMatchObject({
+      warmUp: 0,
+      prescribedReps: 12,
+      totalConcentricWork: 1600,
+      rom: 0,
+      maxConPower: 0,
+      repsInReserve: null,
     });
     expect(raw(ctx, 'movement', 'mv-bench')).toMatchObject({ muscleGroups: ['Chest', 'Triceps'] });
     expect(raw(ctx, 'strength_score_current', FAKE_TONAL_USER_ID)[1]).toMatchObject({
@@ -371,13 +382,28 @@ describe('common records', () => {
 });
 
 describe('the activity reader', () => {
-  test('a wrong-typed or empty value, and Tonal\'s 0 weight, read as no value, never 0', () => {
-    const [s] = readTonalActivity({
+  test("a wrong-typed, absent or null value, and Tonal's 0 for weight, ROM, peak power and work, read as no value, never 0", () => {
+    const [s, measuredSet] = readTonalActivity({
       id: 'a1',
       beginTime: '2026-06-14T17:00:00Z',
-      workoutSetActivity: [{ movementId: 'mv-row', weight: 0, repCount: '10', isWarmUp: 'yes', mode: '', effort: null }],
+      workoutSetActivity: [
+        { movementId: 'mv-row', weight: 0, repCount: '10', warmUp: 'yes', repsInReserve: null, rom: 0, maxConPower: 0, totalConcentricWork: 0 },
+        { movementId: 'mv-row', warmUp: 0, repsInReserve: 1.5, prescribedReps: 10, rom: 40, maxConPower: 180, totalConcentricWork: 250 },
+      ],
     }).sets;
-    expect(s).toMatchObject({ weightKg: null, reps: null, warmUp: null, mode: null, effortPct: null });
+    expect(s).toMatchObject({
+      weightKg: null,
+      reps: null,
+      warmUp: null,
+      targetReps: null,
+      repsInReserve: null,
+      rangeOfMotion: null,
+      peakPower: null,
+      work: null,
+    });
+    expect(measuredSet).toMatchObject({ warmUp: false, repsInReserve: 1.5, targetReps: 10, rangeOfMotion: 40, peakPower: 180, work: 250 });
+    // Tonal has no effort percent, and its mode and consistency fields are not read.
+    for (const key of ['mode', 'effortPct', 'consistency']) expect(Object.keys(s ?? {})).not.toContain(key);
   });
 });
 

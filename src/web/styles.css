@@ -353,6 +353,15 @@ button:disabled {
   color: var(--decrease);
 }
 
+/* A measure where a decrease is good (body fat). */
+.change.up.inverted {
+  color: var(--decrease);
+}
+
+.change.down.inverted {
+  color: var(--increase);
+}
+
 /* Two half-width cards; an empty slot collapses, so a lone card fills the row, and they stack on a phone. */
 .overview-pair {
   display: grid;
@@ -1018,23 +1027,6 @@ button:disabled {
 .tonal-table tfoot > tr > * {
   border-bottom: none;
   font-weight: 600;
-}
-
-.tonal-mode,
-.tonal-effort {
-  padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 0.72rem;
-  background: var(--border);
-}
-
-.tonal-effort {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-
-/* Effort at or above HIGH_EFFORT_PCT (effort-zones.ts). */
-.tonal-effort.high {
-  background: color-mix(in srgb, var(--amber) 35%, transparent);
 }
 
 /* A Peloton recording's performance in the sheet: one full-width chart per metric. */

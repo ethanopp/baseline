@@ -12,13 +12,10 @@ const TONAL_COLUMNS = [
   'reps',
   'volume',
   'oneRepMax',
-  'mode',
-  'effortPct',
   'repsInReserve',
   'rangeOfMotion',
-  'power',
+  'peakPower',
   'work',
-  'consistency',
 ] as const;
 export type TonalColumn = (typeof TONAL_COLUMNS)[number];
 
@@ -32,13 +29,10 @@ export type TonalSetRow = {
   /** Weight × reps; null unless the set has both. */
   volumeKg: number | null;
   oneRepMaxKg: number | null;
-  mode: string | null;
-  effortPct: number | null;
   repsInReserve: number | null;
   rangeOfMotion: number | null;
-  power: number | null;
+  peakPower: number | null;
   work: number | null;
-  consistency: number | null;
 };
 
 /** The row field each column shows. */
@@ -48,13 +42,10 @@ const CELL: Record<TonalColumn, keyof TonalSetRow> = {
   reps: 'reps',
   volume: 'volumeKg',
   oneRepMax: 'oneRepMaxKg',
-  mode: 'mode',
-  effortPct: 'effortPct',
   repsInReserve: 'repsInReserve',
   rangeOfMotion: 'rangeOfMotion',
-  power: 'power',
+  peakPower: 'peakPower',
   work: 'work',
-  consistency: 'consistency',
 };
 
 /** Sums of an exercise's rows; each null when no row has that measure. */
@@ -114,13 +105,10 @@ const row = (s: TonalSet): TonalSetRow => ({
   targetReps: s.targetReps,
   volumeKg: s.weightKg !== null && s.reps !== null ? s.weightKg * s.reps : null,
   oneRepMaxKg: s.oneRepMaxKg,
-  mode: s.mode,
-  effortPct: s.effortPct,
   repsInReserve: s.repsInReserve,
   rangeOfMotion: s.rangeOfMotion,
-  power: s.power,
+  peakPower: s.peakPower,
   work: s.work,
-  consistency: s.consistency,
 });
 
 /**

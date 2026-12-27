@@ -36,8 +36,8 @@ const set = (movementId: string, repsInReserve: number | null, extra: Record<str
   ...(repsInReserve === null ? {} : { repsInReserve }),
   ...extra,
 });
-/** A warm-up set, flagged the way tonal.ts reads the flag today (as the fake serves it). */
-const warmUp = (movementId: string, repsInReserve: number) => set(movementId, repsInReserve, { isWarmUp: true });
+/** A warm-up set, flagged as Tonal does (`warmUp` 1). */
+const warmUp = (movementId: string, repsInReserve: number) => set(movementId, repsInReserve, { warmUp: 1 });
 
 /** One stored activity starting at noon, server-local, `daysAgo` days before today. */
 function activity(db: Database, id: string, daysAgo: number, sets: Record<string, unknown>[]) {

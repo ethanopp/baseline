@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type WorkoutSummary, localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../db';
 import { writeSettings } from '../settings';
-import { type KpiSection, kpiTiles, percentChange } from './overview';
+import { changeBetween, type KpiSection, kpiTiles, percentChange } from './overview';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -127,8 +127,20 @@ describe('body composition', () => {
     const tiles = kpiTiles(db, ['withings'], NOW);
     expect(tiles[0]?.tiles.map((t) => t.id)).toEqual(['weight', ...COMPOSITION]);
     expect(tile(tiles, 'bodyFat')).toMatchObject({ label: 'Body fat', unit: 'percent', value: 20.5, change: null });
-    expect(tile(tiles, 'muscleMass')).toMatchObject({ label: 'Muscle mass', unit: 'kg', value: 35.2, change: 1, neutral: false });
-    expect(tile(tiles, 'boneMass')).toMatchObject({ label: 'Bone mass', unit: 'kg', value: 3.1, change: null, neutral: false });
+    expect(tile(tiles, 'muscleMass')).toMatchObject({ label: 'Muscle mass', unit: 'kg', value: 35.2, change: 1, changeUnit: 'percent', tone: 'normal' });
+    expect(tile(tiles, 'boneMass')).toMatchObject({ label: 'Bone mass', unit: 'kg', value: 3.1, change: null, changeUnit: 'percent', tone: 'normal' });
+  });
+
+  test('body fat changes in percentage points, and a decrease is good', () => {
+    const db = tempDb();
+    measure(db, 6, 35, 210);
+    measure(db, 6, 5, 205);
+    expect(tile(kpiTiles(db, ['withings'], NOW), 'bodyFat')).toMatchObject({
+      value: 20.5,
+      change: -0.5,
+      changeUnit: 'points',
+      tone: 'inverted',
+    });
   });
 
   test('a scale that reports only weight, or Withings not connected, gives no composition tiles', () => {
@@ -206,9 +218,9 @@ describe('change', () => {
     upsertDailyScores(db, { source: 'oura', day: day(35), sleep: 60 });
     const tiles = kpiTiles(db, ['withings', 'oura'], NOW);
     // The newest reading in each window: 76 against 80.
-    expect(tile(tiles, 'weight')).toMatchObject({ value: 76, change: -5, neutral: true, against: 'previous' });
+    expect(tile(tiles, 'weight')).toMatchObject({ value: 76, change: -5, tone: 'neutral', against: 'previous' });
     // A lone reading is its own 30-day average.
-    expect(tile(tiles, 'sleepScore')).toMatchObject({ value: 66, change: 0, neutral: false, against: 'average' });
+    expect(tile(tiles, 'sleepScore')).toMatchObject({ value: 66, change: 0, tone: 'normal', against: 'average' });
   });
 
   test('an empty previous window gives no change', () => {
@@ -291,4 +303,12 @@ test('percentChange is whole percent, and null with nothing to compare or a zero
   expect(percentChange(null, 100)).toBeNull();
   expect(percentChange(100, null)).toBeNull();
   expect(percentChange(100, 0)).toBeNull();
+});
+
+test('changeBetween in percentage points is one decimal, never -0, and null with a side missing', () => {
+  expect(changeBetween(20.5, 21, 'points')).toBe(-0.5);
+  expect(changeBetween(20.02, 20.04, 'points')).toBe(0);
+  expect(changeBetween(1, 0, 'points')).toBe(1);
+  expect(changeBetween(null, 21, 'points')).toBeNull();
+  expect(changeBetween(20.5, null, 'points')).toBeNull();
 });

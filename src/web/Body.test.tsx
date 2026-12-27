@@ -25,7 +25,9 @@ const COMPOSITION: BodyPage = {
         { day: '2026-05-06', value: 21 },
         { day: '2026-06-15', value: 20.5 },
       ],
-      change: change(-2),
+      change: change(-0.5),
+      changeUnit: 'points',
+      tone: 'inverted',
     },
     {
       id: 'muscleMass',
@@ -37,6 +39,8 @@ const COMPOSITION: BodyPage = {
         { day: '2026-06-15', value: 35.2 },
       ],
       change: change(1),
+      changeUnit: 'percent',
+      tone: 'normal',
     },
     {
       id: 'boneMass',
@@ -45,6 +49,8 @@ const COMPOSITION: BodyPage = {
       source: null,
       points: [{ day: '2026-06-15', value: 3.1 }],
       change: change(null),
+      changeUnit: 'percent',
+      tone: 'normal',
     },
   ],
 };
@@ -69,7 +75,9 @@ describe('body page', () => {
       expect(html).toContain(`role="img" aria-label="${label}"`);
     }
     expect(card(text, 'Body fat', 'Muscle mass')).toContain('20.5 %');
-    expect(card(text, 'Body fat', 'Muscle mass')).toContain('2 readings · 20.5–21.0 % · ▼ 2% over 90 days');
+    expect(card(text, 'Body fat', 'Muscle mass')).toContain('2 readings · 20.5–21.0 % · ▼ 0.5 pts over 90 days');
+    expect(html).toContain('<p class="change down inverted">▼ 0.5 pts over 90 days</p>');
+    expect(html).toContain('<p class="change up">▲ 1% over 90 days</p>');
     expect(card(text, 'Muscle mass', 'Bone mass')).toContain('from Withings');
     expect(card(text, 'Muscle mass', 'Bone mass')).toContain('35.2 kg');
     expect(card(text, 'Muscle mass', 'Bone mass')).toContain('▲ 1% over 90 days');
