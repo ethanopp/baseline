@@ -156,6 +156,18 @@ test('kindLabel shows a raw activity value as Title Case words', () => {
   for (const [kind, label] of cases) expect(kindLabel(kind)).toBe(label);
 });
 
+test("kindLabel reads a source's code names and acronyms as their plain words", () => {
+  const cases: [string, string][] = [
+    ['caesar', 'Row'],
+    ['caesar_bootcamp', 'Row Bootcamp'],
+    ['hiit', 'HIIT'],
+    ['Hiit', 'HIIT'],
+    ['strength_training', 'Strength Training'],
+    ['', ''],
+  ];
+  for (const [kind, label] of cases) expect(kindLabel(kind)).toBe(label);
+});
+
 test("displayName keeps a source's title and labels a bare activity", () => {
   expect(displayName(null, 'walking')).toBe('Walking');
   // Oura stores the raw activity as the name of an unlabelled workout.

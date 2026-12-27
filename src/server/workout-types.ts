@@ -76,9 +76,20 @@ export function muscleLoads(kind: string, title?: string | null): { from: 'title
 }
 
 /**
+ * Words a source uses that are not the plain word an owner reads, by lowercase word: Peloton's
+ * code name for its Row, and acronyms. Display only; matching is `nameKey` and ACTIVITIES.
+ */
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  caesar: 'Row',
+  hiit: 'HIIT',
+};
+
+/**
  * A source's raw activity value as Title Case words, for display only: `strengthTraining` and
- * `strength_training` read `Strength Training`. Each word's first letter is raised and the rest kept,
- * so an acronym such as `HIIT` survives. Never used for matching; that is `nameKey`.
+ * `strength_training` read `Strength Training`. A word in `KIND_WORDS` reads as listed there, so
+ * `caesar_bootcamp` reads `Row Bootcamp` and `hiit` reads `HIIT`. Every other word has its first
+ * letter raised and the rest kept, so an acronym such as `HIIT` survives. Never used for matching;
+ * that is `nameKey`.
  */
 export function kindLabel(kind: string): string {
   return kind
@@ -87,7 +98,9 @@ export function kindLabel(kind: string): string {
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/(^| )(\S)/g, (_, gap: string, c: string) => gap + c.toUpperCase());
+    .split(' ')
+    .map((word) => KIND_WORDS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 }
 
 /**
