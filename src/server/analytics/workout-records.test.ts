@@ -1,13 +1,25 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import type { Database } from 'bun:sqlite';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type WorkoutSummary, openDb, upsertWorkoutSummary } from '../db';
-import { writeSettings } from '../settings';
-import type { SourceId } from '../sources';
+import { createApp } from '../app';
+import { EVENT_TYPES, type WorkoutSummary, openDb, placeWorkouts, recordEvent, upsertDailyScores, upsertWorkoutSummary } from '../db';
+import { kindChoicePatch, readSettings, writeSettings } from '../settings';
+import { SOURCES, type SourceId } from '../sources';
+import { saveConnection } from '../sources/tokens';
 import { WARM_UP_KEY } from '../workout-types';
-import { connectedWorkoutTypes, connectedWorkouts, countedWorkouts, mergedWorkouts, workoutKinds } from './workout-records';
+import * as merge from './merge';
+import { NOW, applyHandChoices, seedMergeSessions } from './merge.fixture';
+import { overridesIn } from './measures';
+import {
+  connectedWorkoutTypes,
+  connectedWorkouts,
+  countedWorkouts,
+  mergedWorkoutList,
+  mergedWorkouts,
+  workoutKinds,
+} from './workout-records';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -224,6 +236,174 @@ describe('connectedWorkoutTypes', () => {
     expect(connectedWorkoutTypes(db, [])).toEqual([]);
     writeSettings(db, { excludedKinds: ['walking', 'strength'] });
     expect(connectedWorkoutTypes(db, ['peloton', 'tonal'])).toEqual(['strength', 'cardio']);
+  });
+});
+
+describe('the merge runs once per change of its inputs', () => {
+  // Taken before any spy replaces it: a fresh merge, uncounted.
+  const freshMerge = merge.mergeWorkouts;
+  const subsets: SourceId[][] = SOURCES.reduce<SourceId[][]>((acc, { id }) => [...acc, ...acc.map((s) => [...s, id])], [[]]);
+
+  /** What a merge made today from the inputs as stored: the records, ranks, placements and minimum length. */
+  function freshList(db: Database, connected: readonly SourceId[]) {
+    const all = connectedWorkouts(db, connected);
+    const records = db.query<merge.MergeRecord, string[]>(`SELECT * FROM ${all.sql} w`).all(...all.params);
+    const placements = new Map(
+      db
+        .query<{ source: string; vendor_id: string; grp: string }, []>('SELECT source, vendor_id, grp FROM workout_placements')
+        .all()
+        .filter((r) => connected.includes(r.source as SourceId))
+        .map((r) => [merge.recordKey(r.source, r.vendor_id), r.grp]),
+    );
+    return freshMerge(records, overridesIn(db), placements, readSettings(db).minWorkoutMinutes * 60);
+  }
+
+  /** Every column and its storage class, by id: a relation as the queries that count workouts see it. */
+  function cells(db: Database, r: { sql: string; params: string[] }) {
+    const columns = db.query<{ name: string }, []>(`SELECT name FROM pragma_table_info('workout_summaries')`).all().map((c) => c.name);
+    const all = [...columns, 'excluded', ...merge.MERGED_COLUMNS];
+    return db
+      .query<Record<string, unknown>, string[]>(
+        `SELECT ${all.map((c) => `w."${c}", typeof(w."${c}") AS "${c}:type"`).join(', ')} FROM ${r.sql} w ORDER BY w.id`,
+      )
+      .all(...r.params);
+  }
+
+  /** The relation as it was built before the cache: the fresh list, serialised and read back through json_each. */
+  function jsonRelation(db: Database, list: readonly merge.MergedWorkout[]) {
+    const stored = db.query<{ name: string }, []>(`SELECT name FROM pragma_table_info('workout_summaries')`).all().map((c) => c.name);
+    const columns = [...stored, 'excluded', ...merge.MERGED_COLUMNS];
+    return {
+      sql: `(SELECT ${columns.map((c) => `json_extract(value, '$.${c}') AS ${c}`).join(', ')} FROM json_each(?))`,
+      params: [JSON.stringify(list)],
+    };
+  }
+
+  /** The cached list and relation equal a fresh merge, values and storage classes alike. */
+  function expectFresh(db: Database, connected: readonly SourceId[]) {
+    const fresh = freshList(db, connected);
+    expect(mergedWorkoutList(db, connected)).toEqual(fresh);
+    expect(cells(db, mergedWorkouts(db, connected))).toEqual(cells(db, jsonRelation(db, fresh)));
+    const counted = countedWorkouts(db, connected);
+    expect(db.query(`SELECT id FROM ${counted.sql} w ORDER BY id`).all(...counted.params)).toEqual(
+      fresh.filter((w) => !w.excluded).map((w) => ({ id: w.id })).sort((a, b) => a.id.localeCompare(b.id)),
+    );
+  }
+
+  /** The merge sessions, with heart-rate series and fractional values, Oura, Peloton and Tonal connected. */
+  function seeded() {
+    const db = tempDb();
+    seedMergeSessions(db);
+    workout(db, 'oura', 'hr', 'Cycling', { ...hour(40), avgHr: 131.5, calories: 412.25, hrSeries: [[0, 120], [5, 133]] });
+    workout(db, 'peloton', 'hr', 'cycling', { ...hour(40), output: 250, distanceM: 15000.5, hrSeries: [[0, 121], [5, 134]] });
+    for (const source of ['oura', 'peloton', 'tonal']) {
+      db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, NOW.toISOString());
+    }
+    return db;
+  }
+  const connected: SourceId[] = ['oura', 'tonal', 'peloton'];
+  const appFor = (db: Database) =>
+    createApp({ db, env: {}, fetch: (() => Promise.reject(new Error('no vendor calls'))) as unknown as typeof fetch, now: () => NOW, sleep: async () => {} });
+  const READS = ['/api/workouts', '/api/kpis', '/api/strength', '/api/muscles', '/api/activity', '/api/weekly', '/api/cardio-effort', '/api/cardio'];
+
+  test('every workout-reading endpoint shares one merge; writes the merge does not read keep it', async () => {
+    const db = seeded();
+    const app = appFor(db);
+    const spy = spyOn(merge, 'mergeWorkouts');
+    try {
+      for (const path of READS) expect((await app.request(path)).status).toBe(200);
+      const id = mergedWorkoutList(db, connected).find((w) => w.members.length >= 2)!.id;
+      expect((await app.request(`/api/workouts/${encodeURIComponent(id)}`)).status).toBe(200);
+      expect(spy).toHaveBeenCalledTimes(1);
+
+      // The dashboard-opened event, a sync's bookkeeping and its daily scores are not merge inputs.
+      expect((await app.request('/api/opened', { method: 'POST' })).status).toBe(204);
+      recordEvent(db, EVENT_TYPES.dashboardOpened);
+      db.query('INSERT INTO sync_runs (source, started_at, finished_at, ok) VALUES (?, ?, ?, 1)').run('oura', NOW.toISOString(), NOW.toISOString());
+      upsertDailyScores(db, { source: 'oura', day: '2026-06-14', sleep: 80 });
+      for (const path of READS) await app.request(path);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('a write of each kind the merge reads makes the next read merge again, and it equals a fresh merge', async () => {
+    const db = seeded();
+    const app = appFor(db);
+    const at = (h: number) => hour(h);
+    const writes: [string, () => unknown][] = [
+      ['a synced summary', () => workout(db, 'oura', 'new1', 'Running', at(30))],
+      ['another summary part way through the sync', () => workout(db, 'peloton', 'new1', 'running', { ...at(30), output: 180 })],
+      ['raw UPDATE of a summary', () => db.run("UPDATE workout_summaries SET calories = 99.5 WHERE vendor_id = 'new1'")],
+      ['raw DELETE of a summary', () => db.run("DELETE FROM workout_summaries WHERE source = 'oura' AND vendor_id = 'new1'")],
+      ['minimum workout length', () => writeSettings(db, { minWorkoutMinutes: 40 })],
+      ['unticking a kind', () => writeSettings(db, kindChoicePatch(readSettings(db), 'walking', false))],
+      ['ticking it again', () => writeSettings(db, kindChoicePatch(readSettings(db), 'walking', true))],
+      ['a measure rank in Settings', () => writeSettings(db, { measureSources: { heartRate: ['peloton', 'oura'] } })],
+      [
+        'a measure rank through its endpoint',
+        () => app.request('/api/measure-sources/heartRate', { method: 'PUT', body: JSON.stringify({ order: ['oura', 'peloton'] }) }),
+      ],
+      ['raw settings SQL', () => db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('minWorkoutMinutes', '5')")],
+      ['placing workouts', () => applyHandChoices(db, { split: true })],
+      ['raw placement SQL', () => db.run('DELETE FROM workout_placements')],
+      [
+        'the split endpoint',
+        () => {
+          const id = mergedWorkoutList(db, connected).find((w) => w.members.length >= 2)!.id;
+          return app.request(`/api/workouts/${encodeURIComponent(id)}/split`, { method: 'POST' });
+        },
+      ],
+      [
+        'the merge endpoint',
+        () => app.request('/api/workouts/oura%3As4/merge', { method: 'POST', body: JSON.stringify({ with: 'peloton:s5' }) }),
+      ],
+    ];
+    await app.request('/api/workouts');
+    const spy = spyOn(merge, 'mergeWorkouts');
+    try {
+      for (const [name, write] of writes) {
+        const before = mergedWorkoutList(db, connected);
+        const runs = spy.mock.calls.length;
+        const answer = await write();
+        if (answer instanceof Response) expect({ name, status: answer.status }).toEqual({ name, status: 200 });
+        expect((await app.request('/api/workouts')).status).toBe(200);
+        await app.request('/api/kpis');
+        expect({ name, runs: spy.mock.calls.length - runs }).toEqual({ name, runs: 1 });
+        expectFresh(db, connected);
+        if (name.endsWith('endpoint') || name === 'placing workouts' || name.startsWith('a measure')) {
+          expect({ name, changed: mergedWorkoutList(db, connected) !== before }).toEqual({ name, changed: true });
+        }
+      }
+      // Connecting a source changes the connected set, and so the merge.
+      const runs = spy.mock.calls.length;
+      saveConnection(db, 'withings', { accessToken: 'a', refreshToken: 'r', expiresInS: 3600 }, NOW);
+      await app.request('/api/workouts');
+      expect(spy.mock.calls.length - runs).toBe(1);
+      expectFresh(db, [...connected, 'withings']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('equals a fresh merge for every combination of connected sources, before and after hand choices', () => {
+    const db = seeded();
+    for (const c of subsets) expectFresh(db, c);
+    applyHandChoices(db, { split: true, merge: true });
+    for (const c of subsets) expectFresh(db, c);
+    writeSettings(db, { excludedKinds: ['walking'] });
+    for (const c of subsets) expectFresh(db, c);
+  });
+
+  test('two databases share nothing', () => {
+    const a = seeded();
+    const b = tempDb();
+    workout(b, 'oura', 'only', 'Yoga');
+    expect(mergedWorkoutList(a, ['oura']).map((w) => w.id)).not.toContain('oura:only');
+    expect(mergedWorkoutList(b, ['oura']).map((w) => w.id)).toEqual(['oura:only']);
+    expectFresh(a, ['oura']);
+    expectFresh(b, ['oura']);
   });
 });
 
