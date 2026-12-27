@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { MeasureId, MeasureSources as Section } from '../server/analytics/measures';
 import type { SourceId } from '../server/sources';
 
-/** The ids with the one at `from` moved to end at `to` (clamped to the list). */
+/** The ids with the one at `from` moved so that it ends at index `to` (0 to the last index). */
 export function movedTo(ids: readonly SourceId[], from: number, to: number): SourceId[] {
   const next = [...ids];
   const [id] = next.splice(from, 1);
-  if (id !== undefined) next.splice(Math.max(0, Math.min(to, ids.length - 1)), 0, id);
+  if (id !== undefined) next.splice(to, 0, id);
   return next;
 }
 
@@ -15,9 +15,9 @@ export function moved(ids: readonly SourceId[], index: number, by: -1 | 1): Sour
   return movedTo(ids, index, index + by);
 }
 
-/** The row a pointer at `y` is over: how many row midpoints lie above it, within the list. */
-export function indexAt(mids: readonly number[], y: number): number {
-  return Math.max(0, Math.min(mids.filter((mid) => mid < y).length, mids.length - 1));
+/** Where the row held at `from` lands with the pointer at `y`: how many of the other rows' midpoints lie above it. */
+export function indexAt(mids: readonly number[], from: number, y: number): number {
+  return mids.filter((mid, j) => j !== from && mid < y).length;
 }
 
 /** A drag in progress: which row of which measure is held, the row it is over, and the rows' midpoints. */
@@ -118,7 +118,7 @@ export function MeasureSourcesView({
                       }}
                       onPointerMove={(e) => {
                         if (!held) return;
-                        const over = indexAt(held.mids, e.clientY);
+                        const over = indexAt(held.mids, held.from, e.clientY);
                         if (over !== held.over) onDrag({ ...held, over });
                       }}
                       onPointerUp={() => {
