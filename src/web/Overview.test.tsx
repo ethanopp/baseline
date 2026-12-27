@@ -180,10 +180,10 @@ describe('every combination of sources', () => {
     // where one has workouts with muscles (Tonal's recorded sets here), on the left; a lone card fills the row.
     expect(html.includes('Cardio effort')).toBe(on(['peloton']));
     expect(html.includes('Muscle load')).toBe(on(['tonal']));
-    const pair = html.split('<div class="overview-pair">')[1]?.split('</section></div>')[0] ?? '';
+    const pair = html.split('<div class="card-pair">')[1]?.split('</section></div>')[0] ?? '';
     if (on(['tonal'])) expect(pair.startsWith('<section class="card muscles"')).toBe(true);
     if (on(['peloton']) && !on(['tonal'])) {
-      expect(html).toMatch(/<div class="overview-pair"><section class="card cardio"[^]*<\/section><\/div>/);
+      expect(html).toMatch(/<div class="card-pair"><section class="card cardio"[^]*<\/section><\/div>/);
       expect(pair).not.toContain('</section>');
     }
     if (on(['tonal']) && !on(['peloton'])) expect(pair.split('</section>')).toHaveLength(1);
@@ -374,7 +374,7 @@ describe('layout', () => {
     const html = renderToString(
       <Overview kpis={kpis} units="kg" anyConnected activity={year()} soreness={slot('soreness')} cardio={slot('cardio')} />,
     );
-    const order = ['Key figures', 'aria-label="Activity"', 'overview-pair', 'soreness-slot', 'cardio-slot'].map((s) => at(html, s));
+    const order = ['Key figures', 'aria-label="Activity"', 'card-pair', 'soreness-slot', 'cardio-slot'].map((s) => at(html, s));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(html).not.toContain('Sources');
@@ -382,8 +382,8 @@ describe('layout', () => {
 
   test('no pair row without cards; a lone card is the row\'s only child', () => {
     const none = renderToString(<Overview kpis={kpis} units="kg" anyConnected activity={null} />);
-    expect(none).not.toContain('overview-pair');
+    expect(none).not.toContain('card-pair');
     const lone = renderToString(<Overview kpis={kpis} units="kg" anyConnected activity={null} cardio={slot('cardio')} />);
-    expect(lone).toContain('<div class="overview-pair"><section class="card">cardio-slot</section></div>');
+    expect(lone).toContain('<div class="card-pair"><section class="card">cardio-slot</section></div>');
   });
 });

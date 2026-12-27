@@ -58,7 +58,7 @@ export function OverviewLayout({ kpis, activity, soreness, cardio }: Slots) {
       {kpis}
       {activity}
       {(soreness || cardio) && (
-        <div className="overview-pair">
+        <div className="card-pair">
           {soreness}
           {cardio}
         </div>

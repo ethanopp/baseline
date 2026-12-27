@@ -114,12 +114,21 @@ function StrengthPageView() {
   );
 }
 
+/** The fitness trend beside the Overview's weekly effort card, from the same cached read. */
 function CardioView() {
   const cardio = useQuery(queries.cardio);
+  const effort = useQuery(queries.cardioEffort);
   return (
-    <Loaded label="Cardio" results={[cardio]}>
-      {(c) => <Cardio data={c} />}
-    </Loaded>
+    <div className="card-pair">
+      <Loaded label="Fitness trend" results={[cardio]}>
+        {(c) => <Cardio data={c} />}
+      </Loaded>
+      {effort.data !== null && (
+        <Loaded label="Cardio effort" results={[effort]}>
+          {(e) => e && <CardioEffortCard data={e} />}
+        </Loaded>
+      )}
+    </div>
   );
 }
 

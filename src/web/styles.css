@@ -426,15 +426,15 @@ button:disabled {
   color: var(--increase);
 }
 
-/* Two half-width cards; an empty slot collapses, so a lone card fills the row, and they stack on a phone. */
-.overview-pair {
+/* Two half-width cards (Overview, Cardio); an empty slot collapses, so a lone card fills the row, and they stack on a phone. */
+.card-pair {
   display: grid;
   gap: 16px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   min-width: 0;
 }
 
-/* The cardio effort card: everything shrinks to the card, and the chart scales by its viewBox. */
+/* The cardio cards: everything shrinks to the card, and the chart scales by its viewBox. */
 .cardio {
   display: flex;
   flex-direction: column;
@@ -519,7 +519,7 @@ button:disabled {
 }
 
 /* On the Overview the chart's height is capped and its drawing letterboxed, so the axis text keeps its size. */
-.overview-pair .cardio-chart {
+.page.wide .cardio-chart {
   max-height: 190px;
 }
 
@@ -551,20 +551,6 @@ button:disabled {
 
 .cardio-chart .dot {
   fill: var(--text);
-}
-
-/* The Cardio page's weekly bars; the week in progress is faded. */
-.cardio-chart .bar {
-  fill: var(--accent);
-}
-
-.cardio-chart .bar.current {
-  fill-opacity: 0.5;
-}
-
-.cardio-chart .value {
-  fill: var(--text);
-  font-size: 10px;
 }
 
 .week-target {
@@ -641,12 +627,12 @@ button:disabled {
 
 /* On the Overview the figures are smaller, letterboxed by their viewBox, with the level tags beside
    them on a computer and below them on a phone. */
-.overview-pair .muscle-figure {
+.page.wide .muscle-figure {
   max-height: 260px;
 }
 
 @media (min-width: 1240px) {
-  .overview-pair .muscle-body {
+  .page.wide .muscle-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;

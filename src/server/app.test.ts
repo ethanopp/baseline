@@ -660,39 +660,40 @@ describe('workout types', () => {
     expect(await (await app.request('/api/workout-types')).json()).toEqual(['cardio']);
   });
 
-  test('/api/cardio gives the Cardio page: 12 weeks, the three ranges, counted workouts only', async () => {
+  test('/api/cardio gives the Cardio page: the three ranges, a line per type with enough counted workouts', async () => {
     const db = openDb(tempDir());
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
-    upsertWorkoutSummary(db, {
-      source: 'oura',
-      vendorId: 'w1',
-      startedAt: new Date(NOW.getTime() - 600_000).toISOString(),
-      endedAt: NOW.toISOString(),
-      kind: 'walking',
-      workoutType: 'cardio',
-      name: null,
-      durationS: 600,
-      calories: null,
-      distanceM: null,
-      avgHr: null,
-      maxHr: null,
-      output: null,
-      effort: null,
-      custom: null,
-      program: null,
-      exerciseCount: null,
-      volumeKg: null,
-      hrSeries: null,
-      intensity: null,
-    });
+    for (const [i, output] of [200, 220, 240].entries()) {
+      const start = NOW.getTime() - (i * 7 + 1) * 86_400_000;
+      upsertWorkoutSummary(db, {
+        source: 'oura',
+        vendorId: `w${i}`,
+        startedAt: new Date(start).toISOString(),
+        endedAt: new Date(start + 600_000).toISOString(),
+        kind: 'walking',
+        workoutType: 'cardio',
+        name: null,
+        durationS: 600,
+        calories: null,
+        distanceM: null,
+        avgHr: 100,
+        maxHr: null,
+        output,
+        effort: null,
+        custom: null,
+        program: null,
+        exerciseCount: null,
+        volumeKg: null,
+        hrSeries: null,
+        intensity: null,
+      });
+    }
     const app = createApp(ctxFor(db));
     const page = (await (await app.request('/api/cardio')).json()) as CardioPage;
-    expect(page.weeks).toHaveLength(12);
-    expect(page.weeks.at(-1)?.workouts).toBe(1);
-    expect(page.hasOutput).toBe(false);
     expect(page.ranges.map((r) => r.id)).toEqual(['30d', '90d', '1y']);
-    expect(page.disciplines['30d']).toEqual([{ key: 'walking', label: 'Walking', durationS: 600, workouts: 1 }]);
-    expect(page.recent.map((r) => r.id)).toEqual(['oura:w1']);
+    expect(page.types).toEqual([{ key: 'walking', label: 'Walking' }]);
+    expect(page.lines['30d'].perBeat.map((l) => [l.key, l.workouts])).toEqual([['walking', 3]]);
+    expect(page.lines['30d'].pace).toEqual([]);
   });
 });
 
