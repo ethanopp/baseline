@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
+import { cardioFigures } from '../server/analytics/cardio';
 import type { Settings } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import { createQueryClient, queries } from './api';
@@ -28,7 +29,7 @@ const EXPECTED: Record<PageId, string[]> = {
   // `movement` is asked for once the list names one to show.
   movements: ['effortByMovement', 'movement', 'movements', 'settings'],
   strength: ['settings', 'strength'],
-  cardio: ['cardio'],
+  cardio: ['cardio', 'cardioEffort'],
   workouts: ['settings', 'workouts'],
 };
 
@@ -86,4 +87,18 @@ test('a failed read shows on its own card only; the other cards show their figur
   expect(html).toContain('<h2 class="label">Sources</h2>');
   expect(html).toContain('<h2 class="label">Weight</h2>');
   expect(html).not.toContain('Loading');
+});
+
+test("the Cardio page shows the fitness trend beside the Overview's weekly effort card, from the same cached read", () => {
+  const client = createQueryClient();
+  client.setQueryData(queries.cardio.queryKey, cardioFigures([], new Map(), '2026-12-27'));
+  client.setQueryData(queries.cardioEffort.queryKey, { weeks: [], needsMaxHeartRate: true });
+  const html = render(client, <PageView id="cardio" report={() => {}} />);
+  expect(html).toMatch(/^<div class="card-pair"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">/);
+
+  // As on the Overview, the effort card is absent when the server says it has nothing to show.
+  client.setQueryData(queries.cardioEffort.queryKey, null);
+  const without = render(client, <PageView id="cardio" report={() => {}} />);
+  expect(without).toContain('aria-label="Fitness trend"');
+  expect(without).not.toContain('Cardio effort');
 });

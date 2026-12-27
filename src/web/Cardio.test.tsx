@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
-import { type CardioRangeId, type CardioRow, cardioFigures, cardioPage } from '../server/analytics/cardio';
+import { type CardioRow, cardioFigures, cardioPage, type FitnessMetricId } from '../server/analytics/cardio';
 import { addDays, openDb, upsertWorkoutSummary } from '../server/db';
 import { SOURCES, type SourceId } from '../server/sources';
-import { CardioView } from './Cardio';
+import { CardioView, type CardioViewProps } from './Cardio';
+import { SeriesPills } from './SeriesPills';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -42,12 +43,15 @@ const row = (source: SourceId, daysAgo: number, extra: Partial<CardioRow> = {}):
   ...extra,
 });
 
-/** Oura and Peloton: a ride today with output, a run 8 days ago, a walk 40 days ago, a walk 200 days ago. */
+/** Rides and runs with output and heart rate over the last 30 days, and a run 60 days ago; only the runs have distance. */
 const ROWS: CardioRow[] = [
-  row('peloton', 0, { name: 'Power Zone Ride', durationS: 2700, output: 412, avgHr: 141.4, distanceM: 21_300 }),
-  row('oura', 8, { kind: 'running', durationS: 1500 }),
-  row('oura', 40, { kind: 'walking', durationS: 3600 }),
-  row('oura', 200, { kind: 'walking', durationS: 7200 }),
+  row('peloton', 29, { output: 200, avgHr: 100 }),
+  row('peloton', 22, { output: 220, avgHr: 110 }),
+  row('peloton', 8, { output: 240, avgHr: 100 }),
+  row('oura', 28, { kind: 'running', output: 100, avgHr: 125, distanceM: 5000, durationS: 1500 }),
+  row('oura', 21, { kind: 'running', output: 110, avgHr: 125, distanceM: 5000, durationS: 1350 }),
+  row('oura', 7, { kind: 'running', output: 90, avgHr: 125, distanceM: 5000, durationS: 1500 }),
+  row('oura', 60, { kind: 'running', output: 90, avgHr: 125, distanceM: 5000, durationS: 1500 }),
 ];
 const LABELS = new Map([
   ['cycling', 'Cycling'],
@@ -55,8 +59,20 @@ const LABELS = new Map([
   ['walking', 'Walking'],
 ]);
 
-const render = (rows: CardioRow[], range: CardioRangeId = '90d') =>
-  renderToString(<CardioView data={cardioFigures(rows, LABELS, TODAY)} range={range} onRange={() => {}} />);
+const DATA = cardioFigures(ROWS, LABELS, TODAY);
+const render = (props: Partial<CardioViewProps> = {}) =>
+  renderToString(
+    <CardioView
+      data={DATA}
+      range="30d"
+      metric="perBeat"
+      hidden={[]}
+      onRange={() => {}}
+      onMetric={() => {}}
+      onToggle={() => {}}
+      {...props}
+    />,
+  );
 
 const text = (html: string) =>
   html
@@ -65,89 +81,115 @@ const text = (html: string) =>
     .replace(/&#x27;/g, "'")
     .replace(/\s+/g, ' ');
 
-/** One section's markup, by its aria-label. */
-const section = (html: string, label: string) => {
-  const start = html.indexOf(`aria-label="${label}"`);
-  if (start < 0) throw new Error(`no section ${label}`);
-  return html.slice(start, html.indexOf('</section>', start));
-};
+/** The pills: each one's label, whether it is pressed, and its dot's tone. */
+const pills = (html: string) =>
+  [...html.matchAll(/<button type="button" aria-pressed="(\w+)"><span class="series-dot (tone-\d)"[^>]*><\/span>([^<]+)<\/button>/g)].map(
+    (m) => [m[3], m[1], m[2]],
+  );
+/** The tone of every line the chart draws. */
+const paths = (html: string) => [...html.matchAll(/<g class="(tone-\d)">/g)].map((m) => m[1]);
+/** Every point's y, line by line, to tell one set of lines from another. */
+const shape = (html: string) => [...html.matchAll(/<path class="line" d="([^"]+)"/g)].map((m) => m[1]);
 
-/** The figures drawn above the bars of a chart, oldest week first. */
-const barValues = (html: string) => [...html.matchAll(/<text class="value"[^>]*>(\d+)<\/text>/g)].map((m) => Number(m[1]));
+type Clickable = ReactElement<{ 'aria-label'?: string; onClick?: () => void; onChange?: (e: { target: { value: string } }) => void; children?: ReactNode }>;
+/** The native elements of a type in a rendered tree, found without a DOM. */
+const find = (node: ReactNode, type: unknown): Clickable[] => {
+  if (Array.isArray(node)) return node.flatMap((n) => find(n, type));
+  if (!isValidElement<{ children?: ReactNode }>(node)) return [];
+  const own = node.type === type ? [node as Clickable] : [];
+  return [...own, ...find(node.props.children, type)];
+};
+const tree = (props: Partial<CardioViewProps>) =>
+  CardioView({
+    data: DATA,
+    range: '30d',
+    metric: 'perBeat',
+    hidden: [],
+    onRange: () => {},
+    onMetric: () => {},
+    onToggle: () => {},
+    ...props,
+  });
 
 describe('Cardio', () => {
-  test('(a) workouts per week: twelve bars, one figure per week, this week last', () => {
-    const chart = section(render(ROWS), 'Workouts per week');
-    expect(barValues(chart)).toEqual([0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1]);
-    expect(chart.match(/<rect class="bar( current)?"/g)).toHaveLength(12);
-    expect(chart).toContain('<rect class="bar current"');
-    expect(text(chart)).toContain('This wk');
+  test('a pill and a line per type with enough workouts, coloured in the order of the types', () => {
+    expect(DATA.types.map((t) => t.key)).toEqual(['running', 'cycling']);
+    const html = render();
+    expect(pills(html)).toEqual([
+      ['Running', 'true', 'tone-1'],
+      ['Cycling', 'true', 'tone-2'],
+    ]);
+    expect(paths(html)).toEqual(['tone-1', 'tone-2']);
+    expect(html).toContain('aria-label="Per heartbeat, percent change over 30 days: Running, Cycling"');
+    expect(text(html)).toContain('+20%');
   });
 
-  test('(b) output per week only for weeks that report it', () => {
-    const chart = section(render(ROWS), 'Output per week');
-    expect(text(chart)).toContain('Output per week (kJ)');
-    expect(barValues(chart)).toEqual([412]);
+  test('hiding a type removes its line and keeps its pill, unpressed; hiding every one says so', () => {
+    const html = render({ hidden: ['running'] });
+    expect(pills(html)).toEqual([
+      ['Running', 'false', 'tone-1'],
+      ['Cycling', 'true', 'tone-2'],
+    ]);
+    expect(paths(html)).toEqual(['tone-2']);
+    expect(text(render({ hidden: ['running', 'cycling'] }))).toContain('Every line is hidden');
+    // A pill's click (SeriesPills' own test presses them) asks to toggle its type.
+    const toggled: string[] = [];
+    const [group] = find(tree({ onToggle: (k) => toggled.push(k) }), SeriesPills) as unknown as ReactElement<{ onToggle: (k: string) => void }>[];
+    group?.props.onToggle('cycling');
+    expect(toggled).toEqual(['cycling']);
   });
 
-  test('(b) no source reports output: no output card, and no zero output anywhere', () => {
-    const html = render(ROWS.map((r) => ({ ...r, output: null })));
-    expect(html).not.toContain('Output per week');
-    expect(text(html)).not.toContain('kJ');
+  test('the metric switch: a button per metric, the chosen one pressed; pace lacks the type without distance', () => {
+    const asked: string[] = [];
+    const buttons = find(tree({ onMetric: (m) => asked.push(m) }), 'button');
+    expect(buttons.map((b) => b.props.children)).toEqual(['Per heartbeat', 'Output', 'Pace']);
+    for (const b of buttons) b.props.onClick?.();
+    expect(asked).toEqual(['perBeat', 'output', 'pace']);
+
+    const perBeat = render();
+    const output = render({ metric: 'output' });
+    expect(shape(output)).not.toEqual(shape(perBeat));
+    const pace = render({ metric: 'pace' });
+    expect(pills(pace)).toEqual([['Running', 'true', 'tone-1']]);
+    expect(pace).toContain('lower is faster');
+    expect(pace).toContain('aria-pressed="true">Pace</button>');
   });
 
-  test('(c) the range changes time by discipline between 30, 90 and 365 days', () => {
-    const rows = (range: CardioRangeId) =>
-      text(section(render(ROWS, range), 'Time by discipline')).replace(/.*1 year /, '').trim();
-    expect(rows('30d')).toBe('Cycling 45 min 1 workout Running 25 min 1 workout');
-    expect(rows('90d')).toBe('Walking 1 h 0 min 1 workout Cycling 45 min 1 workout Running 25 min 1 workout');
-    expect(rows('1y')).toBe('Walking 3 h 0 min 2 workouts Cycling 45 min 1 workout Running 25 min 1 workout');
-    const select = section(render(ROWS), 'Time by discipline');
-    expect([...select.matchAll(/<option value="(\w+)"/g)].map((m) => m[1])).toEqual(['30d', '90d', '1y']);
-  });
-
-  test('(c) choosing a range in the selector asks for it', () => {
-    type Select = ReactElement<{ 'aria-label'?: string; onChange: (e: { target: { value: string } }) => void }>;
-    /** The range select in a rendered tree, found without a DOM. */
-    const find = (node: ReactNode): Select[] => {
-      if (Array.isArray(node)) return node.flatMap(find);
-      if (!isValidElement<{ children?: ReactNode }>(node)) return [];
-      const own = node.type === 'select' ? [node as Select] : [];
-      return [...own, ...find(node.props.children)];
-    };
-    const asked: CardioRangeId[] = [];
-    const tree = CardioView({ data: cardioFigures(ROWS, LABELS, TODAY), range: '90d', onRange: (id) => asked.push(id) });
-    const [select] = find(tree);
+  test('the range choice asks for a range, and a range changes the points', () => {
+    const asked: string[] = [];
+    const [select] = find(tree({ onRange: (id) => asked.push(id) }), 'select');
     expect(select?.props['aria-label']).toBe('Range');
-    select?.props.onChange({ target: { value: '30d' } });
-    select?.props.onChange({ target: { value: '1y' } });
-    expect(asked).toEqual(['30d', '1y']);
+    select?.props.onChange?.({ target: { value: '1y' } });
+    expect(asked).toEqual(['1y']);
+    expect(shape(render({ range: '90d' }))).not.toEqual(shape(render()));
   });
 
-  test('(c) an empty range says so', () => {
-    expect(text(render([row('oura', 200, { kind: 'walking' })], '30d'))).toContain('No cardio workouts in this range');
+  test('no type with enough workouts: a note saying what is missing, no pills, no chart', () => {
+    const empty = (metric: FitnessMetricId) =>
+      text(renderToString(
+        <CardioView data={cardioFigures(ROWS.slice(0, 2), LABELS, TODAY)} range="30d" metric={metric} hidden={[]} onRange={() => {}} onMetric={() => {}} onToggle={() => {}} />,
+      ));
+    expect(empty('perBeat')).toContain('Not enough cardio workouts with output and heart rate in this range');
+    expect(empty('output')).toContain('Not enough cardio workouts with output in this range');
+    expect(empty('pace')).toContain('Not enough cardio workouts with distance in this range');
+    expect(empty('perBeat')).not.toContain('Workout types');
   });
 
-  test('(d) recent workouts: name, discipline, date, duration, distance, heart rate, output and source', () => {
-    const list = text(section(render(ROWS), 'Recent cardio workouts'));
-    expect(list).toContain('Power Zone Ride Cycling 45 min 21.3 km 141 bpm 412 kJ Jun 14 Peloton');
-    expect(list).toContain('Running Running 25 min Jun 6 Oura');
-    expect(list.indexOf('Power Zone Ride')).toBeLessThan(list.indexOf('Running Running'));
+  test('none of the old counts: no weekly bars, no time by discipline, no recent list', () => {
+    const html = text(render());
+    for (const gone of ['Workouts per week', 'Output per week', 'Time by discipline', 'Recent cardio workouts']) {
+      expect(html).not.toContain(gone);
+    }
   });
 
-  test('at 390 px wide: nothing sets a width wider than the card, the charts scale by viewBox', async () => {
+  test('at 390 px wide: nothing sets a width wider than the card, and no inline style', async () => {
     const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
     const cardioRules = [...css.matchAll(/\.cardio[\w-]*[^{]*\{([^}]*)\}/g)].map((m) => m[1] ?? '');
     expect(cardioRules.length).toBeGreaterThan(5);
     for (const body of cardioRules) {
       for (const [, px] of body.matchAll(/(?:^|\s)(?:min-)?width:\s*(\d+)px/g)) expect(Number(px)).toBeLessThanOrEqual(358);
     }
-    const html = render(ROWS);
-    expect(html).not.toContain('style=');
-    for (const svg of html.match(/<svg class="cardio-chart"[^>]*>/g) ?? []) {
-      expect(svg).toContain('viewBox=');
-      expect(svg).toContain('width="100%"');
-    }
+    expect(render()).not.toContain('style=');
   });
 });
 
@@ -156,35 +198,42 @@ const IDS: SourceId[] = SOURCES.map((s) => s.id);
 const COMBOS: SourceId[][] = IDS.reduce<SourceId[][]>((acc, id) => [...acc, ...acc.map((c) => [...c, id])], [[]]);
 
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected: %s', (_, connected) => {
-  test('renders, and lists only connected sources', () => {
+  test('renders, with a line only for the connected sources', () => {
     const db = tempDb();
     for (const [i, source] of IDS.entries()) {
-      // An hour apart, so no two are one session.
-      const start = Date.parse(noonOf(TODAY)) - (i + 1) * 3_600_000;
-      upsertWorkoutSummary(db, {
-        source,
-        vendorId: source,
-        startedAt: new Date(start).toISOString(),
-        endedAt: new Date(start + 600_000).toISOString(),
-        kind: 'cycling',
-        workoutType: 'cardio',
-        name: `${source} ride`,
-        durationS: 600,
-        calories: null,
-        distanceM: null,
-        avgHr: null,
-        maxHr: null,
-        output: null,
-        effort: null,
-        custom: null,
-        program: null,
-        exerciseCount: null,
-        volumeKg: null,
-        hrSeries: null,
-        intensity: null,
-      });
+      // Each source's own kind, three days running, an hour apart from the others, so no two are one session.
+      for (const day of [1, 2, 3]) {
+        const start = Date.parse(noonOf(addDays(TODAY, -day))) - (i + 1) * 3_600_000;
+        upsertWorkoutSummary(db, {
+          source,
+          vendorId: `${source}-${day}`,
+          startedAt: new Date(start).toISOString(),
+          endedAt: new Date(start + 600_000).toISOString(),
+          kind: source,
+          workoutType: 'cardio',
+          name: null,
+          durationS: 600,
+          calories: null,
+          distanceM: null,
+          avgHr: 120,
+          maxHr: null,
+          output: 100 + day,
+          effort: null,
+          custom: null,
+          program: null,
+          exerciseCount: null,
+          volumeKg: null,
+          hrSeries: null,
+          intensity: null,
+        });
+      }
     }
-    const html = text(renderToString(<CardioView data={cardioPage(db, connected, NOW)} range="30d" onRange={() => {}} />));
-    for (const id of IDS) expect(html.includes(`${id} ride`)).toBe(connected.includes(id));
+    const data = cardioPage(db, connected, NOW);
+    expect(data.types.map((t) => t.key).sort()).toEqual([...connected].sort());
+    const html = renderToString(
+      <CardioView data={data} range="30d" metric="perBeat" hidden={[]} onRange={() => {}} onMetric={() => {}} onToggle={() => {}} />,
+    );
+    expect(pills(html)).toHaveLength(connected.length);
+    if (connected.length === 0) expect(text(html)).toContain('Not enough cardio workouts');
   });
 });

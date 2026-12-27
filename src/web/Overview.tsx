@@ -28,7 +28,7 @@ export function OverviewLayout({ kpis, heatmap, soreness, cardio, sources }: Slo
       {kpis}
       {heatmap}
       {(soreness || cardio) && (
-        <div className="overview-pair">
+        <div className="card-pair">
           {soreness}
           {cardio}
         </div>

@@ -414,15 +414,15 @@ button:disabled {
   color: var(--increase);
 }
 
-/* Two half-width cards; an empty slot collapses, so a lone card fills the row, and they stack on a phone. */
-.overview-pair {
+/* Two half-width cards (Overview, Cardio); an empty slot collapses, so a lone card fills the row, and they stack on a phone. */
+.card-pair {
   display: grid;
   gap: 16px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   min-width: 0;
 }
 
-/* The cardio effort card: everything shrinks to the card, and the chart scales by its viewBox. */
+/* The cardio cards: everything shrinks to the card, and the chart scales by its viewBox. */
 .cardio {
   display: flex;
   flex-direction: column;
@@ -519,20 +519,6 @@ button:disabled {
 
 .cardio-chart .dot {
   fill: var(--text);
-}
-
-/* The Cardio page's weekly bars; the week in progress is faded. */
-.cardio-chart .bar {
-  fill: var(--accent);
-}
-
-.cardio-chart .bar.current {
-  fill-opacity: 0.5;
-}
-
-.cardio-chart .value {
-  fill: var(--text);
-  font-size: 10px;
 }
 
 .week-target {

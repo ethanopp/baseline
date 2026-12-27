@@ -3,16 +3,18 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addDays, openDb, upsertWorkoutSummary, weekStart } from '../db';
+import { addDays, openDb, upsertWorkoutSummary } from '../db';
 import { type MaxHeartRate, writeSettings } from '../settings';
 import { CARDIO_ZONES } from './cardio-zones';
 import type { SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
 import {
-  CARDIO_WEEKS,
   CHART_WEEKS,
+  type CardioPage,
+  type CardioRangeId,
   type CardioRow,
-  RECENT_CARDIO,
+  FITNESS_MIN_WORKOUTS,
+  type FitnessMetricId,
   cardioEffort,
   cardioFigures,
   cardioPage,
@@ -338,112 +340,148 @@ describe('cardioEffort', () => {
 });
 
 describe('cardioFigures', () => {
-  /** TODAY is a Sunday, so this week holds only today; the chart's first week is 11 Sundays back. */
-  const at = (day: string, time: string) => new Date(`${day}T${time}:00`).toISOString();
   const LABELS = new Map([
     ['cycling', 'Cycling'],
     ['running', 'Running'],
-    ['walking', 'Walking'],
+    ['rowing', 'Rowing'],
   ]);
+  /** A day `n` days before today. 30 days runs from ago(29), so its 7-day steps start at ago(29), ago(22), ago(15), ago(8), ago(1). */
+  const ago = (n: number) => addDays(TODAY, -n);
+  const w = (kind: string, daysAgo: number, output: number | null, avgHr: number | null, extra: Partial<CardioRow> = {}) =>
+    row('peloton', ago(daysAgo), null, { kind, output, avgHr, ...extra });
+  const page = (rows: CardioRow[]) => cardioFigures(rows, LABELS, TODAY);
+  const points = (p: CardioPage, range: CardioRangeId, metric: FitnessMetricId) =>
+    Object.fromEntries(p.lines[range][metric].map((l) => [l.key, l.points.map((pt) => [pt.day, pt.value])]));
 
-  /** Oura and Peloton cardio over the last year; only Peloton reports output. */
-  function fixture(): CardioRow[] {
-    return [
-      // Today, in the week in progress.
-      row('peloton', TODAY, null, { kind: 'Cycling', durationS: 1800, output: 300, name: 'Ride' }),
-      // Saturday 23:00 and Sunday 00:30: adjacent weeks.
-      row('oura', addDays(TODAY, -8), null, { startedAt: at(addDays(TODAY, -8), '23:00'), kind: 'running', durationS: 1200 }),
-      row('oura', addDays(TODAY, -7), null, { startedAt: at(addDays(TODAY, -7), '00:30'), kind: 'cycling', durationS: 600 }),
-      row('peloton', addDays(TODAY, -7), null, { kind: 'Cycling', durationS: 2400, output: 450 }),
-      // 40 days ago: in 90 days and 1 year, not 30.
-      row('oura', addDays(TODAY, -40), null, { kind: 'walking', durationS: 3600 }),
-      // 200 days ago: only in 1 year, and long before the 12 weeks.
-      row('oura', addDays(TODAY, -200), null, { kind: 'walking', durationS: 7200 }),
-      // No known duration: counted per week, left out of discipline time.
-      row('oura', weeksAgo(3), null, { kind: 'running', durationS: null }),
-    ];
-  }
-
-  test('(a) workouts per week: 12 Sunday weeks ending with this one, Saturday night and Sunday morning apart', () => {
-    const page = cardioFigures(fixture(), LABELS, TODAY);
-    expect(page.weeks).toHaveLength(CARDIO_WEEKS);
-    expect(page.weeks[0]).toMatchObject({ start: weeksAgo(CARDIO_WEEKS - 1), end: addDays(weeksAgo(CARDIO_WEEKS - 1), 6) });
-    const counts = Object.fromEntries(page.weeks.map((w) => [w.start, w.workouts]));
-    expect(counts).toEqual({
-      ...Object.fromEntries(page.weeks.map((w) => [w.start, 0])),
-      [TODAY]: 1,
-      [weeksAgo(1)]: 2,
-      [weeksAgo(2)]: 1,
-      [weeksAgo(3)]: 1,
-      [weekStart(addDays(TODAY, -40))]: 1,
-    });
-    // The workout 200 days ago is before the first week.
-    expect(page.weeks.reduce((n, w) => n + w.workouts, 0)).toBe(6);
-  });
-
-  test('(b) output per week sums the workouts that report it; a week with none has no output', () => {
-    const page = cardioFigures(fixture(), LABELS, TODAY);
-    expect(page.hasOutput).toBe(true);
-    expect(page.weeks.map((w) => w.output)).toEqual([...Array(CARDIO_WEEKS - 2).fill(null), 450, 300]);
-  });
-
-  test('(b) no workout reports output: no output anywhere, never zeros', () => {
-    const page = cardioFigures(
-      fixture().map((r) => ({ ...r, output: null })),
-      LABELS,
-      TODAY,
-    );
-    expect(page.hasOutput).toBe(false);
-    expect(page.weeks.every((w) => w.output === null)).toBe(true);
-  });
-
-  test("(c) time per discipline differs per range, longest first; 'Cycling' and 'cycling' are one", () => {
-    const page = cardioFigures(fixture(), LABELS, TODAY);
-    expect(page.ranges.map((r) => [r.id, r.since])).toEqual([
-      ['30d', addDays(TODAY, -29)],
-      ['90d', addDays(TODAY, -89)],
-      ['1y', addDays(TODAY, -364)],
+  test('output per heartbeat, a line per type, as whole percent change from the first step', () => {
+    const p = page([
+      w('cycling', 29, 200, 100),
+      w('cycling', 22, 220, 100),
+      w('cycling', 15, 210, 100),
+      w('Running', 29, 100, 125),
+      w('running', 22, 110, 125),
+      w('running', 8, 90, 125),
     ]);
-    expect(page.disciplines['30d']).toEqual([
-      { key: 'cycling', label: 'Cycling', durationS: 4800, workouts: 3 },
-      { key: 'running', label: 'Running', durationS: 1200, workouts: 2 },
-    ]);
-    expect(page.disciplines['90d']).toEqual([
-      { key: 'cycling', label: 'Cycling', durationS: 4800, workouts: 3 },
-      { key: 'walking', label: 'Walking', durationS: 3600, workouts: 1 },
-      { key: 'running', label: 'Running', durationS: 1200, workouts: 2 },
-    ]);
-    expect(page.disciplines['1y']).toEqual([
-      { key: 'walking', label: 'Walking', durationS: 10800, workouts: 2 },
-      { key: 'cycling', label: 'Cycling', durationS: 4800, workouts: 3 },
-      { key: 'running', label: 'Running', durationS: 1200, workouts: 2 },
-    ]);
-  });
-
-  test('(d) the 20 newest, newest first, from every source', () => {
-    const rows = Array.from({ length: RECENT_CARDIO + 1 }, (_, i) =>
-      row(i % 2 ? 'oura' : 'peloton', addDays(TODAY, -i), null, { kind: 'cycling' }),
-    );
-    const recent = cardioFigures(rows, LABELS, TODAY).recent;
-    expect(recent.map((r) => r.id)).toEqual(rows.slice(0, RECENT_CARDIO).map((r) => r.id));
-    expect(recent[0]).toMatchObject({ source: 'peloton', sourceLabel: 'Peloton', name: 'Cycling', discipline: 'Cycling' });
-    expect(recent[1]).toMatchObject({ source: 'oura', sourceLabel: 'Oura' });
-    // A source's title is kept; a kind missing from the labels is shown as its Title Case label.
-    const [titled, bare] = cardioFigures(
-      [
-        row('peloton', TODAY, null, { kind: 'running', name: '30 min Hip Hop Run' }),
-        row('oura', addDays(TODAY, -1), null, { kind: 'stairClimbing' }),
+    expect(points(p, '30d', 'perBeat')).toEqual({
+      cycling: [
+        [ago(29), 0],
+        [ago(22), 10],
+        [ago(15), 5],
       ],
-      LABELS,
-      TODAY,
-    ).recent;
-    expect(titled).toMatchObject({ name: '30 min Hip Hop Run', discipline: 'Running' });
-    expect(bare).toMatchObject({ name: 'Stair Climbing', discipline: 'Stair Climbing' });
+      running: [
+        [ago(29), 0],
+        [ago(22), 10],
+        [ago(8), -10],
+      ],
+    });
+    expect(p.lines['30d'].perBeat.map((l) => l.workouts)).toEqual([3, 3]);
+  });
+
+  test("a step's workouts average into one point on its first day; a step without any has none", () => {
+    const p = page([w('cycling', 29, 200, 100), w('cycling', 27, 240, 100), w('cycling', 8, 264, 100)]);
+    expect(points(p, '30d', 'perBeat')).toEqual({
+      cycling: [
+        [ago(29), 0],
+        [ago(8), 20],
+      ],
+    });
+  });
+
+  test('a workout without output or heart rate (or with 0) is left out of per heartbeat; with output it still counts for output', () => {
+    const p = page([
+      w('cycling', 29, 200, 100),
+      w('cycling', 22, 220, 100),
+      w('cycling', 15, 400, null),
+      w('cycling', 8, 400, 0),
+      w('cycling', 1, null, 150),
+      w('cycling', 0, 0, 150),
+    ]);
+    expect(p.lines['30d'].perBeat).toEqual([]);
+    expect(p.lines['30d'].output.map((l) => [l.key, l.workouts])).toEqual([['cycling', 4]]);
+    expect(points(p, '30d', 'output').cycling).toEqual([
+      [ago(29), 0],
+      [ago(22), 10],
+      [ago(15), 100],
+      [ago(8), 100],
+    ]);
+  });
+
+  test(`a type needs ${FITNESS_MIN_WORKOUTS} qualifying workouts in a range; one 40 days ago is in 90 days and 1 year, not 30`, () => {
+    const rows = [
+      ...Array.from({ length: FITNESS_MIN_WORKOUTS - 1 }, (_, i) => w('cycling', i, 200, 100)),
+      w('cycling', 40, 200, 100),
+    ];
+    const p = page(rows);
+    expect(p.lines['30d'].perBeat).toEqual([]);
+    expect(p.lines['90d'].perBeat.map((l) => l.workouts)).toEqual([FITNESS_MIN_WORKOUTS]);
+    expect(p.lines['1y'].perBeat.map((l) => l.workouts)).toEqual([FITNESS_MIN_WORKOUTS]);
+    expect(p.ranges.map((r) => [r.id, r.since])).toEqual([
+      ['30d', ago(29)],
+      ['90d', ago(89)],
+      ['1y', ago(364)],
+    ]);
+  });
+
+  test('the switch: output and pace lines differ from per heartbeat; pace lists only types with distance, lower is faster', () => {
+    const run = (daysAgo: number, output: number, durationS: number) =>
+      w('running', daysAgo, output, 125, { distanceM: 5000, durationS });
+    const p = page([
+      run(29, 100, 1500),
+      run(22, 120, 1350),
+      run(15, 100, 1500),
+      w('rowing', 29, 200, 100),
+      w('rowing', 22, 200, 100),
+      w('rowing', 15, 200, 100),
+    ]);
+    expect(points(p, '30d', 'perBeat').running).toEqual([
+      [ago(29), 0],
+      [ago(22), 20],
+      [ago(15), 0],
+    ]);
+    expect(points(p, '30d', 'output')).toEqual(points(p, '30d', 'perBeat'));
+    expect(points(p, '30d', 'pace')).toEqual({
+      running: [
+        [ago(29), 0],
+        [ago(22), -10],
+        [ago(15), 0],
+      ],
+    });
+    const pelotonOnly = page([w('cycling', 29, 200, 100), w('cycling', 22, 300, 100), w('cycling', 15, 200, 200)]);
+    expect(points(pelotonOnly, '30d', 'output').cycling?.map(([, v]) => v)).toEqual([0, 50, 0]);
+    expect(points(pelotonOnly, '30d', 'perBeat').cycling?.map(([, v]) => v)).toEqual([0, 50, -50]);
+  });
+
+  test('types: every type with a line, most qualifying workouts first, then by label; lines follow that order', () => {
+    const many = (kind: string, n: number, extra: Partial<CardioRow> = {}) =>
+      Array.from({ length: n }, (_, i) => w(kind, 300 - i, 200, 100, extra));
+    const p = page([
+      ...many('rowing', 3),
+      ...many('running', 4),
+      ...many('cycling', 3),
+      ...many('stairClimbing', 5, { output: null, avgHr: null, distanceM: 100 }),
+      ...many('walking', FITNESS_MIN_WORKOUTS - 1),
+    ]);
+    expect(p.types).toEqual([
+      { key: 'stairclimbing', label: 'Stair Climbing' },
+      { key: 'running', label: 'Running' },
+      { key: 'cycling', label: 'Cycling' },
+      { key: 'rowing', label: 'Rowing' },
+    ]);
+    expect(p.lines['1y'].perBeat.map((l) => l.key)).toEqual(['running', 'cycling', 'rowing']);
+    expect(p.lines['1y'].pace.map((l) => l.key)).toEqual(['stairclimbing']);
+    expect(page([]).types).toEqual([]);
   });
 });
 
 describe('cardioPage', () => {
-  function workout(db: Database, source: SourceId, vendorId: string, day: string, kind: string, workoutType: WorkoutType = 'cardio') {
+  function workout(
+    db: Database,
+    source: SourceId,
+    vendorId: string,
+    day: string,
+    kind: string,
+    workoutType: WorkoutType = 'cardio',
+  ) {
     const start = noonOf(day);
     upsertWorkoutSummary(db, {
       source,
@@ -456,9 +494,9 @@ describe('cardioPage', () => {
       durationS: 1800,
       calories: null,
       distanceM: null,
-      avgHr: null,
+      avgHr: 140,
       maxHr: null,
-      output: source === 'peloton' ? 200 : null,
+      output: 280,
       effort: null,
       custom: null,
       program: null,
@@ -469,44 +507,42 @@ describe('cardioPage', () => {
     });
   }
 
+  /** Three rides, each recorded by Peloton and Oura; three Oura walks; Tonal lifts; Withings walks. */
   function fixture(): Database {
     const db = tempDb();
-    workout(db, 'oura', 'run', TODAY, 'running');
-    workout(db, 'oura', 'walk', addDays(weeksAgo(1), 1), 'Walking');
-    workout(db, 'peloton', 'ride', weeksAgo(1), 'cycling');
-    workout(db, 'tonal', 'lift', weeksAgo(1), 'Strength', 'strength');
-    workout(db, 'withings', 'w', weeksAgo(1), 'walking');
+    for (const n of [0, 1, 2]) {
+      const day = weeksAgo(n);
+      workout(db, 'peloton', `ride${n}`, day, 'cycling');
+      workout(db, 'oura', `ride${n}`, day, 'cycling');
+      workout(db, 'oura', `walk${n}`, addDays(day, -1), 'Walking');
+      workout(db, 'tonal', `lift${n}`, day, 'Strength', 'strength');
+      workout(db, 'withings', `w${n}`, addDays(day, -2), 'running');
+    }
     return db;
   }
-  const ids = (db: Database, connected: SourceId[]) => cardioPage(db, connected, NOW).recent.map((r) => r.id);
+  const counts = (db: Database, connected: SourceId[]) =>
+    cardioPage(db, connected, NOW).lines['30d'].perBeat.map((l) => [l.key, l.workouts]);
 
-  test('counted cardio records of connected sources only: no strength, no unconnected source', () => {
+  test('one session recorded by Peloton and Oura counts once; no strength, no unconnected source', () => {
     const db = fixture();
-    expect(ids(db, ['oura', 'peloton', 'tonal'])).toEqual(['oura:run', 'oura:walk', 'peloton:ride']);
-    expect(ids(db, ['oura'])).toEqual(['oura:run', 'oura:walk']);
-  });
-
-  test('an unticked kind leaves all four parts, and comes back when ticked again', () => {
-    const db = fixture();
-    const connected: SourceId[] = ['oura', 'peloton'];
-    writeSettings(db, { excludedKinds: ['walking'] });
-    const page = cardioPage(db, connected, NOW);
-    expect(page.weeks.slice(-2).map((w) => [w.workouts, w.output])).toEqual([
-      [1, 200],
-      [1, null],
+    expect(counts(db, ['oura', 'peloton', 'tonal'])).toEqual([
+      ['cycling', 3],
+      ['walking', 3],
     ]);
-    for (const r of page.ranges) expect(page.disciplines[r.id].map((d) => d.key)).toEqual(['cycling', 'running']);
-    expect(page.recent.map((r) => r.id)).toEqual(['oura:run', 'peloton:ride']);
-    writeSettings(db, { excludedKinds: [] });
-    expect(cardioPage(db, connected, NOW).weeks.at(-2)?.workouts).toBe(2);
+    expect(counts(db, ['peloton'])).toEqual([['cycling', 3]]);
   });
 
-  test('nothing connected: 12 empty weeks, no output, empty lists', () => {
-    const page = cardioPage(fixture(), [], NOW);
-    expect(page.weeks).toHaveLength(CARDIO_WEEKS);
-    expect(page.weeks.every((w) => w.workouts === 0 && w.output === null)).toBe(true);
-    expect(page.hasOutput).toBe(false);
-    expect(Object.values(page.disciplines).flat()).toEqual([]);
-    expect(page.recent).toEqual([]);
+  test('an unticked kind leaves the lines and the types, and comes back when ticked again', () => {
+    const db = fixture();
+    writeSettings(db, { excludedKinds: ['walking'] });
+    expect(cardioPage(db, ['oura'], NOW).types.map((t) => t.key)).toEqual(['cycling']);
+    writeSettings(db, { excludedKinds: [] });
+    expect(cardioPage(db, ['oura'], NOW).types.map((t) => t.key)).toEqual(['cycling', 'walking']);
+  });
+
+  test('nothing connected: no types and every line list empty, not an error', () => {
+    const p = cardioPage(fixture(), [], NOW);
+    expect(p.types).toEqual([]);
+    expect(Object.values(p.lines).flatMap((ms) => Object.values(ms).flat())).toEqual([]);
   });
 });
