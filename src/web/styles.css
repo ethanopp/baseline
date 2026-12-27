@@ -267,24 +267,69 @@ button:disabled {
   color: var(--muted);
 }
 
+/* A ranked row: its position, the source, and a three-line handle to drag or arrow-key it (design.md). */
 .ranking li {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 0;
+  gap: 12px;
+  padding: 0;
   border-top: 1px solid var(--border);
-  min-width: 0;
 }
 
-.ranking .controls {
-  gap: 8px;
+.rank-number {
+  min-width: 1.5ch;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.ranking button {
-  min-height: 44px;
-  min-width: 64px;
+.rank-source {
+  overflow-wrap: anywhere;
+}
+
+/* Only the handle claims a touch, so a finger on the rest of the row still scrolls the page. */
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.drag-handle:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.drag-handle[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ranking li.dragging {
+  opacity: 0.5;
+}
+
+.ranking li.drop-target {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: 8px;
+}
+
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 /* The KPI bar: four tiles to a row, two on a phone; more wrap onto further rows. */
