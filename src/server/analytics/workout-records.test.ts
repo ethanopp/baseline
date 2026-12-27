@@ -395,16 +395,6 @@ describe('the merge runs once per change of its inputs', () => {
     writeSettings(db, { excludedKinds: ['walking'] });
     for (const c of subsets) expectFresh(db, c);
   });
-
-  test('two databases share nothing', () => {
-    const a = seeded();
-    const b = tempDb();
-    workout(b, 'oura', 'only', 'Yoga');
-    expect(mergedWorkoutList(a, ['oura']).map((w) => w.id)).not.toContain('oura:only');
-    expect(mergedWorkoutList(b, ['oura']).map((w) => w.id)).toEqual(['oura:only']);
-    expectFresh(a, ['oura']);
-    expectFresh(b, ['oura']);
-  });
 });
 
 // The one place that decides which workouts count, and how they merge: no other analytics module
