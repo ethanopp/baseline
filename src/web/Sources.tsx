@@ -3,7 +3,7 @@ import { hoursSince } from '../server/sources/hours';
 
 type Props = {
   sources: SourceStatus[];
-  onSync?: (id: SourceStatus['id']) => void;
+  onSync: (id: SourceStatus['id']) => void;
   now?: Date;
 };
 
@@ -32,7 +32,7 @@ function SourceControls({
 }: {
   source: SourceStatus;
   now: Date;
-  onSync?: Props['onSync'];
+  onSync: Props['onSync'];
 }) {
   if (!s.available) {
     return (
@@ -87,7 +87,7 @@ function SourceControls({
           Reconnect
         </a>
       )}
-      <button type="button" disabled={s.syncing} onClick={() => onSync?.(s.id)}>
+      <button type="button" disabled={s.syncing} onClick={() => onSync(s.id)}>
         {s.syncing ? 'Syncing…' : 'Sync'}
       </button>
     </span>

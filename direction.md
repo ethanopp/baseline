@@ -4,7 +4,7 @@ Baseline is a personal performance tool: a self-hosted dashboard, run by any ind
 
 ## It is
 - One Overview built from measures, not sources: a KPI bar, a year of activity, a muscle soreness map and a cardio effort trend, drawn from whichever sources are connected.
-- Analytics by workout type (strength, cardio) from every source, plus source-only detail where only one source has it (for example Tonal's strength score), and a weekly view across all sources.
+- Analytics by workout type (strength, cardio) from every source, plus source-only detail where only one source has it (for example Tonal's strength score). Weekly figures across all sources are kept for the assistant's tools; the app has no weekly page.
 - Automatic, read-only syncing: connect once, then it keeps itself fresh.
 - Honest about freshness and failures: every source shows when it last synced or why it did not.
 - A responsive, dark, card-based web UI in the spirit of retone.fit (see `design.md`): stat tiles above trend charts, usable on a phone.

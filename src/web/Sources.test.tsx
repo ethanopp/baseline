@@ -5,6 +5,7 @@ import { SOURCES, type SourceStatus } from '../server/sources';
 import { SourcesCard } from './Sources';
 
 const NOW = new Date('2026-06-15T12:00:00Z');
+const noSync = () => {};
 
 function statuses(withings: Partial<SourceStatus> = {}, tonal: Partial<SourceStatus> = {}): SourceStatus[] {
   return SOURCES.map(({ id, label }): SourceStatus => ({
@@ -25,7 +26,7 @@ function statuses(withings: Partial<SourceStatus> = {}, tonal: Partial<SourceSta
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 test('with nothing connected the card offers to connect every source', () => {
-  const html = renderToString(<SourcesCard sources={statuses()} now={NOW} />);
+  const html = renderToString(<SourcesCard sources={statuses()} now={NOW} onSync={noSync} />);
   expect(html).toContain('Connect a source');
   for (const { label } of SOURCES) expect(html).toContain(label);
   expect(html).not.toMatch(/error|could not/i);
@@ -35,7 +36,7 @@ test('with nothing connected the card offers to connect every source', () => {
 describe('the Withings row', () => {
   test('without credentials it names the variables to add and offers no working Connect', () => {
     const missingEnv = ['WITHINGS_CLIENT_ID', 'WITHINGS_CLIENT_SECRET', 'WITHINGS_REDIRECT_URI'];
-    const html = renderToString(<SourcesCard sources={statuses({ missingEnv })} now={NOW} />);
+    const html = renderToString(<SourcesCard sources={statuses({ missingEnv })} now={NOW} onSync={noSync} />);
     expect(text(html)).toContain(
       'Add WITHINGS_CLIENT_ID, WITHINGS_CLIENT_SECRET and WITHINGS_REDIRECT_URI to turn on Withings',
     );
@@ -45,12 +46,12 @@ describe('the Withings row', () => {
   test('connected and synced it says how long ago, in whole hours', () => {
     const at = (h: number) => new Date(NOW.getTime() - h * 3_600_000 - 60_000).toISOString();
     const row = (h: number) =>
-      text(renderToString(<SourcesCard sources={statuses({ connected: true, lastSuccessfulSyncAt: at(h) })} now={NOW} />));
+      text(renderToString(<SourcesCard sources={statuses({ connected: true, lastSuccessfulSyncAt: at(h) })} now={NOW} onSync={noSync} />));
     expect(row(3)).toContain('synced 3 hours ago');
     expect(row(1)).toContain('synced 1 hour ago');
     expect(row(0)).toContain('synced less than an hour ago');
     expect(row(3)).toContain('Sources');
-    expect(text(renderToString(<SourcesCard sources={statuses({ connected: true })} now={NOW} />))).toContain(
+    expect(text(renderToString(<SourcesCard sources={statuses({ connected: true })} now={NOW} onSync={noSync} />))).toContain(
       'never synced',
     );
   });
@@ -64,6 +65,7 @@ describe('the Withings row', () => {
           lastError: 'Withings rate limit reached; the sync resumes where it stopped next time',
         })}
         now={NOW}
+        onSync={noSync}
       />,
     );
     expect(html).toContain('role="alert"');
@@ -77,6 +79,7 @@ describe('the Withings row', () => {
         <SourcesCard
           sources={statuses({ connected: true, syncing, lastSuccessfulSyncAt: '2026-06-15T09:00:00Z' })}
           now={NOW}
+          onSync={noSync}
         />,
       );
     expect(row(true)).toMatch(/<button[^>]*disabled[^>]*>Syncing…<\/button>/);
@@ -91,6 +94,7 @@ describe('the Withings row', () => {
       <SourcesCard
         sources={statuses({ connected: true, lastError: 'Withings rejected the saved token; connect again (status 503)' })}
         now={NOW}
+        onSync={noSync}
       />,
     );
     expect(html).toMatch(/<a[^>]*href="\/api\/sources\/withings\/connect"[^>]*>Reconnect<\/a>/);
@@ -105,7 +109,7 @@ const tonalRow = (html: string) => {
 
 describe('a source that signs in with a password (Tonal)', () => {
   test('its row points to the sign-in form below, with no link to a vendor or to Settings', () => {
-    const html = renderToString(<SourcesCard sources={statuses()} now={NOW} />);
+    const html = renderToString(<SourcesCard sources={statuses()} now={NOW} onSync={noSync} />);
     const row = tonalRow(html);
     expect(text(row).trim()).toBe('Tonal Sign in below');
     expect(html).not.toContain('#settings');
@@ -114,7 +118,7 @@ describe('a source that signs in with a password (Tonal)', () => {
 
   test('connected, it shows its status and Sync; reconnecting is the form below, so there is no Reconnect link', () => {
     const lastError = 'Tonal no longer accepts the saved sign-in; reconnect Tonal in Settings';
-    const html = renderToString(<SourcesCard sources={statuses({}, { connected: true, lastError })} now={NOW} />);
+    const html = renderToString(<SourcesCard sources={statuses({}, { connected: true, lastError })} now={NOW} onSync={noSync} />);
     const row = tonalRow(html);
     expect(text(row)).toContain(`${lastError} Sync`);
     expect(row).not.toContain('Reconnect');

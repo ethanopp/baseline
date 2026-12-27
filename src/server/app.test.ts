@@ -258,6 +258,7 @@ describe('connecting Withings', () => {
     });
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toStartWith('/?connect_error=');
+    expect(res.headers.get('location')).toEndWith('#settings');
     expect(db.query('SELECT count(*) AS n FROM connections').get()).toEqual({ n: 0 });
   });
 
@@ -276,7 +277,7 @@ describe('connecting Withings', () => {
 
     const back = await connect(app);
     expect(back.status).toBe(302);
-    expect(back.headers.get('location')).toBe('/');
+    expect(back.headers.get('location')).toBe('/#settings');
 
     const synced = await app.request('/api/sources/withings/sync', { method: 'POST' });
     expect(synced.status).toBe(200);
@@ -300,7 +301,7 @@ describe('connecting Oura', () => {
     expect(start.headers.get('location')).toStartWith('https://cloud.ouraring.com/oauth/authorize?');
 
     const back = await connect(app, 'good-code', 'oura');
-    expect(back.headers.get('location')).toBe('/');
+    expect(back.headers.get('location')).toBe('/#settings');
     expect(await syncEnded(app, 'oura')).toMatchObject({
       connected: true,
       lastError: null,
