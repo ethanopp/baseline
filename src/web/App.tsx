@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { CardioEffort, CardioPage } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
+import type { BodyPage } from '../server/analytics/body';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
 import type { MuscleMap, MuscleName } from '../server/analytics/muscles';
 import {
@@ -18,6 +19,7 @@ import type { MuscleNames } from '../server/muscles';
 import type { MaxHeartRate, Settings, Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
+import { Body } from './Body';
 import { Cardio } from './Cardio';
 import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
@@ -136,6 +138,7 @@ export function App() {
   const [workoutTypes, setWorkoutTypes] = useState<WorkoutType[]>([]);
   const [activity, setActivity] = useState<ActivityYear | null>(null);
   const [strength, setStrength] = useState<StrengthPage | null>(null);
+  const [body, setBody] = useState<BodyPage | null>(null);
   const [weeklyData, setWeekly] = useState<Weekly | null>(null);
   const [muscles, setMuscles] = useState<MuscleMap | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -216,6 +219,7 @@ export function App() {
       const c = await getJson<CardioPage>('/api/cardio');
       const a = await getJson<ActivityYear | null>('/api/activity');
       const sp = await getJson<StrengthPage>('/api/strength');
+      const bp = await getJson<BodyPage>('/api/body');
       const wy = await getJson<Weekly | null>('/api/weekly');
       const m = await getJson<MuscleMap | null>('/api/muscles');
       const st = await getJson<Settings>('/api/settings');
@@ -234,6 +238,7 @@ export function App() {
       setCardio(c);
       setActivity(a);
       setStrength(sp);
+      setBody(bp);
       setWeekly(wy);
       setMuscles(m);
       if (saveCount.current === savesBefore) {
@@ -488,6 +493,7 @@ export function App() {
                 cardio={cardio}
                 activity={activity}
                 strength={strength}
+                body={body}
                 weekly={weeklyData}
                 muscles={muscles}
                 weights={weights}
@@ -549,6 +555,7 @@ function PageView({
   cardio,
   activity,
   strength,
+  body,
   weekly,
   muscles,
   weights,
@@ -564,6 +571,7 @@ function PageView({
   cardio: CardioPage | null;
   activity: ActivityYear | null;
   strength: StrengthPage | null;
+  body: BodyPage | null;
   weekly: Weekly | null;
   muscles: MuscleMap | null;
   weights: WeightReading[];
@@ -588,6 +596,8 @@ function PageView({
       );
     case 'weekly':
       return <WeeklyCard weekly={weekly} units={units} />;
+    case 'body':
+      return body && <Body data={body} units={units} />;
     case 'strength':
       return strength && <Strength data={strength} units={units} />;
     case 'cardio':

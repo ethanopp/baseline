@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { RangeId } from '../server/analytics/ranges';
 import type {
   RankedMuscle,
@@ -11,8 +11,8 @@ import type {
 } from '../server/analytics/strength';
 import { MUSCLES } from '../server/muscles';
 import type { Units } from '../server/settings';
-import { niceStep, smoothPath } from './chart';
 import { changeTone, formatChange } from './KpiBar';
+import { TrendChart } from './TrendChart';
 import { formatDay, formatHours, formatMinutes, formatWeightCompact } from './units';
 
 type Range = StrengthPage['ranges'][number];
@@ -137,57 +137,6 @@ function WorkoutsCard({ workouts }: { workouts: StrengthWorkout[] }) {
   );
 }
 
-/** A score line over the points, oldest first, with a soft fill and faint gridlines. */
-function ScoreChart({ points, label, small = false }: { points: { day: string; value: number }[]; label: string; small?: boolean }) {
-  // React's ids carry characters a url(#…) reference may not survive.
-  const fillId = `strength-fill-${useId().replace(/[^\w-]/g, '')}`;
-  const W = 320;
-  const H = small ? 100 : 160;
-  const PAD = { left: 8, right: 36, top: 10, bottom: 10 };
-  if (points.length === 0) return <p className="note">No readings in this range</p>;
-  const values = points.map((p) => p.value);
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const step = niceStep(Math.max(1, (hi - lo) / 3));
-  const yMin = Math.floor(lo / step) * step - (hi === lo ? step : 0);
-  const yMax = Math.ceil(hi / step) * step + (hi === lo ? step : 0);
-  const ticks = Array.from({ length: Math.round((yMax - yMin) / step) + 1 }, (_, i) => yMin + i * step);
-  const times = points.map((p) => Date.parse(p.day));
-  const t0 = times[0] ?? 0;
-  const span = (times.at(-1) ?? t0) - t0;
-  const x = (t: number) => PAD.left + (span > 0 ? ((t - t0) / span) * (W - PAD.left - PAD.right) : (W - PAD.left - PAD.right) / 2);
-  const y = (v: number) => PAD.top + (H - PAD.top - PAD.bottom) * (1 - (v - yMin) / (yMax - yMin));
-  const pts = points.map((p, i): [number, number] => [x(times[i] ?? t0), y(p.value)]);
-  const line = smoothPath(pts);
-  const [first, last] = [pts[0] ?? [0, 0], pts.at(-1) ?? [0, 0]];
-  const bottom = H - PAD.bottom;
-  return (
-    <svg className="strength-chart" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label}>
-      <defs>
-        <linearGradient id={fillId} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopOpacity="0.35" />
-          <stop offset="1" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {ticks.map((t) => (
-        <g key={t}>
-          <line className="grid" x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} />
-          <text className="axis" x={W - PAD.right + 6} y={y(t)} dominantBaseline="middle">
-            {whole(t)}
-          </text>
-        </g>
-      ))}
-      {line && (
-        <>
-          <path className="area" fill={`url(#${fillId})`} d={`${line} L${last[0]},${bottom} L${first[0]},${bottom} Z`} />
-          <path className="line" d={line} />
-        </>
-      )}
-      <circle className="dot" cx={last[0]} cy={last[1]} r={3.5} />
-    </svg>
-  );
-}
-
 /** A series' readings within the range, oldest first. */
 function readings(history: ScorePoint[], series: RegionId, range: Range) {
   return history.flatMap((p) => {
@@ -276,7 +225,7 @@ export function StrengthView({ data, units, range: rangeId, series, onRange, onS
               </button>
             ))}
           </div>
-          <ScoreChart points={shown} label={`${tile.label} strength score over ${range.label.toLowerCase()}`} />
+          <TrendChart points={shown} label={`${tile.label} strength score over ${range.label.toLowerCase()}`} />
           <p className="note strength-summary">{summary(shown, tile, range)}</p>
         </section>
       )}
@@ -285,7 +234,7 @@ export function StrengthView({ data, units, range: rangeId, series, onRange, onS
           {regionTiles.map((t) => (
             <section key={t.region} className="card strength-card" aria-label={`${t.label} score`}>
               <h2 className="label">{t.label}</h2>
-              <ScoreChart small points={readings(scores.history, t.region, range)} label={`${t.label} strength score`} />
+              <TrendChart small points={readings(scores.history, t.region, range)} label={`${t.label} strength score`} />
             </section>
           ))}
         </div>

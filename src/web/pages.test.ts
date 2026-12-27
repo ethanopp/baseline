@@ -87,3 +87,8 @@ describe.each(REAL)('real pages, %s', (_, connected, types) => {
     expect(viewFor('#movements', tabs)).toBe(connected.includes('tonal') ? 'movements' : 'overview');
   });
 });
+
+test('the Body page has a tab only while Withings is connected', () => {
+  const hasBody = (connected: SourceId[]) => tabsFor(connected, []).some((t) => t.id === 'body');
+  for (const connected of COMBOS) expect(hasBody(connected)).toBe(connected.includes('withings'));
+});

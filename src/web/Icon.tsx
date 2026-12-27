@@ -25,6 +25,11 @@ export function Icon({ name }: { name: IconName }) {
           <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
           <path d="M3.5 10h17M8 3v4M16 3v4" />
         </>
+      ) : name === 'body' ? (
+        <>
+          <rect x="4" y="4" width="16" height="16" rx="4" />
+          <path d="M9 9.5a4 4 0 0 1 6 0l-2 2" strokeLinejoin="round" />
+        </>
       ) : name === 'cardio' ? (
         <path d="M3 12h4l2.5-6 5 12 2.5-6h4" strokeLinejoin="round" />
       ) : name === 'movements' ? (

@@ -32,6 +32,8 @@ const WEIGHT = { id: 'weight', label: 'Weight', storage: { table: 'body_measures
 export const MEASURES = [
   WEIGHT,
   { id: 'bodyFat', label: 'Body fat', storage: { table: 'body_measures', type: 6 }, order: ['withings'] },
+  { id: 'muscleMass', label: 'Muscle mass', storage: { table: 'body_measures', type: 76 }, order: ['withings'] },
+  { id: 'boneMass', label: 'Bone mass', storage: { table: 'body_measures', type: 88 }, order: ['withings'] },
   { id: 'sleepScore', label: 'Sleep score', storage: { table: 'daily_scores', column: 'sleep_score' }, order: WEARABLE },
   {
     id: 'readiness',
@@ -74,6 +76,7 @@ export const MEASURES = [
 export type MeasureId = (typeof MEASURES)[number]['id'];
 type DailyMeasure = Extract<(typeof MEASURES)[number], { storage: { table: 'daily_scores' } }>;
 export type DailyMeasureId = DailyMeasure['id'];
+export type BodyMeasureId = Extract<(typeof MEASURES)[number], { storage: { table: 'body_measures' } }>['id'];
 
 /** The person's overrides as stored: measure id to source ids, best first. */
 export type Overrides = Readonly<Record<string, readonly string[]>>;
@@ -107,30 +110,49 @@ export const overridesIn = (db: Database): Overrides => readSettings(db).measure
 
 export type WeightReading = { source: string; measuredAt: string; kg: number };
 
+/** One stored body measure reading, its value as received times 10^unit, on its server-local day. */
+export type BodyReading = { source: SourceId; measuredAt: string; day: string; value: number };
+
 /**
- * The latest weight readings, newest first. Each server-local day shows every reading of the
- * source that wins weight that day, and no other source's.
+ * A body measure's readings, newest first, at most `limit`. Each server-local day keeps every
+ * reading of the source that wins that day by `order`, and no other source's.
  */
-export function resolvedWeights(db: Database, limit: number): WeightReading[] {
-  const order = effectiveOrder(WEIGHT.id, overridesIn(db));
+export function resolvedBodyReadings(
+  db: Database,
+  measureId: BodyMeasureId,
+  order: readonly SourceId[],
+  limit = Number.POSITIVE_INFINITY,
+): BodyReading[] {
+  const storage = measureOf(measureId)?.storage;
+  if (storage?.table !== 'body_measures') return [];
   const rows = db
     .query<{ source: string; measured_at: string; value: number; unit: number }, [number]>(
       'SELECT source, measured_at, value, unit FROM body_measures WHERE type = ? ORDER BY measured_at DESC',
     )
-    .all(WEIGHT.storage.type);
-  const out: WeightReading[] = [];
+    .all(storage.type);
+  const out: BodyReading[] = [];
   let i = 0;
   while (i < rows.length && out.length < limit) {
     const day = localDate(new Date(rows[i]?.measured_at ?? ''));
-    const bySource: Record<string, WeightReading[]> = {};
+    const bySource: Record<string, BodyReading[]> = {};
     for (; i < rows.length; i++) {
       const r = rows[i];
       if (!r || localDate(new Date(r.measured_at)) !== day) break;
-      (bySource[r.source] ??= []).push({ source: r.source, measuredAt: r.measured_at, kg: r.value * 10 ** r.unit });
+      if (!isSourceId(r.source)) continue;
+      (bySource[r.source] ??= []).push({ source: r.source, measuredAt: r.measured_at, day, value: r.value * 10 ** r.unit });
     }
     out.push(...(resolve(order, bySource)?.value ?? []).slice(0, limit - out.length));
   }
   return out;
+}
+
+/** The latest weight readings, newest first, resolved per day as resolvedBodyReadings does. */
+export function resolvedWeights(db: Database, limit: number): WeightReading[] {
+  return resolvedBodyReadings(db, WEIGHT.id, effectiveOrder(WEIGHT.id, overridesIn(db)), limit).map((r) => ({
+    source: r.source,
+    measuredAt: r.measuredAt,
+    kg: r.value,
+  }));
 }
 
 export type DailyValue = { day: string; source: SourceId; value: number };

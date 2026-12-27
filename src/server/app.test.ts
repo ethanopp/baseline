@@ -139,6 +139,21 @@ describe('app', () => {
     expect((await get()).scores).toMatchObject({ tiles: [{ region: 'overall', current: 487.4 }] });
   });
 
+  test('GET /api/body reads the connected sources only', async () => {
+    const db = openDb(tempDir());
+    const app = createApp(ctxFor(db));
+    db.query(
+      "INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES ('withings', 'g', 76, ?, 352, -1)",
+    ).run(NOW.toISOString());
+    const get = async () =>
+      (await app.request('/api/body')).json() as Promise<{ ranges: { id: string }[]; measures: { id: string; points: unknown }[] }>;
+    const before = await get();
+    expect(before.ranges.map((r) => r.id)).toEqual(['30d', '90d', '1y', 'all']);
+    expect(before.measures).toEqual([]);
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('withings', NOW.toISOString());
+    expect((await get()).measures).toMatchObject([{ id: 'muscleMass', points: [{ value: 35.2 }] }]);
+  });
+
   test('GET /api/weekly reads the connected sources only', async () => {
     const db = openDb(tempDir());
     const app = createApp(ctxFor(db));
