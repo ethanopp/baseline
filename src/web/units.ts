@@ -51,3 +51,13 @@ const M_PER_MILE = 1609.344;
 export function formatDistance(m: number, units: Units): string {
   return units === 'lb' ? `${(m / M_PER_MILE).toFixed(2)} mi` : `${(m / 1000).toFixed(2)} km`;
 }
+
+/**
+ * A pace in seconds per metre for display, as minutes and whole seconds per mile when weights are
+ * in lb, else per km ("5:12 /km"). The one pace formatter.
+ */
+export function formatPace(secondsPerMetre: number, units: Units): string {
+  const [metres, unit] = units === 'lb' ? [M_PER_MILE, 'mi'] : [1000, 'km'];
+  const total = Math.round(secondsPerMetre * metres);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} /${unit}`;
+}

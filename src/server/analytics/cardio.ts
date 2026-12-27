@@ -9,6 +9,7 @@ import { maxHrOn } from './muscles';
 import { percentChange } from './overview';
 import { RANGES, type Range, rangeSince } from './ranges';
 import { countedWorkouts, workoutKinds } from './workout-records';
+import { opensSheet } from './workouts';
 
 /**
  * The person's usual range for a week: the middle half (25th to 75th percentile) of the weekly
@@ -241,7 +242,8 @@ export type FitnessLine = {
   workouts: number;
 };
 
-export type CardioPage = {
+/** The fitness trend's part of the Cardio page (`cardioFigures`). */
+export type FitnessTrend = {
   ranges: { id: CardioRangeId; label: string; since: string }[];
   /**
    * Every type with a line in some range and metric, most qualifying workouts first (over the
@@ -253,7 +255,12 @@ export type CardioPage = {
   lines: Record<CardioRangeId, Record<FitnessMetricId, FitnessLine[]>>;
 };
 
+/** The Cardio page: its fitness trend and its personal bests. */
+export type CardioPage = FitnessTrend & { bests: PersonalBest[] };
+
 const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
+/** A type's on-screen label: its Settings label (`labels`, by `nameKey`), else its `kindLabel`. */
+const typeLabel = (kind: string, labels: ReadonlyMap<string, string>) => labels.get(nameKey(kind)) ?? kindLabel(kind);
 const mean = (vs: number[]) => vs.reduce((a, b) => a + b, 0) / vs.length;
 
 /** One range's lines for one metric, unordered: a type's qualifying workouts, by step, as percent change. */
@@ -288,13 +295,13 @@ function fitnessLines(rows: readonly CardioRow[], m: FitnessMetricId, since: str
  * workout type with FITNESS_MIN_WORKOUTS qualifying workouts. `labels` maps a kind's `nameKey` to
  * its Settings label; a kind missing from it is shown as its `kindLabel`.
  */
-export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>, today: string): CardioPage {
+export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>, today: string): FitnessTrend {
   const ranges = CARDIO_RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) ?? today }));
   const lines = Object.fromEntries(
     ranges.map((r) => [r.id, Object.fromEntries(FITNESS_METRICS.map((m) => [m.id, fitnessLines(rows, m.id, r.since, today)]))]),
-  ) as CardioPage['lines'];
+  ) as FitnessTrend['lines'];
 
-  const label = new Map(rows.map((r) => [nameKey(r.kind), labels.get(nameKey(r.kind)) ?? kindLabel(r.kind)]));
+  const label = new Map(rows.map((r) => [nameKey(r.kind), typeLabel(r.kind, labels)]));
   // The longest range holds every shorter one, so a type's most is its count there.
   const most = new Map<string, number>();
   for (const l of Object.values(lines).flatMap((ms) => Object.values(ms).flat())) {
@@ -310,12 +317,119 @@ export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<st
   return { ranges, types, lines };
 }
 
-/** The Cardio page's fitness trend, from the counted cardio records of the connected sources over its longest range. */
+/**
+ * Personal bests' standard lengths and how a workout matches one. Drafts, to tune on real data.
+ *
+ * - `minutes`: lengths by time; a type's best there is its highest output (kJ).
+ * - `km`: lengths by distance; a type's best there is its fastest pace.
+ * - `tolerance`: a workout matches a length when within this share of it either side, bounds
+ *   included (±10%: 27 to 33 minutes for 30). The windows of these lengths never overlap, so a
+ *   workout matches at most one length of each kind.
+ * - `visibleRows`: rows the card shows before 'Show all'.
+ */
+export const PERSONAL_BESTS = {
+  minutes: [20, 30, 45, 60],
+  km: [5, 10],
+  tolerance: 0.1,
+  visibleRows: 4,
+} as const;
+
+/** One personal best: a type's best workout at one standard length. */
+export type PersonalBest = {
+  /** The type's `nameKey`. */
+  key: string;
+  /** The type's label, as the fitness trend's. */
+  label: string;
+  /** The standard length, as `PERSONAL_BESTS` gives it, with its name ('30 min', '5 km'). */
+  length: { by: 'minutes' | 'km'; value: number; label: string };
+  /** What ranks it: output for a time length, pace for a distance length. */
+  measure: 'output' | 'pace';
+  /** Output in kJ (highest wins), or pace in seconds per metre (lowest wins); from `metricValue`. */
+  value: number;
+  /** The merged workout's id, which its sheet opens. */
+  id: string;
+  name: string;
+  /** The server-local day it started. */
+  day: string;
+  /** It has a sheet (`hasSheet`), so its name opens it. */
+  opens: boolean;
+};
+
+/** Each standard length: what it is measured by, the workout's actual amount of it, and what ranks it. */
+const LENGTHS = [
+  ...PERSONAL_BESTS.minutes.map((value) => ({
+    length: { by: 'minutes' as const, value, label: `${value} min` },
+    actual: (r: CardioRow) => (r.durationS === null ? null : r.durationS / 60),
+    measure: 'output' as const,
+  })),
+  ...PERSONAL_BESTS.km.map((value) => ({
+    length: { by: 'km' as const, value, label: `${value} km` },
+    actual: (r: CardioRow) => (r.distanceM === null ? null : r.distanceM / 1000),
+    measure: 'pace' as const,
+  })),
+];
+
+/** Whether an amount is within PERSONAL_BESTS.tolerance of a length, bounds included. */
+const matchesLength = (actual: number, length: number) =>
+  Math.abs(actual - length) <= PERSONAL_BESTS.tolerance * length;
+
+/**
+ * Each type's best workout at each standard length (`PERSONAL_BESTS`), from counted cardio rows:
+ * the highest output at a time length, the fastest pace at a distance length, each value from
+ * `metricValue`, so a workout without it is left out. What a type is ranked by comes from its
+ * workouts' data, never its source or name: one with output and distance can have both. On a tie
+ * the earlier workout keeps the record, then the lower id. Types most counted workouts first, then
+ * by label; within a type, time lengths then distance lengths, each shortest first. A length no
+ * workout matches has no entry.
+ */
+export function personalBests(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>): Omit<PersonalBest, 'opens'>[] {
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(nameKey(r.kind), (counts.get(nameKey(r.kind)) ?? 0) + 1);
+  // By type, then by its position in LENGTHS: the record holder and its value.
+  const best = new Map<string, Map<number, { r: CardioRow; value: number }>>();
+  for (const r of rows) {
+    LENGTHS.forEach((l, slot) => {
+      const actual = l.actual(r);
+      const value = metricValue(r, l.measure);
+      if (actual === null || value === null || !matchesLength(actual, l.length.value)) return;
+      const type = best.get(nameKey(r.kind)) ?? new Map<number, { r: CardioRow; value: number }>();
+      best.set(nameKey(r.kind), type);
+      const kept = type.get(slot);
+      const tie = kept !== undefined && value === kept.value;
+      if (
+        !kept ||
+        (l.measure === 'output' ? value > kept.value : value < kept.value) ||
+        (tie && (r.startedAt < kept.r.startedAt || (r.startedAt === kept.r.startedAt && r.id < kept.r.id)))
+      ) {
+        type.set(slot, { r, value });
+      }
+    });
+  }
+  return [...best]
+    .map(([key, type]) => ({ key, type, label: typeLabel([...type.values()][0]?.r.kind ?? key, labels) }))
+    .sort((a, b) => (counts.get(b.key) ?? 0) - (counts.get(a.key) ?? 0) || a.label.localeCompare(b.label))
+    .flatMap(({ key, type, label }) =>
+      LENGTHS.flatMap((l, slot) => {
+        const kept = type.get(slot);
+        if (!kept) return [];
+        const { r, value } = kept;
+        return [{ key, label, length: l.length, measure: l.measure, value, id: r.id, name: displayName(r.name, r.kind), day: dayOf(r) }];
+      }),
+    );
+}
+
+/**
+ * The Cardio page, from every counted cardio record of the connected sources: the fitness trend
+ * (whose lines keep to their ranges) and the personal bests, over all time. `opens` says, by
+ * merged id, whether a workout has a sheet (`opensSheet` in workouts.ts).
+ */
 export function cardioPage(db: Database, connected: readonly SourceId[], now: Date): CardioPage {
-  const today = localDate(now);
-  // A day before the longest range, so a DST shift never drops a workout; the day filter is exact.
-  const before = addDays(today, -Math.max(...CARDIO_RANGES.map((r) => r.days)));
-  const fetchFrom = new Date(`${before}T00:00:00`).toISOString();
   const labels = new Map(workoutKinds(db, connected).map((k) => [k.key, k.label]));
-  return cardioFigures(cardioRows(db, connected, fetchFrom), labels, today);
+  // From the start ('' sorts before every time): bests are all time; the trend keeps to its ranges.
+  const rows = cardioRows(db, connected, '');
+  const opens = opensSheet(db, connected);
+  return {
+    ...cardioFigures(rows, labels, localDate(now)),
+    bests: personalBests(rows, labels).map((b) => ({ ...b, opens: opens(b.id) })),
+  };
 }

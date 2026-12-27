@@ -6,19 +6,22 @@ import { join } from 'node:path';
 import { addDays, openDb, upsertWorkoutSummary } from '../db';
 import { type MaxHeartRate, writeSettings } from '../settings';
 import { CARDIO_ZONES } from './cardio-zones';
+import { workoutHistory } from './workouts';
 import type { SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
 import {
   CHART_WEEKS,
-  type CardioPage,
+  type FitnessTrend,
   type CardioRangeId,
   type CardioRow,
   FITNESS_MIN_WORKOUTS,
   type FitnessMetricId,
+  PERSONAL_BESTS,
   cardioEffort,
   cardioFigures,
   cardioPage,
   cardioScore,
+  personalBests,
   statusOf,
   usualRange,
   weeklyEffort,
@@ -350,7 +353,7 @@ describe('cardioFigures', () => {
   const w = (kind: string, daysAgo: number, output: number | null, avgHr: number | null, extra: Partial<CardioRow> = {}) =>
     row('peloton', ago(daysAgo), null, { kind, output, avgHr, ...extra });
   const page = (rows: CardioRow[]) => cardioFigures(rows, LABELS, TODAY);
-  const points = (p: CardioPage, range: CardioRangeId, metric: FitnessMetricId) =>
+  const points = (p: FitnessTrend, range: CardioRangeId, metric: FitnessMetricId) =>
     Object.fromEntries(p.lines[range][metric].map((l) => [l.key, l.points.map((pt) => [pt.day, pt.value])]));
 
   test('output per heartbeat, a line per type, as whole percent change from the first step', () => {
@@ -470,6 +473,177 @@ describe('cardioFigures', () => {
     expect(p.lines['1y'].perBeat.map((l) => l.key)).toEqual(['running', 'cycling', 'rowing']);
     expect(p.lines['1y'].pace.map((l) => l.key)).toEqual(['stairclimbing']);
     expect(page([]).types).toEqual([]);
+  });
+});
+
+describe('personalBests', () => {
+  const LABELS = new Map([
+    ['cycling', 'Cycling'],
+    ['running', 'Running'],
+  ]);
+  /** A best's type, length, value and holder, to compare in one line. */
+  const brief = (rows: CardioRow[]) =>
+    personalBests(rows, LABELS).map((b) => [b.label, b.length.label, b.measure, Number(b.value.toFixed(4)), b.id]);
+  const ride = (id: string, day: string, minutes: number, output: number | null, extra: Partial<CardioRow> = {}) =>
+    row('peloton', day, null, { id, durationS: minutes * 60, output, ...extra });
+  const run = (id: string, day: string, km: number, minutes: number, extra: Partial<CardioRow> = {}) =>
+    row('oura', day, null, { id, kind: 'running', distanceM: km * 1000, durationS: minutes * 60, ...extra });
+
+  test('the highest output at each time length and the fastest pace at each distance, per type', () => {
+    const rows = [
+      ride('r1', weeksAgo(3), 20, 180),
+      ride('r2', weeksAgo(2), 20, 210),
+      ride('r3', weeksAgo(1), 30, 300),
+      ride('r4', weeksAgo(1), 31, 280),
+      run('u1', weeksAgo(3), 5, 30),
+      run('u2', weeksAgo(2), 5, 25),
+      run('u3', weeksAgo(1), 10, 55),
+    ];
+    expect(brief(rows)).toEqual([
+      ['Cycling', '20 min', 'output', 210, 'r2'],
+      ['Cycling', '30 min', 'output', 300, 'r3'],
+      ['Running', '5 km', 'pace', 0.3, 'u2'],
+      ['Running', '10 km', 'pace', 0.33, 'u3'],
+    ]);
+    const [first] = personalBests(rows, LABELS);
+    expect(first).toMatchObject({ key: 'cycling', length: { by: 'minutes', value: 20 }, name: 'Cycling', day: weeksAgo(2) });
+  });
+
+  test(`a workout matches a length within ±${PERSONAL_BESTS.tolerance * 100}%, bounds included`, () => {
+    expect(PERSONAL_BESTS.tolerance).toBe(0.1);
+    // 30 min: 27:00 to 33:00. 5 km: 4.5 to 5.5 km.
+    expect(brief([ride('in', TODAY, 33, 100)]).map((b) => b[1])).toEqual(['30 min']);
+    expect(brief([row('peloton', TODAY, null, { durationS: 33 * 60 + 1, output: 100 })])).toEqual([]);
+    expect(brief([ride('low', TODAY, 27, 100)]).map((b) => b[1])).toEqual(['30 min']);
+    expect(brief([run('in', TODAY, 4.5, 27)]).map((b) => b[1])).toEqual(['5 km']);
+    expect(brief([run('out', TODAY, 4.49, 27)])).toEqual([]);
+    // Between lengths (24 min, 7 km) matches none.
+    expect(brief([ride('gap', TODAY, 24, 100), run('gap2', TODAY, 7, 40)])).toEqual([]);
+  });
+
+  test('a tie keeps the earlier workout, then the lower id', () => {
+    expect(brief([ride('late', weeksAgo(1), 30, 300), ride('early', weeksAgo(2), 30, 300)])[0]?.[4]).toBe('early');
+    expect(brief([ride('b', TODAY, 30, 300), ride('a', TODAY, 30, 300)])[0]?.[4]).toBe('a');
+    expect(brief([run('late', weeksAgo(1), 5, 25), run('early', weeksAgo(2), 5, 25)])[0]?.[4]).toBe('early');
+  });
+
+  test('a workout without output, or without distance, is left out of that measure; zero counts as missing', () => {
+    expect(brief([ride('none', TODAY, 30, null), ride('zero', TODAY, 30, 0)])).toEqual([]);
+    expect(brief([run('zero', TODAY, 0, 30), row('oura', TODAY, null, { kind: 'running', durationS: 1800 })])).toEqual([]);
+  });
+
+  test('a type with output and distance gets both kinds of best', () => {
+    const tread = row('peloton', TODAY, null, { id: 't1', kind: 'running', durationS: 30 * 60, distanceM: 5000, output: 250 });
+    expect(brief([tread])).toEqual([
+      ['Running', '30 min', 'output', 250, 't1'],
+      ['Running', '5 km', 'pace', 0.36, 't1'],
+    ]);
+  });
+
+  test('types with the most counted workouts first, then by label; a type with none qualifying has no rows', () => {
+    const rows = [
+      ride('r1', TODAY, 30, 300),
+      run('u1', TODAY, 5, 25),
+      run('u2', weeksAgo(1), 7, 40),
+      row('oura', TODAY, null, { kind: 'walking', durationS: 30 * 60 }),
+      row('oura', weeksAgo(1), null, { kind: 'walking', durationS: 30 * 60 }),
+      row('oura', weeksAgo(2), null, { kind: 'walking', durationS: 30 * 60 }),
+    ];
+    expect(brief(rows).map((b) => b[0])).toEqual(['Running', 'Cycling']);
+    expect(brief([ride('r1', TODAY, 30, 300), row('oura', TODAY, null, { id: 'e1', kind: 'elliptical', durationS: 1800, output: 1 })]).map((b) => b[0])).toEqual([
+      'Cycling',
+      'Elliptical',
+    ]);
+  });
+
+  test('no rows, no bests', () => {
+    expect(personalBests([], LABELS)).toEqual([]);
+  });
+});
+
+describe('cardioPage: personal bests', () => {
+  type Rec = { source: SourceId; vendorId: string; start: string; minutes: number; output: number | null; kind?: string; name?: string | null; avgHr?: number | null; plannedS?: number };
+  function rec(db: Database, w: Rec) {
+    upsertWorkoutSummary(db, {
+      source: w.source,
+      vendorId: w.vendorId,
+      startedAt: w.start,
+      endedAt: new Date(Date.parse(w.start) + w.minutes * 60_000).toISOString(),
+      kind: w.kind ?? 'cycling',
+      workoutType: 'cardio',
+      name: w.name ?? null,
+      durationS: w.minutes * 60,
+      calories: null,
+      distanceM: null,
+      avgHr: w.avgHr ?? null,
+      maxHr: null,
+      output: w.output,
+      effort: null,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
+      hrSeries: null,
+      intensity: null,
+      plannedS: w.plannedS ?? null,
+    });
+  }
+  const at = (day: string, minutes = 0) => new Date(Date.parse(noonOf(day)) + minutes * 60_000).toISOString();
+  const bests = (db: Database, connected: SourceId[]) =>
+    cardioPage(db, connected, NOW).bests.map((b) => [b.length.label, b.value, b.id]);
+
+  test('one session recorded by Peloton and Oura is one workout, with the merged output', () => {
+    const db = tempDb();
+    rec(db, { source: 'peloton', vendorId: 'p1', start: at(TODAY), minutes: 30, output: 300 });
+    rec(db, { source: 'oura', vendorId: 'o1', start: at(TODAY), minutes: 30, output: 400 });
+    const [merged] = workoutHistory(db, ['oura', 'peloton'], NOW, { type: null, source: null, limit: 10 }).workouts;
+    expect(merged?.sources).toHaveLength(2);
+    expect(bests(db, ['oura', 'peloton'])).toEqual([['30 min', 300, merged?.id ?? '']]);
+    expect(merged?.output).toBe(300);
+  });
+
+  test("two records of one source within a minute are one session: the copy's figure is not counted", () => {
+    const db = tempDb();
+    rec(db, { source: 'peloton', vendorId: 'p1', start: at(TODAY), minutes: 30, output: 300, avgHr: 140 });
+    rec(db, { source: 'peloton', vendorId: 'p2', start: at(TODAY, 0.5), minutes: 30, output: 450 });
+    expect(bests(db, ['peloton'])).toEqual([['30 min', 300, 'peloton:p1']]);
+  });
+
+  test('a class backed out of and started again is ignored, as is a record shorter than the minimum length', () => {
+    const db = tempDb();
+    rec(db, { source: 'peloton', vendorId: 'quit', start: at(TODAY), minutes: 21, output: 500, name: '45 min Ride', plannedS: 2700 });
+    rec(db, { source: 'peloton', vendorId: 'real', start: at(TODAY, 26), minutes: 45, output: 600, name: '45 min Ride', plannedS: 2700 });
+    expect(bests(db, ['peloton'])).toEqual([['45 min', 600, 'peloton:real']]);
+
+    rec(db, { source: 'peloton', vendorId: 'short', start: at(weeksAgo(1)), minutes: 20, output: 200 });
+    expect(bests(db, ['peloton']).map((b) => b[0])).toEqual(['20 min', '45 min']);
+    writeSettings(db, { minWorkoutMinutes: 25 });
+    expect(bests(db, ['peloton']).map((b) => b[0])).toEqual(['45 min']);
+  });
+
+  test('an unticked kind is out; a workout older than the longest range still counts; nothing connected, none', () => {
+    const db = tempDb();
+    rec(db, { source: 'peloton', vendorId: 'old', start: at(addDays(TODAY, -400)), minutes: 60, output: 800 });
+    expect(bests(db, ['peloton'])).toEqual([['60 min', 800, 'peloton:old']]);
+    expect(cardioPage(db, [], NOW).bests).toEqual([]);
+    writeSettings(db, { excludedKinds: ['cycling'] });
+    expect(cardioPage(db, ['peloton'], NOW).bests).toEqual([]);
+  });
+
+  test("a best's name opens when its workout has a sheet, as in Workout History", () => {
+    const db = tempDb();
+    rec(db, { source: 'oura', vendorId: 'o1', start: at(TODAY), minutes: 30, output: 300 });
+    rec(db, { source: 'peloton', vendorId: 'p1', start: at(weeksAgo(1)), minutes: 20, output: 200 });
+    for (const connected of [['oura'], ['peloton'], ['oura', 'peloton']] as SourceId[][]) {
+      const listed = new Map(
+        workoutHistory(db, connected, NOW, { type: null, source: null, limit: 10 }).workouts.map((w) => [w.id, w.opens]),
+      );
+      const page = cardioPage(db, connected, NOW).bests;
+      expect(page.length).toBeGreaterThan(0);
+      for (const b of page) expect(b.opens).toBe(listed.get(b.id) ?? false);
+    }
+    // Oura alone adds no part of its own and nothing merges: no sheet.
+    expect(cardioPage(db, ['oura'], NOW).bests.map((b) => b.opens)).toEqual([false]);
   });
 });
 

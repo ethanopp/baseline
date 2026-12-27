@@ -233,7 +233,7 @@ Owner's review of the running app. Where this differs from an earlier line in th
 - [ ] Cardio page, section 1, fitness trend (main chart): output per heartbeat over time, a coloured line per workout type (every cardio type that has the data), pills to show or hide each, shown as percent change, with a switch to plain output or pace. A type appears once it has enough workouts; workouts lacking output or heart rate are left out.
 - [ ] Cardio page, section 2, weekly effort: the same chart and figures as on the Overview, which keeps it.
 - [ ] Cardio page, section 3, body signals: resting heart rate and HRV trends from Oura, smoothed over 4 weeks. VO2 max appears as a small figure with its trend only if a source sends it.
-- [ ] Cardio page, section 4, personal bests by workout type and length (for example 30-minute rides).
+- [x] Cardio page, section 4, personal bests by workout type and length (for example 30-minute rides).
 - [ ] The Cardio page's old workouts-per-week and output-per-week charts, time per discipline and 20-recent-workouts list are removed; Workout History lists workouts.
 - [ ] Settings' Measure sources: compact rows with a position number and a three-line drag handle instead of up/down buttons; dragging works with touch and the order can also be changed with the keyboard.
 
