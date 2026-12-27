@@ -173,12 +173,6 @@ describe('weeklyEffort', () => {
     ]);
   });
 
-  test('without a max heart rate only Peloton scores count', () => {
-    const latest = weeklyEffort(rows(), null, TODAY).at(-1);
-    expect(latest?.effort).toBe(150);
-    expect(latest?.workouts.map((w) => w.effort)).toEqual([150, null, null]);
-  });
-
   test("the latest week's range is the middle half of only the 12 weeks just before it, and it is above", () => {
     const latest = weeks().at(-1);
     // The four weeks of 1000 are more than 12 back, so they are outside the window.

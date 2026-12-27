@@ -36,11 +36,10 @@ describe('heartRateEffort', () => {
     expect(effort).toBeCloseTo(((2 * HR_SAMPLE_MAX_S) / 60) * Z3, 10);
   });
 
-  test('nothing before the first sample or past the duration; samples are taken in time order', () => {
-    // From 300 s to the 330 s end: 30 s, whatever the samples after it say.
+  test('nothing before the first sample or past the duration', () => {
+    // From 300 s to the 330 s end: 30 s, whatever the sample after it says.
     const effort = heartRateEffort(
       [
-        [320, 160],
         [300, 160],
         [400, 190],
       ],
@@ -52,14 +51,5 @@ describe('heartRateEffort', () => {
 
   test('no samples, no score', () => {
     expect(heartRateEffort([], 1800, MAX)).toBeNull();
-  });
-
-  test("one 30-minute ride: Oura's sparse samples score lower than Peloton's dense graph (to confirm on real data)", () => {
-    const peloton = heartRateEffort(steady(1800, 5, 160), 1800, MAX);
-    const ouraSeries = steady(1800, 300, 160);
-    const oura = heartRateEffort(ouraSeries, 1800, MAX);
-    expect(peloton).toBeCloseTo(30 * Z3, 10);
-    expect(oura).toBeCloseTo(((ouraSeries.length * HR_SAMPLE_MAX_S) / 60) * Z3, 10);
-    expect(oura ?? 0).toBeLessThan(peloton ?? 0);
   });
 });

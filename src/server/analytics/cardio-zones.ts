@@ -34,7 +34,8 @@ export function pointsPerMinute(bpm: number, maxHr: number): number {
 }
 
 /**
- * A workout's score from its heart-rate samples ([seconds from start, bpm]); null without samples.
+ * A workout's score from its heart-rate samples ([seconds from start, bpm], in time order as every
+ * source stores them); null without samples.
  * Each sample counts from its own time until the next sample, at most HR_SAMPLE_MAX_S and never past
  * `durationS`; time before the first sample is not counted.
  */
@@ -44,10 +45,9 @@ export function heartRateEffort(
   maxHr: number,
 ): number | null {
   if (series.length === 0) return null;
-  const sorted = [...series].sort((a, b) => a[0] - b[0]);
   let points = 0;
-  sorted.forEach(([t, bpm], i) => {
-    const end = Math.min(sorted[i + 1]?.[0] ?? Number.POSITIVE_INFINITY, t + HR_SAMPLE_MAX_S, durationS ?? Number.POSITIVE_INFINITY);
+  series.forEach(([t, bpm], i) => {
+    const end = Math.min(series[i + 1]?.[0] ?? Number.POSITIVE_INFINITY, t + HR_SAMPLE_MAX_S, durationS ?? Number.POSITIVE_INFINITY);
     points += (Math.max(0, end - t) / 60) * pointsPerMinute(bpm, maxHr);
   });
   return points;
