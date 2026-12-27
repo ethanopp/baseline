@@ -25,8 +25,8 @@ function weeksOf(days: ActivityDay[]): ActivityDay[][] {
 
 /**
  * The trailing 52 weeks of training, one square per day shaded by its minutes, with `figures` (the
- * Overview gives the last 30 days' tiles) at the head. Choosing a day lists its workouts. Absent with
- * no workout source.
+ * Overview gives the last 30 days' tiles) beside the grid, or above it when the card is narrow.
+ * Choosing a day lists its workouts. Absent with no workout source.
  */
 export function Heatmap({
   activity,
@@ -73,44 +73,46 @@ export function Heatmap({
     <section className="card heatmap" aria-label="Activity">
       <div className="heatmap-head">
         <h2 className="label">Activity</h2>
-        {figures}
       </div>
-      <div className="heatmap-scroll" ref={scroller}>
-        <div className="heatmap-grid" onKeyDown={move}>
-          <div className="heatmap-week" aria-hidden="true">
-            <span className="heatmap-month" />
-            {WEEKDAYS.map((d, i) => (
-              <span key={i} className="day-label">
-                {d}
-              </span>
-            ))}
-          </div>
-          {weeks.map((days, i) => {
-            const first = days[0]?.day ?? '';
-            const prev = weeks[i - 1]?.[0]?.day;
-            return (
-              <div key={first} className="heatmap-week">
-                <span className="heatmap-month" aria-hidden="true">
-                  {prev && monthName(prev) !== monthName(first) ? monthName(first) : ''}
+      <div className="heatmap-body">
+        <div className="heatmap-scroll" ref={scroller}>
+          <div className="heatmap-grid" onKeyDown={move}>
+            <div className="heatmap-week" aria-hidden="true">
+              <span className="heatmap-month" />
+              {WEEKDAYS.map((d, i) => (
+                <span key={i} className="day-label">
+                  {d}
                 </span>
-                {days.map((d, j) => (
-                  <button
-                    key={d.day}
-                    type="button"
-                    className={`day l${d.level}`}
-                    aria-label={`${dayName(d.day)}: ${d.minutes} min, ${plural(d.workouts.length, 'workout')}`}
-                    aria-pressed={selected === d.day}
-                    tabIndex={i * 7 + j === tabbable ? 0 : -1}
-                    onClick={() => {
-                      setFocused(d.day);
-                      setSelected((s) => (s === d.day ? null : d.day));
-                    }}
-                  />
-                ))}
-              </div>
-            );
-          })}
+              ))}
+            </div>
+            {weeks.map((days, i) => {
+              const first = days[0]?.day ?? '';
+              const prev = weeks[i - 1]?.[0]?.day;
+              return (
+                <div key={first} className="heatmap-week">
+                  <span className="heatmap-month" aria-hidden="true">
+                    {prev && monthName(prev) !== monthName(first) ? monthName(first) : ''}
+                  </span>
+                  {days.map((d, j) => (
+                    <button
+                      key={d.day}
+                      type="button"
+                      className={`day l${d.level}`}
+                      aria-label={`${dayName(d.day)}: ${d.minutes} min, ${plural(d.workouts.length, 'workout')}`}
+                      aria-pressed={selected === d.day}
+                      tabIndex={i * 7 + j === tabbable ? 0 : -1}
+                      onClick={() => {
+                        setFocused(d.day);
+                        setSelected((s) => (s === d.day ? null : d.day));
+                      }}
+                    />
+                  ))}
+                </div>
+              );
+            })}
+          </div>
         </div>
+        {figures && <div className="heatmap-side">{figures}</div>}
       </div>
       {chosen && (
         <div className="heatmap-chosen">

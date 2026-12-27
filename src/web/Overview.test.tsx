@@ -266,6 +266,10 @@ describe('the KPI bar', () => {
     expect(Object.keys(tilesIn(act))).toEqual(['Workouts', 'Training time', 'Volume']);
     expect(tilesIn(act)['Workouts']).toContain('>2<');
     expect(act).not.toMatch(/this week|this month|this year/);
+    // Beside the grid: the head holds only the label; the body holds the grid, then the tiles.
+    expect(act).toMatch(/<div class="heatmap-head"><h2 class="label">Activity<\/h2><\/div><div class="heatmap-body"><div class="heatmap-scroll"/);
+    const side = act.split('<div class="heatmap-side">')[1] ?? '';
+    expect(Object.keys(tilesIn(side))).toEqual(['Workouts', 'Training time', 'Volume']);
     // Scores only: no activity card and no 30-day tiles anywhere.
     const scores = tempDb();
     upsertDailyScores(scores, { source: 'oura', day: localDate(noon(CURRENT)), sleep: 77 });

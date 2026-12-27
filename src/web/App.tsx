@@ -60,7 +60,8 @@ function Screen() {
   const view = viewFor(hash, known ? tabs : PAGES);
 
   return (
-    <main className="page">
+    // The Overview's frame grows with the screen; other pages keep their width, as their charts grow taller when widened.
+    <main className={view === 'overview' ? 'page wide' : 'page'}>
       <Shell tabs={tabs} view={view}>
         {connectError !== null && (
           <section className="card error" role="alert">

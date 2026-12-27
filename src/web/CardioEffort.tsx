@@ -35,12 +35,18 @@ const workoutDay = (iso: string) => {
 };
 
 /**
- * The weekly cardio effort trend: a line over the person's usual range, a week chosen by click or
- * keyboard, and that week's cardio workouts. Every figure comes from the server as given.
+ * The weekly cardio effort trend: a line over the person's usual range and a week chosen by click
+ * or keyboard, the latest at first. Choosing a week opens its cardio workouts; choosing it again
+ * closes them (`initialWeek`, a week's start, opens one). Every figure comes from the server as given.
  */
-export function CardioEffortCard({ data }: { data: CardioEffort }) {
+export function CardioEffortCard({ data, initialWeek }: { data: CardioEffort; initialWeek?: string }) {
   const [rangeId, setRangeId] = useState<RangeId>('1m');
-  const [picked, setPicked] = useState(data.weeks.length - 1);
+  const [picked, setPicked] = useState(() => {
+    const i = data.weeks.findIndex((w) => w.start === initialWeek);
+    return i === -1 ? data.weeks.length - 1 : i;
+  });
+  // The week whose workouts are listed; none until one is chosen.
+  const [openWeek, setOpenWeek] = useState<string | null>(initialWeek ?? null);
   const targets = useRef<(SVGRectElement | null)[]>([]);
 
   const count = Math.min(RANGES.find((r) => r.id === rangeId)?.weeks ?? data.weeks.length, data.weeks.length);
@@ -83,7 +89,18 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
     return [...b.map(edge('high')), ...[...b].reverse().map(edge('low'))].join(' ');
   };
 
-  const choose = (i: number) => setPicked(offset + i);
+  // Choosing a week opens its list, or closes it when it is the one open.
+  const choose = (i: number) => {
+    const start = weeks[i]?.start ?? null;
+    setPicked(offset + i);
+    setOpenWeek((open) => (open === start ? null : start));
+  };
+  // Moving to a week keeps the list open, now on that week, if it was open.
+  const move = (i: number) => {
+    const start = weeks[i]?.start ?? null;
+    setPicked(offset + i);
+    setOpenWeek((open) => (open === null ? null : start));
+  };
   const onKey = (i: number) => (e: KeyboardEvent<SVGRectElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -91,22 +108,24 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       const next = Math.min(count - 1, Math.max(0, i + (e.key === 'ArrowLeft' ? -1 : 1)));
-      choose(next);
+      move(next);
       targets.current[next]?.focus();
     }
   };
 
   return (
     <section className="card cardio" aria-label="Cardio effort">
-      <h2 className="label">Cardio effort</h2>
-      {maxHrNote}
-      <div className="segmented" role="group" aria-label="Range">
-        {RANGES.map((r) => (
-          <button key={r.id} type="button" aria-pressed={r.id === rangeId} onClick={() => setRangeId(r.id)}>
-            {r.label}
-          </button>
-        ))}
+      <div className="cardio-top">
+        <h2 className="label">Cardio effort</h2>
+        <div className="segmented" role="group" aria-label="Range">
+          {RANGES.map((r) => (
+            <button key={r.id} type="button" aria-pressed={r.id === rangeId} onClick={() => setRangeId(r.id)}>
+              {r.label}
+            </button>
+          ))}
+        </div>
       </div>
+      {maxHrNote}
       <div className="cardio-head">
         <div>
           <p className="cardio-value">{whole(week.effort)}</p>
@@ -158,29 +177,33 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
           />
         ))}
       </svg>
-      {week.workouts.length === 0 ? (
-        <p className="note">No cardio workouts this week</p>
-      ) : (
-        <ul className="cardio-workouts">
-          {workouts.rows.map((w) => (
-            <li key={w.id}>
-              <span className="cardio-workout-icon">
-                <Icon name="cardio" />
-              </span>
-              <div className="cardio-workout-name">
-                <span>{w.name}</span>
-                <span className="note">{`${workoutDay(w.startedAt)} · ${w.sourceLabel}`}</span>
-              </div>
-              <span className="note">{formatMinutes(w.durationS)}</span>
-              <span className="note">{bpm(w.avgHr)}</span>
-              <span className={w.effort === null ? 'chip empty' : 'chip'}>
-                {w.effort === null ? '—' : whole(w.effort)}
-              </span>
-            </li>
-          ))}
-        </ul>
+      {openWeek === week.start && (
+        <>
+          {week.workouts.length === 0 ? (
+            <p className="note">No cardio workouts this week</p>
+          ) : (
+            <ul className="cardio-workouts">
+              {workouts.rows.map((w) => (
+                <li key={w.id}>
+                  <span className="cardio-workout-icon">
+                    <Icon name="cardio" />
+                  </span>
+                  <div className="cardio-workout-name">
+                    <span>{w.name}</span>
+                    <span className="note">{`${workoutDay(w.startedAt)} · ${w.sourceLabel}`}</span>
+                  </div>
+                  <span className="note">{formatMinutes(w.durationS)}</span>
+                  <span className="note">{bpm(w.avgHr)}</span>
+                  <span className={w.effort === null ? 'chip empty' : 'chip'}>
+                    {w.effort === null ? '—' : whole(w.effort)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <ShowAllButton hidden={workouts.hidden} count={week.workouts.length} onClick={workouts.showAll} />
+        </>
       )}
-      <ShowAllButton hidden={workouts.hidden} count={week.workouts.length} onClick={workouts.showAll} />
     </section>
   );
 }

@@ -116,12 +116,19 @@ describe('the muscle load card', () => {
     expect(text(html)).toContain('An estimate from the last four days of workouts.');
   });
 
-  test('the chosen muscle (the most loaded at first) lists the workouts that loaded it, with sets and basis', () => {
+  test('no muscle is chosen at first: nothing is pressed and no workout list is open', () => {
+    expect(html).not.toContain('aria-pressed="true"');
+    expect(html).not.toContain('muscle-detail');
+    expect(html).not.toContain('muscle-workouts');
+  });
+
+  test('a chosen muscle lists the workouts that loaded it, with sets and basis', () => {
+    const chosen = renderToString(<MuscleMapCard data={data} initialMuscle="quads" />);
     // Pressed on the figure and on its tag.
-    expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
-    expect(html).toMatch(/aria-pressed="true" aria-label="Quads: /);
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Quads<\/button>/);
-    const detail = text(html.split('class="muscle-detail"')[1] ?? '');
+    expect(chosen.match(/aria-pressed="true"/g)).toHaveLength(2);
+    expect(chosen).toMatch(/aria-pressed="true" aria-label="Quads: /);
+    expect(chosen).toMatch(/aria-pressed="true"[^>]*>Quads<\/button>/);
+    const detail = text(chosen.split('class="muscle-detail"')[1] ?? '');
     expect(detail).toContain(`Quads ${11 + run} sets`);
     expect(detail).toContain(`Easy run Jun 13 · Oura · from duration ${run} Full body Jun 12 · Tonal · recorded sets 11`);
     expect(detail).not.toContain('Upper body');
@@ -129,7 +136,7 @@ describe('the muscle load card', () => {
 
   test('a map with nothing loaded says so for the chosen muscle', () => {
     const fresh = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY });
-    expect(text(renderToString(<MuscleMapCard data={fresh} />))).toContain('No workouts in the last four days');
+    expect(text(renderToString(<MuscleMapCard data={fresh} initialMuscle="chest" />))).toContain('No workouts in the last four days');
   });
 
   // No browser runs in the tests, so this is a static check of what would make the card wider than a phone.
