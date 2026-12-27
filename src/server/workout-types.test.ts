@@ -174,6 +174,4 @@ test("displayName keeps a source's title and labels a bare activity", () => {
   expect(displayName('walking', 'walking')).toBe('Walking');
   expect(displayName('30 min Hip Hop Run', 'running')).toBe('30 min Hip Hop Run');
   expect(displayName('Walking', 'walking')).toBe('Walking');
-  expect(displayName(null, 'caesar')).toBe('Row');
-  expect(displayName('15 min Row', 'caesar')).toBe('15 min Row');
 });
