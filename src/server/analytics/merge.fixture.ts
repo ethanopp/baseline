@@ -44,7 +44,7 @@ export const SESSIONS: { name: string; durationS: number; records: Rec[] }[] = [
     durationS: 1800,
     records: [
       { source: 'peloton', vendorId: 's1', start: h(9), end: h(9, 30), kind: 'running', imported: false, effort: 50, avgHr: 150, output: 300 },
-      { source: 'oura', vendorId: 's1', start: h(8, 58), end: h(9, 30), kind: 'running', effort: 80, avgHr: 148 },
+      { source: 'oura', vendorId: 's1', start: h(8, 58), end: h(9, 30), kind: 'running', avgHr: 148 },
     ],
   },
   {

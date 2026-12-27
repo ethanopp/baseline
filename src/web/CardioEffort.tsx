@@ -48,7 +48,16 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
   // A choice outside the range falls back to the latest week.
   const selected = picked >= offset && picked < data.weeks.length ? picked - offset : count - 1;
   const week = weeks[selected];
-  if (!week) return null;
+  const maxHrNote = data.needsMaxHeartRate && (
+    <p className="note">Set your max heart rate or birthday in Settings to score workouts from heart rate.</p>
+  );
+  if (!week)
+    return (
+      <section className="card cardio" aria-label="Cardio effort">
+        <h2 className="label">Cardio effort</h2>
+        {maxHrNote}
+      </section>
+    );
 
   const top = Math.max(1, ...weeks.flatMap((w) => [w.effort, w.range?.high ?? 0]));
   const step = niceStep(top / 3);
@@ -88,6 +97,7 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
   return (
     <section className="card cardio" aria-label="Cardio effort">
       <h2 className="label">Cardio effort</h2>
+      {maxHrNote}
       <div className="segmented" role="group" aria-label="Range">
         {RANGES.map((r) => (
           <button key={r.id} type="button" aria-pressed={r.id === rangeId} onClick={() => setRangeId(r.id)}>
@@ -105,7 +115,6 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
         </p>
       </div>
       {week.status && <p className="cardio-status">{STATUS_TEXT[week.status]}</p>}
-      {data.named && <p className="tag">{`from ${data.source.label}`}</p>}
       <svg
         className="cardio-chart"
         viewBox={`0 0 ${W} ${H}`}
