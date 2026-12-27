@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localDate, openDb, upsertMovement, upsertRaw } from '../db';
-import { HIGH_EFFORT_PCT } from './effort-zones';
 import { tonalSection } from './tonal-workout';
 
 const dirs: string[] = [];
@@ -26,16 +25,16 @@ const RICH_SET = {
   movementId: 'mv-bench',
   weight: lb(40),
   repCount: 8,
-  targetReps: 10,
+  prescribedReps: 10,
   oneRepMax: lb(60),
-  isWarmUp: true,
-  mode: 'Eccentric',
-  effort: 85,
-  repsInReserve: 2,
-  rangeOfMotion: 0.94,
-  avgPower: 210.5,
-  work: 300,
-  consistency: 91,
+  warmUp: 1,
+  repsInReserve: 2.5,
+  rom: 42.5,
+  maxConPower: 210.5,
+  totalConcentricWork: 300,
+  // Present on real sets, never read.
+  weightControlMode: 2,
+  inconsistencyScore: 4,
 };
 /** Only what toneget's sample confirms: movement, weight, reps and one-rep max. */
 const bare = (movementId: string, weightKg: number, reps: number, oneRepMaxKg: number) => ({
@@ -85,13 +84,10 @@ describe("a Tonal workout's sheet part", () => {
       'reps',
       'volume',
       'oneRepMax',
-      'mode',
-      'effortPct',
       'repsInReserve',
       'rangeOfMotion',
-      'power',
+      'peakPower',
       'work',
-      'consistency',
     ]);
     // A set with no movement is not an exercise's set, and counts nowhere.
     expect(s?.tiles).toEqual({ durationS: 2700, volumeKg: expect.closeTo(1000, 6), work: 300, sets: 3, reps: 30, exercises: 2 });
@@ -104,17 +100,13 @@ describe("a Tonal workout's sheet part", () => {
       targetReps: 10,
       volumeKg: expect.closeTo(320, 6),
       oneRepMaxKg: expect.closeTo(60, 6),
-      mode: 'Eccentric',
-      effortPct: 85,
-      repsInReserve: 2,
-      rangeOfMotion: 0.94,
-      power: 210.5,
+      repsInReserve: 2.5,
+      rangeOfMotion: 42.5,
+      peakPower: 210.5,
       work: 300,
-      consistency: 91,
     });
-    expect(bench?.rows[0]?.effortPct).toBeGreaterThanOrEqual(HIGH_EFFORT_PCT);
     // The second set lacks the extra measures: null cells, never 0.
-    expect(bench?.rows[1]).toMatchObject({ warmUp: null, targetReps: null, mode: null, effortPct: null, work: null, power: null });
+    expect(bench?.rows[1]).toMatchObject({ warmUp: null, targetReps: null, repsInReserve: null, rangeOfMotion: null, peakPower: null, work: null });
     expect(bench?.totals).toEqual({ reps: 18, volumeKg: expect.closeTo(820, 6), work: 300 });
     // A movement with no movement record has no name; the screen names it by id.
     expect(row).toMatchObject({ movementId: 'mv-row', name: null, sets: 1, totals: { reps: 12, volumeKg: expect.closeTo(360, 6), work: null } });
@@ -128,10 +120,39 @@ describe("a Tonal workout's sheet part", () => {
     expect(s?.tiles.work).toBeNull();
     expect(s?.exercises[0]?.totals).toEqual({ reps: 18, volumeKg: expect.closeTo(940, 6), work: null });
     for (const r of s?.exercises[0]?.rows ?? []) {
-      expect([r.warmUp, r.targetReps, r.mode, r.effortPct, r.repsInReserve, r.rangeOfMotion, r.power, r.work, r.consistency]).toEqual(
-        Array(9).fill(null),
-      );
+      expect([r.warmUp, r.targetReps, r.repsInReserve, r.rangeOfMotion, r.peakPower, r.work]).toEqual(Array(6).fill(null));
     }
+  });
+
+  test('a workout stored before the field names were corrected reads corrected from its raw record, with no sign-in or sync', () => {
+    // Only the stored raw record: no connection row, no adapter sync.
+    const db = tempDb();
+    activity(db, 'old', {
+      begin: '2026-05-01T17:00:00Z',
+      sets: [
+        {
+          ...bare('mv-bench', 40, 8, 50),
+          warmUp: 1,
+          prescribedReps: 10,
+          rom: 0,
+          maxConPower: 0,
+          totalConcentricWork: 0,
+          inconsistencyScore: -1,
+          weightControlMode: 3,
+          repsInReserve: null,
+        },
+        { ...bare('mv-bench', 50, 10, 60), warmUp: 0, rom: 40, maxConPower: 180, totalConcentricWork: 250, repsInReserve: 1.5 },
+      ],
+    });
+    const s = tonalSection(db, TONAL, 'old', noId);
+    const [a, b] = s?.exercises[0]?.rows ?? [];
+    expect(a).toMatchObject({ warmUp: true, targetReps: 10, rangeOfMotion: null, peakPower: null, work: null, repsInReserve: null });
+    expect(b).toMatchObject({ warmUp: false, targetReps: null, rangeOfMotion: 40, peakPower: 180, work: 250, repsInReserve: 1.5 });
+    expect(s?.columns).toEqual(['warmUp', 'weight', 'reps', 'volume', 'oneRepMax', 'repsInReserve', 'rangeOfMotion', 'peakPower', 'work']);
+    for (const r of [a, b]) {
+      for (const v of [r?.rangeOfMotion, r?.peakPower, r?.work, r?.repsInReserve]) expect([0, -1]).not.toContain(v as number);
+    }
+    expect(s?.tiles.work).toBe(250);
   });
 
   test('how many times, and the change since the last time of the same workout', () => {

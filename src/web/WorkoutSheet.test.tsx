@@ -59,7 +59,7 @@ const TONAL: TonalSection = {
   times: { n: 3, of: 5 },
   last: { id: 'oura:prev', day: '2026-06-06', volumeChangeKg: -10, volumeChangePct: -2.5 },
   tiles: { durationS: 2700, volumeKg: 1000, work: 300, sets: 2, reps: 18, exercises: 1 },
-  columns: ['warmUp', 'weight', 'reps', 'volume', 'oneRepMax', 'mode', 'effortPct', 'repsInReserve', 'rangeOfMotion', 'power', 'work', 'consistency'],
+  columns: ['warmUp', 'weight', 'reps', 'volume', 'oneRepMax', 'repsInReserve', 'rangeOfMotion', 'peakPower', 'work'],
   exercises: [
     {
       movementId: 'mv-bench',
@@ -68,8 +68,8 @@ const TONAL: TonalSection = {
       bestWeightKg: 50,
       oneRepMaxKg: 60,
       rows: [
-        { warmUp: true, weightKg: 40, reps: 8, targetReps: 10, volumeKg: 320, oneRepMaxKg: 60, mode: 'Eccentric', effortPct: 85, repsInReserve: 2, rangeOfMotion: 0.94, power: 210.5, work: 300, consistency: 91 },
-        { warmUp: null, weightKg: 50, reps: 10, targetReps: null, volumeKg: 500, oneRepMaxKg: null, mode: null, effortPct: 60, repsInReserve: null, rangeOfMotion: null, power: null, work: null, consistency: null },
+        { warmUp: true, weightKg: 40, reps: 8, targetReps: 10, volumeKg: 320, oneRepMaxKg: 60, repsInReserve: 2, rangeOfMotion: 42.5, peakPower: 210.5, work: 300 },
+        { warmUp: null, weightKg: 50, reps: 10, targetReps: null, volumeKg: 500, oneRepMaxKg: null, repsInReserve: null, rangeOfMotion: null, peakPower: null, work: null },
       ],
       totals: { reps: 18, volumeKg: 820, work: 300 },
     },
@@ -193,19 +193,18 @@ describe("a workout's sheet", () => {
     const html = render(LIFT, 'lb');
     expect(text(html)).toContain('Bench Press 2 sets · best 110.2 lb · 1RM 132.3 lb');
     const head = [...(html.match(/<thead>(.*?)<\/thead>/s)?.[1] ?? '').matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1]);
-    expect(head).toEqual(['Set', 'Warm-up', 'Weight (lb)', 'Reps', 'Volume (lb)', '1RM (lb)', 'Mode', 'Effort', 'RIR', 'ROM', 'Power', 'Work', 'Consistency']);
+    expect(head).toEqual(['Set', 'Warm-up', 'Weight (lb)', 'Reps', 'Volume (lb)', '1RM (lb)', 'RIR', 'ROM', 'Peak power', 'Work']);
     const body = (html.match(/<tbody>(.*?)<\/tbody>/s)?.[1] ?? '').split('</tr>').map((r) => text(r).trim()).filter(Boolean);
-    expect(body).toEqual(['1 Yes 88.2 8/10 705.5 132.3 Eccentric 85% 2 94% 211 W 300 91', '2 110.2 10 1102.3 60%']);
+    // Range of motion, peak power and work have unconfirmed units: bare numbers, no % and no W.
+    expect(body).toEqual(['1 Yes 88.2 8/10 705.5 132.3 2 42.5 210.5 300', '2 110.2 10 1102.3']);
     expect(text(html.match(/<tfoot>(.*?)<\/tfoot>/s)?.[1] ?? '').trim()).toBe('Total 18 1807.8 300');
-    // Effort at or above HIGH_EFFORT_PCT is amber; below, the plain tint.
-    expect(html).toContain('<span class="tonal-effort high">85%</span>');
-    expect(html).toContain('<span class="tonal-effort">60%</span>');
+    for (const absent of ['tonal-effort', 'Mode', 'Consistency', ' W<']) expect(html).not.toContain(absent);
+    expect(html.match(/<tbody>(.*?)<\/tbody>/s)?.[1]).not.toContain('%');
 
     // Only weight, reps, volume and one-rep max reported: only their columns.
     const minimal = render({ ...LIFT, sections: [{ ...TONAL, columns: ['weight', 'reps', 'volume', 'oneRepMax'] }] });
     const minHead = [...(minimal.match(/<thead>(.*?)<\/thead>/s)?.[1] ?? '').matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1]);
     expect(minHead).toEqual(['Set', 'Weight (kg)', 'Reps', 'Volume (kg)', '1RM (kg)']);
-    expect(minimal).not.toContain('tonal-effort');
   });
 
   test('a Peloton part shows one chart per metric it reported, labelled, with average, peak and its length', () => {

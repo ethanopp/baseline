@@ -1,9 +1,10 @@
 /**
  * A fake Tonal for tests: its Auth0 token endpoint and every API endpoint the adapter calls, in
- * memory. Shapes follow toneget's README sample (`workoutSetActivity` with `movementId`, `weight`,
- * `repCount`, `oneRepMax`, `rangeOfMotion`; `totalVolume` in pounds; strength-score regions with
- * `familyActivity`); movements follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`,
- * `offMachineAccessory`); the other field names are guesses, listed in docs/tonal-field-note.md.
+ * memory. Per-set names and shapes follow the owner's real data (see docs/tonal-field-note.md);
+ * `timeUnderTension` is the one per-set name only the fake uses. Other shapes follow toneget's
+ * README sample (`totalVolume` in pounds; strength-score regions with `familyActivity`); movements
+ * follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`, `offMachineAccessory`); the
+ * remaining guessed names are listed in docs/tonal-field-note.md.
  * No test talks to the real one.
  */
 import { API_BASE, AUTH_URL, CLIENT_ID, PAGE_SIZE, PATHS } from './tonal';
@@ -70,14 +71,24 @@ function set(activityId: string, i: number, movementId: string): Item {
     weight: 60 + i * 5,
     repCount: 10,
     oneRepMax: 80 + i * 5,
-    rangeOfMotion: 0.94,
+    // Real names and shapes (field note): every set has these; -1 is "not measured".
+    warmUp: i === 0 ? 1 : 0,
+    weightControlMode: 0,
+    inconsistencyScore: -1,
     beginTime: FAKE_TONAL_NEWEST,
   };
-  // Not every set has the effort fields: the stored record keeps whatever came.
-  if (i % 2 === 0) Object.assign(s, { avgPower: 210.5, timeUnderTension: 32.4, repsInReserve: 2 });
-  // Guessed names (field note): a warm-up first set, a mode and effort figures on some sets.
-  if (i === 0) Object.assign(s, { isWarmUp: true });
-  if (i % 2 === 1) Object.assign(s, { targetReps: 12, mode: i === 1 ? 'Eccentric' : 'Chains', effort: 70 + i * 4, work: 1500 + i * 100, consistency: 88 });
+  // Measured sets carry values; the others carry Tonal's 0 and null for "not measured", or lack the
+  // field. `timeUnderTension` is a name only the fake uses (not read).
+  if (i % 2 === 0) Object.assign(s, { rom: 42.5, maxConPower: 210.5, repsInReserve: 2.4, timeUnderTension: 32.4 });
+  if (i % 2 === 1)
+    Object.assign(s, {
+      prescribedReps: 12,
+      totalConcentricWork: 1500 + i * 100,
+      rom: 0,
+      maxConPower: 0,
+      repsInReserve: null,
+      inconsistencyScore: 3.2,
+    });
   return s;
 }
 
