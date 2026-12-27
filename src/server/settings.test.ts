@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './db';
 import type { MuscleNames } from './muscles';
-import { type MaxHeartRate, parseSettingsPatch, readSettings, writeSettings } from './settings';
+import { countsKind, kindChoicePatch, type MaxHeartRate, parseSettingsPatch, readSettings, writeSettings } from './settings';
+import { WARM_UP_KEY } from './workout-types';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -20,7 +21,7 @@ describe('settings', () => {
   test('a stored value that fails its check, or a key nobody knows, reads as the default', () => {
     const db = openDb(tempDir());
     db.run(`INSERT INTO settings (key, value) VALUES ('units', '"stone"'), ('later', '1')`);
-    expect(readSettings(db)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [], muscleNames: {} });
+    expect(readSettings(db)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3, muscleNames: {} });
   });
 
   test('measure sources are kept as stored when shaped as lists of names, ignored otherwise', () => {
@@ -89,6 +90,31 @@ describe('settings', () => {
     for (const bad of ['walking', ['Walking'], ['walk ing'], ['walking', 'walking'], [1]]) {
       expect(parseSettingsPatch({ excludedKinds: bad }).ok).toBe(false);
     }
+  });
+
+  test('the minimum workout length is whole minutes from 0 to 60, 3 by default', () => {
+    const db = openDb(tempDir());
+    expect(readSettings(db).minWorkoutMinutes).toBe(3);
+    for (const ok of [0, 1, 60]) expect(parseSettingsPatch({ minWorkoutMinutes: ok }).ok).toBe(true);
+    for (const bad of [-1, 61, 2.5, '3', null]) expect(parseSettingsPatch({ minWorkoutMinutes: bad }).ok).toBe(false);
+    expect(writeSettings(db, { minWorkoutMinutes: 0 }).minWorkoutMinutes).toBe(0);
+  });
+
+  test('counted kinds are distinct kind keys, like excluded kinds', () => {
+    expect(readSettings(openDb(tempDir())).countedKinds).toEqual([]);
+    expect(parseSettingsPatch({ countedKinds: [WARM_UP_KEY] }).ok).toBe(true);
+    for (const bad of [WARM_UP_KEY, ['Warm Up'], [WARM_UP_KEY, WARM_UP_KEY]]) expect(parseSettingsPatch({ countedKinds: bad }).ok).toBe(false);
+  });
+
+  test('a warm-up counts only once ticked; an ordinary kind counts until unticked, and each choice edits its own list', () => {
+    const none = { excludedKinds: [], countedKinds: [] };
+    expect([countsKind(none, WARM_UP_KEY), countsKind(none, 'walking')]).toEqual([false, true]);
+    expect(kindChoicePatch(none, WARM_UP_KEY, true)).toEqual({ countedKinds: [WARM_UP_KEY] });
+    expect(kindChoicePatch(none, 'walking', false)).toEqual({ excludedKinds: ['walking'] });
+    const chosen = { excludedKinds: ['walking'], countedKinds: [WARM_UP_KEY] };
+    expect([countsKind(chosen, WARM_UP_KEY), countsKind(chosen, 'walking')]).toEqual([true, false]);
+    expect(kindChoicePatch(chosen, WARM_UP_KEY, false)).toEqual({ countedKinds: [] });
+    expect(kindChoicePatch(chosen, 'walking', true)).toEqual({ excludedKinds: [] });
   });
 
   test('a change must name known settings with valid values', () => {

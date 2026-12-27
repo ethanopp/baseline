@@ -284,13 +284,36 @@ describe('common records', () => {
       expect.objectContaining({ vendor_id: 'wo-0001', kind: 'strength', workout_type: 'strength', name: '20 min Upper Body Strength', output: null, distance_m: null }),
       // From the graph's total output when the workout has no total work; distance in km.
       expect.objectContaining({ vendor_id: 'wo-0002', kind: 'running', workout_type: 'cardio', output: 312, distance_m: 10_500 }),
-      // A class whose end equals its start lasts the class's length.
-      expect.objectContaining({ vendor_id: 'wo-0003', kind: 'yoga', workout_type: 'other', duration_s: 600 }),
+      // A start backed out of ends at its start: it ran for 0 s of the class's 600.
+      expect.objectContaining({ vendor_id: 'wo-0003', kind: 'yoga', workout_type: 'other', duration_s: 0 }),
       expect.objectContaining({ vendor_id: 'wo-0004', kind: 'caesar', workout_type: 'cardio' }),
       expect.objectContaining({ vendor_id: 'wo-0005', kind: 'bike_bootcamp', workout_type: 'cardio' }),
     ]);
     expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(0);
     expect(count(ctx, 'SELECT count(*) AS n FROM strength_sets')).toBe(0);
+  });
+});
+
+describe('time run and planned length', () => {
+  const stored = (ctx: SourceContext) =>
+    ctx.db
+      .query("SELECT started_at, ended_at, duration_s, planned_s FROM workout_summaries WHERE vendor_id = 'wo-0003'")
+      .get() as { started_at: string; ended_at: string; duration_s: number; planned_s: number };
+
+  test("a start backed out of keeps its end at its start, 0 s run, and the class's length as planned", async () => {
+    const { ctx } = await connected();
+    await pelotonAdapter.sync(ctx);
+    const row = stored(ctx);
+    expect(row.ended_at).toBe(row.started_at);
+    expect([row.duration_s, row.planned_s]).toEqual([0, 600]);
+  });
+
+  test('a start that ran 52 s stores 52 s, never the planned length', async () => {
+    const { ctx, fake } = await connected();
+    const w = fake.state.workouts[3] as { start_time: number; end_time: number };
+    w.end_time = w.start_time + 52;
+    await pelotonAdapter.sync(ctx);
+    expect([stored(ctx).duration_s, stored(ctx).planned_s]).toEqual([52, 600]);
   });
 });
 

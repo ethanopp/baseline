@@ -2,12 +2,10 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { MergeDetail, WorkoutDetail, WorkoutSection } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
-import type { WorkoutType } from '../server/workout-types';
+import { TYPE_LABELS } from '../server/workout-types';
 import { PelotonPerformance } from './PelotonPerformance';
 import { TonalWorkout } from './TonalWorkout';
 import { formatDay, formatDistance, formatMinutes } from './units';
-
-const TYPE_LABEL: Record<WorkoutType, string> = { strength: 'Strength', cardio: 'Cardio', other: 'Other' };
 
 type Measure = MergeDetail['used'][number]['measure'];
 
@@ -174,7 +172,7 @@ export function WorkoutSheet({
         <h2 className="sheet-title">{detail.name}</h2>
         <p className="sheet-facts">
           <span>{formatDay(detail.day)}</span>
-          <span className="chip">{TYPE_LABEL[detail.workoutType]}</span>
+          <span className="chip">{TYPE_LABELS[detail.workoutType]}</span>
         </p>
         {detail.merge && <Merge merge={detail.merge} units={units} busy={busy} onSplit={onSplit} onMerge={onMerge} />}
         {detail.sections.map((section) => (

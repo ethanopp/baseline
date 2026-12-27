@@ -116,8 +116,8 @@ describe('activity', () => {
     dirs.push(dir);
     return openDb(dir);
   }
-  function store(db: Database, source: SourceId, daysAgo: number, kind = 'workout') {
-    const start = noon(daysAgo);
+  function store(db: Database, source: SourceId, daysAgo: number, kind = 'workout', hoursLater = 0) {
+    const start = new Date(noon(daysAgo).getTime() + hoursLater * 3_600_000);
     upsertWorkoutSummary(db, {
       source,
       vendorId: `${source}-${daysAgo}-${kind}`,
@@ -154,7 +154,7 @@ describe('activity', () => {
   test('an unticked kind leaves the day and every count, and comes back when ticked again', () => {
     const db = tempDb();
     store(db, 'oura', 1);
-    store(db, 'oura', 1, 'Walking');
+    store(db, 'oura', 1, 'Walking', 2);
     store(db, 'tonal', 2, 'walking');
     const figures = () => {
       const a = activity(db, ['oura', 'tonal'], NOW);

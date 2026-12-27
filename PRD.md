@@ -203,10 +203,10 @@ Replaces the Phase 4 soreness map's figure and counting. A small item of its own
 
 Fixed rules, applied on read to every source; nothing stored is deleted. This replaces "two workouts from the same source never merge" for copies of one session only.
 
-- [ ] A record shorter than the minimum length (default 3 minutes, changeable in Settings, 0 turns it off) is ignored: it appears nowhere, counts nowhere and never joins a merged workout.
-- [ ] A class record that ran under half its planned length is ignored when the same class was started again within 15 minutes of it ending. This applies to any source that records a class with a planned length.
-- [ ] Two records from one source whose starts and ends are each within 60 seconds are one workout (including an imported copy of the source's own session): the fuller record is kept and gaps are filled from the other. An imported copy never keeps the source's original record out of a merged workout.
-- [ ] A class whose title says warm up or cool down has its own workout type, "Warm-up & cool-down", in Settings' Workout types, unticked by default.
+- [x] A record shorter than the minimum length (default 3 minutes, changeable in Settings, 0 turns it off) is ignored: it appears nowhere, counts nowhere and never joins a merged workout.
+- [x] A class record that ran under half its planned length is ignored when the same class was started again within 15 minutes of it ending. This applies to any source that records a class with a planned length.
+- [x] Two records from one source whose starts and ends are each within 60 seconds are one workout (including an imported copy of the source's own session): the fuller record is kept and gaps are filled from the other. An imported copy never keeps the source's original record out of a merged workout.
+- [x] A class whose title says warm up or cool down has its own workout type, "Warm-up & cool-down", in Settings' Workout types, unticked by default.
 
 ### Phase 7: Deeper detail (body composition, Tonal effort, Peloton performance)
 

@@ -29,13 +29,14 @@ function rec(source: SourceId, vendorId: string, start: number, minutes: number,
     volume_kg: null,
     hr_series: null,
     imported: null,
+    planned_s: null,
     excluded: 0,
     ...extra,
   };
 }
 
-const merge = (records: MergeRecord[], overrides: Overrides = {}, placements?: Placements) =>
-  mergeWorkouts(records, overrides, placements);
+const merge = (records: MergeRecord[], overrides: Overrides = {}, placements: Placements = new Map(), minLengthS = 0) =>
+  mergeWorkouts(records, overrides, placements, minLengthS);
 /** Placements from groups of record keys, each group under its own id. */
 const placed = (...groups: string[][]): Placements => new Map(groups.flatMap((g, i) => g.map((key) => [key, `g${i}`] as const)));
 const groups = (merged: MergedWorkout[]) => merged.map((w) => w.members.map((m) => `${m.source}:${m.vendorId}`));
@@ -75,8 +76,8 @@ describe('which records are one session', () => {
     expect(groups(merge([rec('oura', 'o', 0, 30), rec('peloton', 'p', 30 * 60, 30)]))).toEqual([['oura:o'], ['peloton:p']]);
   });
 
-  test('two records of one source never merge, even through a record of another source matching both', () => {
-    const merged = merge([rec('peloton', 'p1', 0, 30), rec('peloton', 'p2', 60, 30), rec('oura', 'o', 30, 30)]);
+  test('two records of one source that are not copies never merge, even through a record of another source matching both', () => {
+    const merged = merge([rec('peloton', 'p1', 0, 30), rec('peloton', 'p2', 120, 30), rec('oura', 'o', 30, 30)]);
     expect(groups(merged)).toEqual([['peloton:p1', 'oura:o'], ['peloton:p2']]);
   });
 
@@ -275,5 +276,128 @@ describe("the person's manual merges and splits (placements)", () => {
     expect(canMergeByHand(run, tonal)).toBe(true);
     expect(canMergeByHand(run, ouraWalk)).toBe(false);
     expect(canMergeByHand(ouraWalk, ouraWalk)).toBe(false);
+  });
+});
+
+describe('records that are not sessions, and copies of one session (before merging)', () => {
+  const MIN = 180;
+  const CLASS = { name: '30 min Intervals Run', planned_s: 1800 };
+
+  describe('the minimum length', () => {
+    test('a record that ran 2:59 is ignored; one that ran exactly 3:00 counts', () => {
+      expect(groups(merge([rec('oura', 'a', 0, 179 / 60), rec('oura', 'b', 3600, 3)], {}, new Map(), MIN))).toEqual([['oura:b']]);
+    });
+
+    test('0 turns it off: even a record that ran 0 s is kept', () => {
+      expect(groups(merge([rec('peloton', 'z', 0, 0)], {}, new Map(), 0))).toEqual([['peloton:z']]);
+    });
+
+    test('a record the person placed is ignored too, and its group keeps the rest', () => {
+      const records = [rec('oura', 'o', 0, 30), rec('peloton', 'junk', 30, 1)];
+      expect(groups(merge(records, {}, placed(['oura:o', 'peloton:junk']), MIN))).toEqual([['oura:o']]);
+    });
+  });
+
+  describe('a class started again', () => {
+    test('a 60 s run of a 30 min class, started again 2 minutes later, is ignored', () => {
+      const records = [rec('peloton', 'a', 0, 1, CLASS), rec('peloton', 'b', 180, 30, CLASS)];
+      expect(groups(merge(records, {}, new Map(), 0))).toEqual([['peloton:b']]);
+    });
+
+    test('one that ran exactly half its planned length is kept', () => {
+      const records = [rec('peloton', 'a', 0, 15, CLASS), rec('peloton', 'b', 900 + 120, 30, CLASS)];
+      expect(groups(merge(records, {}, new Map(), 0))).toEqual([['peloton:a'], ['peloton:b']]);
+    });
+
+    test('started again exactly 15:00 after its end it is ignored; 15:01 after, it is kept', () => {
+      const again = (gapS: number) => [rec('peloton', 'a', 0, 1, CLASS), rec('peloton', 'b', 60 + gapS, 30, CLASS)];
+      expect(groups(merge(again(900), {}, new Map(), 0))).toEqual([['peloton:b']]);
+      expect(groups(merge(again(901), {}, new Map(), 0))).toEqual([['peloton:a'], ['peloton:b']]);
+    });
+
+    test('a different class after it leaves it alone', () => {
+      const records = [rec('peloton', 'a', 0, 1, CLASS), rec('peloton', 'b', 180, 30, { ...CLASS, name: '30 min Tempo Run' })];
+      expect(groups(merge(records, {}, new Map(), 0))).toEqual([['peloton:a'], ['peloton:b']]);
+    });
+
+    test('a source that records no planned length (Oura) keeps a short walk and a longer one soon after', () => {
+      const records = [
+        rec('oura', 'w1', 0, 5, { kind: 'walking', name: 'walking' }),
+        rec('oura', 'w2', 5 * 60 + 120, 20, { kind: 'walking', name: 'walking' }),
+      ];
+      expect(groups(merge(records, {}, new Map(), MIN))).toEqual([['oura:w1'], ['oura:w2']]);
+    });
+  });
+
+  describe("one source's copies of one session", () => {
+    test('starts and ends each within 60 s are one record; 61 s off at either end, two', () => {
+      expect(groups(merge([rec('peloton', 'a', 0, 30), rec('peloton', 'b', 60, 30)])).map((g) => g.length)).toEqual([1]);
+      expect(groups(merge([rec('peloton', 'a', 0, 30), rec('peloton', 'b', 61, 30)]))).toHaveLength(2);
+      expect(groups(merge([rec('peloton', 'a', 0, 30), rec('peloton', 'b', 0, 30 + 61 / 60)]))).toHaveLength(2);
+    });
+
+    test('the fuller record is kept and its gaps are filled from the other', () => {
+      const [w, ...rest] = merge([rec('peloton', 'a', 0, 30, { avg_hr: 150 }), rec('peloton', 'b', 30, 30, { output: 300, calories: 400 })]);
+      expect(rest).toEqual([]);
+      expect(w?.members.map((m) => m.vendorId)).toEqual(['b']);
+      expect(w).toMatchObject({ vendor_id: 'b', output: 300, calories: 400, avg_hr: 150 });
+    });
+
+    test("an original is kept over a fuller imported copy, which fills the original's gaps", () => {
+      const copy = rec('peloton', 'copy', 0, 30, { imported: 1, output: 300, calories: 400, avg_hr: 150 });
+      const [w, ...rest] = merge([copy, rec('peloton', 'own', 20, 30, { imported: 0, name: 'Power Walk' })]);
+      expect(rest).toEqual([]);
+      expect(w?.members).toMatchObject([{ vendorId: 'own', imported: false, figures: { output: 300, avg_hr: 150 } }]);
+      expect(w).toMatchObject({ imported: 0, name: 'Power Walk' });
+    });
+
+    test('an imported copy overlapping the original by half is folded into it, so the original joins the other source', () => {
+      const records = [
+        rec('oura', 'o', 0, 30),
+        rec('peloton', 'copy', 300, 30, { imported: 1 }),
+        rec('peloton', 'own', 0, 30, { imported: 0 }),
+      ];
+      expect(groups(merge(records))).toEqual([['oura:o', 'peloton:own']]);
+    });
+
+    test("the kept record takes a folded copy's placement when it has none of its own", () => {
+      const records = [rec('oura', 'o', 0, 30), rec('peloton', 'own', 0, 30, { imported: 0 }), rec('peloton', 'copy', 30, 30, { imported: 1 })];
+      expect(groups(merge(records, {}, placed(['oura:o', 'peloton:copy'])))).toEqual([['oura:o', 'peloton:own']]);
+    });
+  });
+
+  describe("the owner's data", () => {
+    test("2026-07-06: an 18 s Oura record no longer takes the Peloton Hike, which merges with Oura's 18 minute walk", () => {
+      const records = [
+        rec('peloton', 'hike', 0, 30, { kind: 'walking', name: '30 min Hike', imported: 0, planned_s: 1800 }),
+        rec('oura', 'blip', 60, 18 / 60, { kind: 'walking' }),
+        rec('oura', 'walk', 120, 18, { kind: 'walking', avg_hr: 112 }),
+      ];
+      const merged = merge(records, {}, new Map(), MIN);
+      expect(groups(merged)).toEqual([['peloton:hike', 'oura:walk']]);
+      expect(merged[0]).toMatchObject({ name: '30 min Hike', avg_hr: 112, avg_hr_source: 'oura' });
+    });
+
+    test("2026-01-22: Peloton's copy of an Oura run and a Power Walk 13 s later are one Peloton record, merged with Oura", () => {
+      const records = [
+        rec('oura', 'run', 0, 30, { kind: 'running', avg_hr: 140 }),
+        rec('peloton', 'copy', 1, 30, { kind: 'running', imported: 1 }),
+        rec('peloton', 'walk', 14, 30, { kind: 'walking', name: '30 min Power Walk', imported: 0, planned_s: 1800 }),
+      ];
+      const merged = merge(records, {}, new Map(), MIN);
+      expect(groups(merged)).toEqual([['oura:run', 'peloton:walk']]);
+      expect(merged[0]).toMatchObject({ source: 'peloton', vendor_id: 'walk', name: '30 min Power Walk', avg_hr: 140 });
+    });
+
+    test("2026-12-19: a 0 s Hip Hop Run is ignored, so the real run takes Oura's heart rate", () => {
+      const records = [
+        rec('peloton', 'hiphop', 0, 0, { name: '30 min Hip Hop Run', imported: 0, planned_s: 1800 }),
+        rec('oura', 'run', 10, 30, { avg_hr: 150 }),
+        rec('peloton', 'run', 30, 30, { name: '30 min Hip Hop Run', imported: 0, planned_s: 1800 }),
+      ];
+      const merged = merge(records, {}, new Map(), MIN);
+      expect(groups(merged)).toEqual([['oura:run', 'peloton:run']]);
+      expect(merged[0]).toMatchObject({ vendor_id: 'run', source: 'peloton', avg_hr: 150, avg_hr_source: 'oura' });
+    });
   });
 });

@@ -54,7 +54,8 @@ function workout(
     source,
     vendorId: `${source}-${daysAgo}${extra.kind ?? ''}`,
     startedAt: start.toISOString(),
-    endedAt: new Date(start.getTime() + (durationS ?? 0) * 1000).toISOString(),
+    // A record without a duration figure still ran for its start-to-end span.
+    endedAt: new Date(start.getTime() + (durationS ?? 1800) * 1000).toISOString(),
     kind: 'walking',
     workoutType: 'cardio',
     name: null,

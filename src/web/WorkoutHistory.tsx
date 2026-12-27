@@ -1,10 +1,8 @@
 import type { HistoryWorkout, WorkoutHistory } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
 import type { SourceId } from '../server/sources';
-import { WORKOUT_TYPES, type WorkoutType } from '../server/workout-types';
+import { TYPE_LABELS, WORKOUT_TYPES, type WorkoutType } from '../server/workout-types';
 import { formatDay, formatMinutes, formatWeight } from './units';
-
-const TYPE_LABEL: Record<WorkoutType, string> = { strength: 'Strength', cardio: 'Cardio', other: 'Other' };
 
 const ago = (days: number) => (days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`);
 
@@ -30,7 +28,7 @@ function Row({ w, units, onOpen }: { w: HistoryWorkout; units: Units; onOpen: (i
         {w.program !== null && <p className="workout-program">{w.program}</p>}
         <p className="workout-facts">
           {w.kind !== w.name && <span className="chip workout-kind">{w.kind}</span>}
-          <span className="chip">{TYPE_LABEL[w.workoutType]}</span>
+          <span className="chip">{TYPE_LABELS[w.workoutType]}</span>
           {w.excluded && <span className="chip workout-excluded">Excluded</span>}
           {w.durationS !== null && <span className="workout-duration">{formatMinutes(w.durationS)}</span>}
           {w.exerciseCount !== null && (
@@ -111,7 +109,7 @@ export function WorkoutHistoryCard({
 }) {
   const sources = history?.sources ?? [];
   const sourceLabel = sources.find((s) => s.id === source)?.label;
-  const filtered = [type && TYPE_LABEL[type].toLowerCase(), 'workouts', sourceLabel && `from ${sourceLabel}`];
+  const filtered = [type && TYPE_LABELS[type].toLowerCase(), 'workouts', sourceLabel && `from ${sourceLabel}`];
   return (
     <section className="card workouts" aria-label="Workout History">
       <div className="workouts-head">
@@ -119,7 +117,7 @@ export function WorkoutHistoryCard({
         <div className="workouts-filters">
           <Filter
             label="Workout type"
-            options={WORKOUT_TYPES.map((t) => ({ id: t, label: TYPE_LABEL[t] }))}
+            options={WORKOUT_TYPES.map((t) => ({ id: t, label: TYPE_LABELS[t] }))}
             value={type}
             onChange={onType}
           />

@@ -102,7 +102,7 @@ describe('app', () => {
     upsertWorkoutSummary(db, {
       source: 'oura',
       vendorId: 'w1',
-      startedAt: NOW.toISOString(),
+      startedAt: new Date(NOW.getTime() - 600_000).toISOString(),
       endedAt: NOW.toISOString(),
       kind: 'workout',
       workoutType: 'other',
@@ -341,7 +341,7 @@ describe('connecting Oura', () => {
         source: 'oura',
         vendorId: `w${n}`,
         startedAt: start,
-        endedAt: start,
+        endedAt: new Date(Date.parse(start) + 1_800_000).toISOString(),
         kind: 'running',
         workoutType: 'cardio',
         name: null,
@@ -491,16 +491,16 @@ describe('settings', () => {
     const dir = tempDir();
     const db = openDb(dir);
     const app = createApp(ctxFor(db));
-    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [], muscleNames: {} });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3, muscleNames: {} });
     const res = await put(app, JSON.stringify({ units: 'kg' }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [], muscleNames: {} });
-    expect(await get(app)).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [], muscleNames: {} });
+    expect(await res.json()).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3, muscleNames: {} });
+    expect(await get(app)).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3, muscleNames: {} });
     db.close();
 
     const again = openDb(dir);
     cleanups.push(() => again.close());
-    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [], muscleNames: {} });
+    expect(await get(createApp(ctxFor(again)))).toEqual({ units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3, muscleNames: {} });
   });
 
   test('a max heart rate or a birthday is saved and read back, and clearing it sets it back to none', async () => {
@@ -520,7 +520,7 @@ describe('settings', () => {
       expect(res.status).toBe(400);
       expect(((await res.json()) as { error: string }).error).toBeTruthy();
     }
-    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [], muscleNames: {} });
+    expect(await get(app)).toEqual({ units: 'lb', measureSources: {}, maxHeartRate: null, excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3, muscleNames: {} });
   });
 });
 
@@ -635,7 +635,7 @@ describe('workout types', () => {
     upsertWorkoutSummary(db, {
       source: 'oura',
       vendorId: 'w1',
-      startedAt: NOW.toISOString(),
+      startedAt: new Date(NOW.getTime() - 600_000).toISOString(),
       endedAt: NOW.toISOString(),
       kind: 'walking',
       workoutType: 'cardio',
@@ -664,7 +664,7 @@ describe('workout types', () => {
     upsertWorkoutSummary(db, {
       source: 'oura',
       vendorId: 'w1',
-      startedAt: NOW.toISOString(),
+      startedAt: new Date(NOW.getTime() - 600_000).toISOString(),
       endedAt: NOW.toISOString(),
       kind: 'walking',
       workoutType: 'cardio',

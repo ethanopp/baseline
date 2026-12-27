@@ -63,6 +63,11 @@ export interface SourceAdapter {
   requiredEnv: readonly string[];
   connect: ConnectMethod;
   sync(ctx: SourceContext): Promise<SyncOutcome>;
+  /**
+   * Rebuilds the source's common workout records from its raw records; idempotent and local only.
+   * Its sync calls it too. A source without workouts leaves it out.
+   */
+  normalize?: (db: Database) => void;
 }
 
 /** Which sources have an adapter. */
@@ -72,6 +77,14 @@ export const ADAPTERS: Partial<Record<SourceId, SourceAdapter>> = {
   tonal: tonalAdapter,
   peloton: pelotonAdapter,
 };
+
+/**
+ * Rebuilds every source's common records from the raw records already stored, with no call to a
+ * vendor, so a change to a normalizer reaches history without a sync. main.ts runs it at startup.
+ */
+export function rebuildFromRaw(db: Database): void {
+  for (const adapter of Object.values(ADAPTERS)) adapter?.normalize?.(db);
+}
 
 /** How a source connects, as the screen needs it; null when the source has no adapter. */
 export type ConnectKind = { kind: 'oauth' } | { kind: 'credentials'; notice: string } | null;

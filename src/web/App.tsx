@@ -343,12 +343,13 @@ export function App() {
     void load();
   };
 
-  // Every figure reads the exclusion on request, so re-reading once it is saved is all it takes.
-  const saveExcludedKinds = async (excludedKinds: string[]) => {
+  // Every figure reads the workout types and the minimum length on request, so re-reading once they
+  // are saved is all it takes.
+  const saveWorkoutTypes = async (patch: Partial<Settings>) => {
     saveCount.current++;
     setSaving(true);
     try {
-      setSettings(await saveSettings({ excludedKinds }));
+      setSettings(await saveSettings(patch));
       setError(null);
     } catch (err) {
       setError({ title: 'Could not save', message: `Your workout types were not saved: ${String(err)}` });
@@ -476,8 +477,8 @@ export function App() {
               maxHeartRate={settings.maxHeartRate}
               onSaveMaxHeartRate={saveMaxHeartRate}
               workoutKinds={workoutKinds}
-              excludedKinds={settings.excludedKinds}
-              onSaveExcludedKinds={saveExcludedKinds}
+              workoutTypes={settings}
+              onSaveWorkoutTypes={saveWorkoutTypes}
               reportedMuscleNames={muscleNames}
               muscleNames={settings.muscleNames}
               onSaveMuscleNames={saveMuscleNames}

@@ -408,8 +408,8 @@ describe('muscleMap', () => {
     expect(sources()).toEqual(['tonal']);
     writeSettings(db, { excludedKinds: ['strengthtraining'] });
     expect(sources()).toEqual([]);
-    store(db, 'oura', 0, { kind: 'Running', startedAt: hoursAfterNoon(0) });
-    // A run at the same time is a different kind of activity: a session of its own, and it counts.
+    store(db, 'oura', 0, { kind: 'Running', startedAt: hoursAfterNoon(2) });
+    // A run later that day is a session of its own, and it counts.
     expect(sources()).toEqual(['oura']);
   });
 

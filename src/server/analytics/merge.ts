@@ -16,6 +16,8 @@ export type MergeRecord = {
   workout_type: string;
   /** 1 when the source marks the record as an imported copy. */
   imported: number | null;
+  /** The length of the class the record was taken from, in seconds, where the source records one. */
+  planned_s: number | null;
   excluded: number;
   [column: string]: unknown;
 };
@@ -89,6 +91,89 @@ const asMember = (r: MergeRecord): Member => ({
   figures: Object.fromEntries(FIGURES.map((c) => [c, typeof r[c] === 'number' ? r[c] : null])) as Member['figures'],
 });
 
+/** How long a record ran, in seconds: its start to its end, whatever length was planned. */
+const ranS = (r: MergeRecord) => (ms(r.ended_at) - ms(r.started_at)) / 1000;
+
+/** The columns a fold keeps from its kept record even when null: the record's identity. */
+const IDENTITY = new Set(['source', 'vendor_id', 'imported', 'excluded']);
+
+/** How many of the figures and the name a record has. */
+const fullness = (r: MergeRecord) => [...Object.keys(RESOLVED), 'name'].filter((c) => r[c] !== null && r[c] !== undefined).length;
+
+/** Two records of one source that are copies of one session (see `sessionRecords`). */
+function sameSourceCopy(a: MergeRecord, b: MergeRecord): boolean {
+  const [aStart, aEnd, bStart, bEnd] = [ms(a.started_at), ms(a.ended_at), ms(b.started_at), ms(b.ended_at)];
+  const tolerance = MERGE_RULES.sameSourceMatchS * 1000;
+  if (Math.abs(aStart - bStart) <= tolerance && Math.abs(aEnd - bEnd) <= tolerance) return true;
+  const overlap = Math.min(aEnd, bEnd) - Math.max(aStart, bStart);
+  const shorter = Math.min(aEnd - aStart, bEnd - bStart);
+  return (isImported(a) || isImported(b)) && overlap > 0 && overlap >= MERGE_RULES.minOverlapOfShorter * shorter;
+}
+
+/**
+ * The records that are real sessions, each once: the first step of `mergeWorkouts`, applied to
+ * every record, placed or not, in this order (thresholds in MERGE_RULES):
+ *
+ * 1. A record that ran (start to end) less than `minLengthS` is ignored; 0 turns this off.
+ * 2. A class record that ran less than `restartUnderShare` of its planned length (`planned_s`) is
+ *    ignored when the same source started a class of the same name (`nameKey`) at or after its
+ *    start and within `restartWithinS` of its end. A record with no planned length never is.
+ * 3. Records of one source that are copies of one session are folded into one, oldest first: their
+ *    starts and ends each within `sameSourceMatchS`, or one an imported copy overlapping the other
+ *    by `minOverlapOfShorter` of the shorter. The kept record is an original over an imported copy,
+ *    then the one with more figures, then the longer, then the earlier; each column it lacks is
+ *    filled from the others. It keeps its own placement, or takes a folded copy's when it has none.
+ *
+ * Nothing is stored: this runs on every read, and every stored record stays as received.
+ */
+export function sessionRecords(
+  records: readonly MergeRecord[],
+  minLengthS: number,
+  placements: Placements,
+): { records: MergeRecord[]; placements: Placements } {
+  const long = [...records].sort(byStart).filter((r) => !(minLengthS > 0 && ranS(r) < minLengthS));
+  const restarted = (a: MergeRecord) =>
+    a.planned_s !== null &&
+    a.planned_s > 0 &&
+    ranS(a) < MERGE_RULES.restartUnderShare * a.planned_s &&
+    long.some(
+      (b) =>
+        b !== a &&
+        b.source === a.source &&
+        typeof a.name === 'string' &&
+        typeof b.name === 'string' &&
+        nameKey(a.name) === nameKey(b.name) &&
+        ms(b.started_at) >= ms(a.started_at) &&
+        ms(b.started_at) - ms(a.ended_at) <= MERGE_RULES.restartWithinS * 1000,
+    );
+  const sessions = long.filter((r) => !restarted(r));
+
+  const copies: MergeRecord[][] = [];
+  for (const r of sessions) {
+    const group = copies.find((g) => g.some((c) => c.source === r.source && sameSourceCopy(c, r)));
+    if (group) group.push(r);
+    else copies.push([r]);
+  }
+  const placed = new Map(placements);
+  const folded = copies.map((group) => {
+    const [kept, ...others] = [...group].sort(
+      (a, b) => Number(isImported(a)) - Number(isImported(b)) || fullness(b) - fullness(a) || ranS(b) - ranS(a) || byStart(a, b),
+    ) as [MergeRecord, ...MergeRecord[]];
+    if (others.length === 0) return kept;
+    const fold: MergeRecord = { ...kept };
+    for (const other of others) {
+      for (const [column, value] of Object.entries(other)) {
+        if (!IDENTITY.has(column) && (fold[column] === null || fold[column] === undefined)) fold[column] = value;
+      }
+    }
+    const key = recordKey(kept.source, kept.vendor_id);
+    const carried = others.map((o) => placements.get(recordKey(o.source, o.vendor_id))).find((g) => g !== undefined);
+    if (!placed.has(key) && carried !== undefined) placed.set(key, carried);
+    return fold;
+  });
+  return { records: folded, placements: placed };
+}
+
 /** The same kind of activity: one workout type, and for an activity the table does not list, one name. */
 const sameKind = (a: MergeRecord, b: MergeRecord) =>
   a.workout_type === b.workout_type && (a.workout_type !== 'other' || nameKey(a.kind) === nameKey(b.kind));
@@ -97,6 +182,8 @@ const sameKind = (a: MergeRecord, b: MergeRecord) =>
  * Whether two records from different sources are one session: they overlap by at least
  * MERGE_RULES.minOverlapOfShorter of the shorter one and are the same kind of activity, or one is
  * an imported copy whose start and end each fall within MERGE_RULES.importedMatchS of the other's.
+ * Two records of one source are never two members of one workout: copies of one session are
+ * already folded into one record by `sessionRecords`.
  */
 export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
   if (a.source === b.source) return false;
@@ -112,8 +199,13 @@ export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
 
 /**
  * The connected sources' workout records as real-world workouts, oldest first. Nothing it decides
- * is stored: this runs on read, from the stored records, the person's manual choices and the
- * current ranks, so a ranking change or a manual choice reaches every merged workout at once.
+ * is stored: this runs on read, from the stored records, the person's manual choices, the current
+ * ranks and the minimum workout length, so a ranking change, a manual choice or a new minimum
+ * reaches every merged workout at once.
+ *
+ * First `sessionRecords` ignores records shorter than `minLengthS` and backed-out class starts,
+ * and folds one source's copies of one session into one record; what it ignores appears nowhere
+ * and joins nothing. The rest runs on what it returns.
  *
  * Records are taken oldest first (then SOURCES order, then vendor id). Each joins the earliest
  * workout that has no record from its source yet and holds a record it is one session with
@@ -136,13 +228,15 @@ export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
 export function mergeWorkouts(
   records: readonly MergeRecord[],
   overrides: Overrides,
-  placements: Placements = new Map(),
+  placements: Placements,
+  minLengthS: number,
 ): MergedWorkout[] {
-  const sorted = [...records].sort(byStart);
+  const sessions = sessionRecords(records, minLengthS, placements);
+  const sorted = [...sessions.records].sort(byStart);
   const placed = new Map<string, MergeRecord[]>();
   const unplaced: MergeRecord[] = [];
   for (const r of sorted) {
-    const group = placements.get(recordKey(r.source, r.vendor_id));
+    const group = sessions.placements.get(recordKey(r.source, r.vendor_id));
     if (group === undefined) unplaced.push(r);
     else placed.set(group, [...(placed.get(group) ?? []), r]);
   }
