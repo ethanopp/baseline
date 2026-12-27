@@ -32,3 +32,14 @@ export function smoothPath(pts: readonly [number, number][]): string {
   }
   return d;
 }
+
+/** How many series colours there are (`--series-1` … in styles.css); a longer list cycles. */
+export const SERIES_TONES = 6;
+
+/**
+ * The colour of the i-th series, as a class (`tone-1` …) that sets `color`, so a line, its dot and
+ * its pill draw in `currentColor`. The first is the accent, so a lone line looks as every chart does.
+ */
+export function seriesTone(i: number): string {
+  return `tone-${(i % SERIES_TONES) + 1}`;
+}

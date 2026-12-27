@@ -4,7 +4,6 @@ import type {
   RankedMuscle,
   RegionId,
   ScorePoint,
-  ScoreTile,
   StrengthPage,
   StrengthWorkout,
   TrainingFigures,
@@ -12,6 +11,8 @@ import type {
 import { MUSCLES } from '../server/muscles';
 import type { Units } from '../server/settings';
 import { changeTone, formatChange } from './KpiBar';
+import { seriesTone } from './chart';
+import { SeriesPills, toggleShown } from './SeriesPills';
 import { TrendChart } from './TrendChart';
 import { formatDay, formatHours, formatMinutes, formatWeightCompact } from './units';
 
@@ -145,13 +146,6 @@ function readings(history: ScorePoint[], series: RegionId, range: Range) {
   });
 }
 
-function summary(points: { value: number }[], tile: ScoreTile, range: Range): string {
-  if (points.length === 0) return '';
-  const values = points.map((p) => p.value);
-  const count = `${points.length} ${points.length === 1 ? 'reading' : 'readings'}`;
-  return `${count} · ${whole(Math.min(...values))}–${whole(Math.max(...values))} · ${formatChange(tile.change[range.id], changeSuffix(range))}`;
-}
-
 function RankList({ title, muscles }: { title: string; muscles: RankedMuscle[] }) {
   return (
     <div className="strength-list">
@@ -172,23 +166,29 @@ export type StrengthViewProps = {
   data: StrengthPage;
   units: Units;
   range: RangeId;
-  series: RegionId;
+  shown: readonly RegionId[];
   onRange: (id: RangeId) => void;
-  onSeries: (id: RegionId) => void;
+  onToggle: (id: RegionId) => void;
 };
 
 /**
  * The Strength page: every connected source's strength training, then, when the server sends
- * scores, the score tiles, the progress chart with its series toggle, a small chart per region and
- * the muscle ranking, then the newest strength workouts from every source. One range governs every ranged figure. Every number comes from the server.
+ * scores, the score tiles, the progress chart with a line per score and a pill to show or hide each
+ * (the axis fits the lines shown), and the muscle ranking, then the newest strength workouts from every source. One range governs every ranged figure. Every number comes from the server.
  */
-export function StrengthView({ data, units, range: rangeId, series, onRange, onSeries }: StrengthViewProps) {
+export function StrengthView({ data, units, range: rangeId, shown, onRange, onToggle }: StrengthViewProps) {
   const range = data.ranges.find((r) => r.id === rangeId) ?? data.ranges[0];
   if (!range) return null;
   const scores = data.scores;
-  const tile = scores?.tiles.find((t) => t.region === series) ?? scores?.tiles[0];
-  const shown = scores && tile ? readings(scores.history, tile.region, range) : [];
-  const regionTiles = scores?.tiles.filter((t) => t.region !== 'overall') ?? [];
+  // The one list that gives each score its line and colour; the pills and the chart both read it.
+  const lines =
+    scores?.tiles.map((t, i) => ({
+      key: t.region,
+      label: t.label,
+      tone: seriesTone(i),
+      points: readings(scores.history, t.region, range),
+    })) ?? [];
+  const visible = lines.filter((l) => shown.includes(l.key));
   const muscles = scores?.muscles;
   const top = muscles?.strongest[0]?.score ?? 0;
   return (
@@ -214,30 +214,16 @@ export function StrengthView({ data, units, range: rangeId, series, onRange, onS
           </ul>
         </section>
       )}
-      {scores && tile && (
+      {lines.length > 0 && (
         <section className="card strength-card" aria-label="Progress">
           <h2 className="label">Progress</h2>
-          <div className="strength-pills" role="group" aria-label="Series">
-            {scores.tiles.map((t) => (
-              <button key={t.region} type="button" aria-pressed={t.region === tile.region} onClick={() => onSeries(t.region)}>
-                <span className="strength-dot" aria-hidden="true" />
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <TrendChart points={shown} label={`${tile.label} strength score over ${range.label.toLowerCase()}`} />
-          <p className="note strength-summary">{summary(shown, tile, range)}</p>
+          <SeriesPills label="Lines" lines={lines} shown={shown} onToggle={onToggle} />
+          <TrendChart
+            lines={visible}
+            height={220}
+            label={`Strength scores over ${range.label.toLowerCase()}: ${visible.map((l) => l.label).join(', ')}`}
+          />
         </section>
-      )}
-      {regionTiles.length > 0 && scores && (
-        <div className="strength-regions">
-          {regionTiles.map((t) => (
-            <section key={t.region} className="card strength-card" aria-label={`${t.label} score`}>
-              <h2 className="label">{t.label}</h2>
-              <TrendChart small points={readings(scores.history, t.region, range)} label={`${t.label} strength score`} />
-            </section>
-          ))}
-        </div>
       )}
       {muscles && (
         <section className="card strength-card" aria-label="Muscle ranking">
@@ -270,9 +256,21 @@ export function StrengthView({ data, units, range: rangeId, series, onRange, onS
   );
 }
 
-/** The Strength page with its chosen range and series, which only change what is shown. */
+/** Every score's line is shown until the person hides it. */
+const ALL_LINES: readonly RegionId[] = ['overall', 'upper', 'lower', 'core'];
+
+/** The Strength page with its chosen range and shown lines, which only change what is shown. */
 export function Strength({ data, units }: { data: StrengthPage; units: Units }) {
   const [range, setRange] = useState<RangeId>('90d');
-  const [series, setSeries] = useState<RegionId>('overall');
-  return <StrengthView data={data} units={units} range={range} series={series} onRange={setRange} onSeries={setSeries} />;
+  const [shown, setShown] = useState<readonly RegionId[]>(ALL_LINES);
+  return (
+    <StrengthView
+      data={data}
+      units={units}
+      range={range}
+      shown={shown}
+      onRange={setRange}
+      onToggle={(id) => setShown((s) => toggleShown(s, id))}
+    />
+  );
 }
