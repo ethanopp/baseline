@@ -782,10 +782,10 @@ describe('measure sources', () => {
     expect(await order(app)).toEqual([['sleepScore', ['oura', 'withings']]]);
   });
 
-  test('the cardio effort chart is absent with nothing connected, and follows the effort ranking', async () => {
+  test("the cardio effort chart is absent with nothing connected, and counts a merged session once with Peloton's score", async () => {
     const db = openDb(tempDir());
     for (const [source, effort] of [
-      ['oura', 7],
+      ['oura', null],
       ['peloton', 300],
     ] as const) {
       upsertWorkoutSummary(db, {
@@ -813,16 +813,18 @@ describe('measure sources', () => {
     }
     const app = createApp(ctxFor(db));
     const chart = async () =>
-      (await (await app.request('/api/cardio-effort')).json()) as { source: { id: string }; weeks: { effort: number }[] } | null;
+      (await (await app.request('/api/cardio-effort')).json()) as {
+        weeks: { effort: number; workouts: unknown[] }[];
+        needsMaxHeartRate: boolean;
+      } | null;
     expect(await chart()).toBeNull();
 
     for (const source of ['oura', 'peloton']) {
       db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, NOW.toISOString());
     }
-    expect((await chart())?.source.id).toBe('oura');
-    expect((await put(app, 'effort', JSON.stringify({ order: ['peloton', 'oura'] }))).status).toBe(200);
     const after = await chart();
-    expect(after?.source.id).toBe('peloton');
+    expect(after?.needsMaxHeartRate).toBe(false);
     expect(after?.weeks.at(-1)?.effort).toBe(300);
+    expect(after?.weeks.at(-1)?.workouts).toHaveLength(1);
   });
 });

@@ -186,7 +186,7 @@ describe("a workout's sheet, split and merge", () => {
     const detail = workoutDetail(db, ALL, 'oura:s1');
     expect(detail).toMatchObject({ id: 'oura:s1', workoutType: 'cardio', merge: { sources: run?.sources, canSplit: true } });
     expect(detail?.merge?.members).toEqual([
-      expect.objectContaining({ source: 'oura', sourceLabel: 'Oura', imported: false, figures: expect.objectContaining({ avg_hr: 148, effort: 80, output: null }) }),
+      expect.objectContaining({ source: 'oura', sourceLabel: 'Oura', imported: false, figures: expect.objectContaining({ avg_hr: 148, effort: null, output: null }) }),
       expect.objectContaining({ source: 'peloton', sourceLabel: 'Peloton', imported: false, figures: expect.objectContaining({ avg_hr: 150, effort: 50, output: 300 }) }),
     ]);
     // Peloton's imported copy of Oura's yardwork is marked so.
@@ -209,7 +209,7 @@ describe("a workout's sheet, split and merge", () => {
       duration: [1800, 'Peloton'],
       distance: [null, null],
       output: [300, 'Peloton'],
-      effort: [80, 'Oura'],
+      effort: [50, 'Peloton'],
     });
     writeSettings(db, { measureSources: { heartRate: ['peloton'], effort: ['peloton'] } });
     expect(used()).toMatchObject({ heartRate: [150, 'Peloton'], effort: [50, 'Peloton'] });

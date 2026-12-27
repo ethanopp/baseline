@@ -56,7 +56,7 @@ function totals(db: Database, connected: SourceId[]) {
     // Heatmap: this month's workouts, and the day's minutes.
     heatmapMonth: year?.counts.month ?? null,
     heatmapMinutes: year?.days.find((d) => d.day === SESSION_DAY)?.minutes ?? null,
-    // Cardio effort: the last complete week's cardio workouts, charted once a source reports effort.
+    // Cardio effort: the last complete week's cardio workouts, charted once a workout is scored.
     cardioWeek: effort ? (effort.weeks.at(-1)?.workouts.length ?? 0) : null,
     // Muscle map: the workouts that loaded any muscle.
     muscleWorkouts: new Set(map?.muscles.flatMap((m) => m.workouts.map((w) => w.id))).size,
@@ -72,7 +72,8 @@ function expectedTotals(sessions: ExpectedSession[], connected: SourceId[]): Ret
   const count = sessions.length || null;
   const minutes = sum(sessions.map((s) => s.durationS)) || null;
   const ofType = (type: string) => sessions.filter((s) => s.workoutType === type).length;
-  const charted = connected.includes('oura') || connected.includes('peloton');
+  // Peloton's own score is the only one here (no record has heart-rate samples).
+  const charted = connected.includes('peloton');
   return {
     kpiWorkouts: count,
     kpiTrainingTime: minutes,

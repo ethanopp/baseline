@@ -38,6 +38,7 @@ const row = (source: SourceId, daysAgo: number, extra: Partial<CardioRow> = {}):
   output: null,
   effort: null,
   effortSource: null,
+  hrSeries: null,
   ...extra,
 });
 

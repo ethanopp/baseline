@@ -51,7 +51,7 @@ function data(): CardioEffort {
       },
     ],
   };
-  return { source: { id: 'peloton', label: 'Peloton' }, named: false, weeks: all };
+  return { weeks: all, needsMaxHeartRate: false };
 }
 
 describe('the cardio effort card', () => {
@@ -62,7 +62,7 @@ describe('the cardio effort card', () => {
     expect(html).toContain('Jun 28 – Jul 4');
     expect(html).toContain('Usual 210–340');
     expect(html).toContain('Above your usual range');
-    expect(html).not.toContain('class="tag"');
+    expect(html).not.toContain('Settings');
   });
 
   test('range buttons and weeks are reachable by keyboard; 1 month shows 4 weeks', () => {
@@ -82,13 +82,27 @@ describe('the cardio effort card', () => {
     expect(html.match(/<span class="cardio-workout-icon"><svg/g)).toHaveLength(2);
   });
 
-  test('before 12 weeks there is no band and no word; an empty week says so; named names the source', () => {
-    const short: CardioEffort = { source: { id: 'oura', label: 'Oura' }, named: true, weeks: weeks(3) };
+  test('before 12 weeks there is no band and no word; an empty week says so', () => {
+    const short: CardioEffort = { weeks: weeks(3), needsMaxHeartRate: false };
     const text = renderToString(<CardioEffortCard data={short} />);
     expect(text).toContain('Usual range after 12 weeks');
     expect(text).not.toMatch(/your usual range/);
     expect(text).not.toContain('class="band"');
     expect(text).toContain('No cardio workouts this week');
-    expect(text).toContain('from Oura');
+  });
+
+  const MAX_HR_NOTE = 'Set your max heart rate or birthday in Settings to score workouts from heart rate.';
+
+  test('without a max heart rate the chart says what to set', () => {
+    const text = renderToString(<CardioEffortCard data={{ ...data(), needsMaxHeartRate: true }} />);
+    expect(text).toContain(MAX_HR_NOTE);
+    expect(text).toContain('class="cardio-chart"');
+  });
+
+  test('nothing scored yet: the heading and the note, no chart', () => {
+    const text = renderToString(<CardioEffortCard data={{ weeks: [], needsMaxHeartRate: true }} />);
+    expect(text).toContain('Cardio effort');
+    expect(text).toContain(MAX_HR_NOTE);
+    expect(text).not.toContain('<svg');
   });
 });

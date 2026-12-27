@@ -596,7 +596,7 @@ function PageView({
           units={units}
           onSync={onSync}
           soreness={muscles && <MuscleMapCard data={muscles} />}
-          cardio={effort && <CardioEffortCard key={effort.source.id} data={effort} />}
+          cardio={effort && <CardioEffortCard data={effort} />}
         />
       );
     case 'weekly':
