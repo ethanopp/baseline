@@ -12,6 +12,7 @@ import {
   measureSourcesSection,
   parseOrder,
   resolve,
+  resolvedDailyValues,
   resolvedWeights,
 } from './measures';
 
@@ -158,6 +159,25 @@ describe('latest daily', () => {
     upsertDailyScores(db, { source: 'withings', day: '2026-06-01', sleep: 70 });
     expect(latestDaily(db).sleepScore).toEqual({ day: '2026-06-01', source: 'withings', value: 70 });
     expect(latestDaily(db).readiness).toEqual({ day: '2026-06-01', source: 'oura', value: 60 });
+  });
+});
+
+describe('resolved daily values', () => {
+  test('each day keeps the value of the source first in order; a source outside the order never wins', () => {
+    const db = tempDb();
+    upsertDailyScores(db, { source: 'withings', day: '2026-06-02', restingHr: 58 });
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-01', restingHr: 52 });
+    upsertDailyScores(db, { source: 'withings', day: '2026-06-01', restingHr: 55 });
+    upsertDailyScores(db, { source: 'tonal', day: '2026-06-03', restingHr: 60 });
+    expect(resolvedDailyValues(db, 'restingHeartRate', ['oura', 'withings'])).toEqual([
+      { day: '2026-06-01', source: 'oura', value: 52 },
+      { day: '2026-06-02', source: 'withings', value: 58 },
+    ]);
+    expect(resolvedDailyValues(db, 'restingHeartRate', ['withings'])).toEqual([
+      { day: '2026-06-01', source: 'withings', value: 55 },
+      { day: '2026-06-02', source: 'withings', value: 58 },
+    ]);
+    expect(resolvedDailyValues(db, 'hrv', ['oura', 'withings'])).toEqual([]);
   });
 });
 

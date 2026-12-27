@@ -8,7 +8,15 @@ export type Storage =
   | { table: 'body_measures'; type: number }
   | {
       table: 'daily_scores';
-      column: 'sleep_score' | 'readiness_score' | 'activity_score' | 'steps' | 'strength_score';
+      column:
+        | 'sleep_score'
+        | 'readiness_score'
+        | 'activity_score'
+        | 'steps'
+        | 'strength_score'
+        | 'resting_hr'
+        | 'hrv'
+        | 'vo2_max';
     }
   | {
       table: 'workout_summaries';
@@ -80,6 +88,15 @@ export const MEASURES = [
     storage: { table: 'daily_scores', column: 'steps' },
     order: WEARABLE,
   },
+  {
+    id: 'restingHeartRate',
+    label: 'Resting heart rate',
+    storage: { table: 'daily_scores', column: 'resting_hr' },
+    order: WEARABLE,
+    tone: 'inverted',
+  },
+  { id: 'hrv', label: 'HRV', storage: { table: 'daily_scores', column: 'hrv' }, order: WEARABLE },
+  { id: 'vo2Max', label: 'VO2 max', storage: { table: 'daily_scores', column: 'vo2_max' }, order: WEARABLE },
   { id: 'heartRate', label: 'Heart rate', storage: { table: 'workout_summaries', column: 'avg_hr' }, order: WEARABLE },
   { id: 'calories', label: 'Calories', storage: { table: 'workout_summaries', column: 'calories' }, order: TRAINING },
   { id: 'duration', label: 'Duration', storage: { table: 'workout_summaries', column: 'duration_s' }, order: TRAINING },
@@ -185,21 +202,35 @@ export function resolvedWeights(db: Database, limit: number): WeightReading[] {
 
 export type DailyValue = { day: string; source: SourceId; value: number };
 
-/** Each daily measure on the latest day any source has it, from the best-ranked source that day. */
+/**
+ * A daily measure's values, oldest first: on each day, the value of the source that wins that day
+ * by `order`. A source not in `order` never wins. The one per-day resolver for daily measures.
+ */
+export function resolvedDailyValues(db: Database, measureId: DailyMeasureId, order: readonly SourceId[]): DailyValue[] {
+  const storage = measureOf(measureId)?.storage;
+  if (storage?.table !== 'daily_scores') return [];
+  const c = storage.column;
+  const byDay = new Map<string, Record<string, number>>();
+  const rows = db
+    .query<{ day: string; source: string; value: number }, []>(
+      `SELECT day, source, ${c} AS value FROM daily_scores WHERE ${c} IS NOT NULL ORDER BY day`,
+    )
+    .all();
+  for (const r of rows) byDay.set(r.day, { ...byDay.get(r.day), [r.source]: r.value });
+  return [...byDay].flatMap(([day, bySource]) => {
+    const won = resolve(order, bySource);
+    return won ? [{ day, source: won.source, value: won.value }] : [];
+  });
+}
+
+/** Each daily measure on the latest day any ranked source has it, from the best-ranked source that day. */
 export function latestDaily(db: Database): Record<DailyMeasureId, DailyValue | null> {
   const overrides = overridesIn(db);
   const out = {} as Record<DailyMeasureId, DailyValue | null>;
   for (const m of MEASURES) {
     if (m.storage.table !== 'daily_scores') continue;
-    const c = m.storage.column;
-    const rows = db
-      .query<{ day: string; source: string; value: number }, []>(
-        `SELECT day, source, ${c} AS value FROM daily_scores
-         WHERE ${c} IS NOT NULL AND day = (SELECT MAX(day) FROM daily_scores WHERE ${c} IS NOT NULL)`,
-      )
-      .all();
-    const won = resolve(effectiveOrder(m.id, overrides), Object.fromEntries(rows.map((r) => [r.source, r.value])));
-    out[m.id as DailyMeasureId] = won && { day: rows[0]?.day ?? '', source: won.source, value: won.value };
+    const id = m.id as DailyMeasureId;
+    out[id] = resolvedDailyValues(db, id, effectiveOrder(id, overrides)).at(-1) ?? null;
   }
   return out;
 }

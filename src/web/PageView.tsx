@@ -16,6 +16,7 @@ import {
 import { Body } from './Body';
 import { Cardio } from './Cardio';
 import { CardioEffortCard } from './CardioEffort';
+import { CardioSignalsCard } from './CardioSignals';
 import { SourcesCard, WeightsCard } from './Dashboard';
 import { Heatmap } from './Heatmap';
 import { KpiBar } from './KpiBar';
@@ -151,21 +152,32 @@ function StrengthPageView() {
   );
 }
 
-/** The fitness trend beside the Overview's weekly effort card, from the same cached read. */
+/**
+ * The fitness trend beside the Overview's weekly effort card, from the same cached read, and the
+ * body signals under them.
+ */
 function CardioView() {
   const cardio = useQuery(queries.cardio);
   const effort = useQuery(queries.cardioEffort);
+  const signals = useQuery(queries.cardioSignals);
   return (
-    <div className="card-pair">
-      <Loaded label="Fitness trend" results={[cardio]}>
-        {(c) => <Cardio data={c} />}
-      </Loaded>
-      {effort.data !== null && (
-        <Loaded label="Cardio effort" results={[effort]}>
-          {(e) => e && <CardioEffortCard data={e} />}
+    <>
+      <div className="card-pair">
+        <Loaded label="Fitness trend" results={[cardio]}>
+          {(c) => <Cardio data={c} />}
+        </Loaded>
+        {effort.data !== null && (
+          <Loaded label="Cardio effort" results={[effort]}>
+            {(e) => e && <CardioEffortCard data={e} />}
+          </Loaded>
+        )}
+      </div>
+      {signals.data !== null && (
+        <Loaded label="Body signals" results={[signals]}>
+          {(s) => s && <CardioSignalsCard data={s} />}
         </Loaded>
       )}
-    </div>
+    </>
   );
 }
 

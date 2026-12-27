@@ -238,6 +238,18 @@ describe('sync', () => {
     expect(everything(ctx)).toEqual(everything(reference.ctx));
   });
 
+  test('VO2 max lands on its day when Oura sends a value', async () => {
+    const { ctx, fake } = await connected();
+    fake.state.collections.vO2_max = [
+      { id: 'v-1', day: '2026-05-20', timestamp: '2026-05-20T00:00:00+00:00', vo2_max: 44.5 },
+      { id: 'v-2', day: '2026-05-31', timestamp: '2026-05-31T00:00:00+00:00', vo2_max: null },
+    ];
+    await ouraAdapter.sync(ctx);
+    expect(ctx.db.query("SELECT day, vo2_max FROM daily_scores WHERE vo2_max IS NOT NULL").all()).toEqual([
+      { day: '2026-05-20', vo2_max: 44.5 },
+    ]);
+  });
+
   test('a saved next_token Oura no longer accepts restarts that pass instead of failing', async () => {
     const { ctx } = await connected();
     ctx.db
@@ -261,6 +273,11 @@ describe('sync', () => {
       strength_upper: null,
       strength_lower: null,
       strength_core: null,
+      // From the day's longest long sleep, not its shorter one (48 bpm, 60 ms) or its nap (45 bpm, 70 ms).
+      resting_hr: 52,
+      hrv: 40,
+      // Oura sent VO2 max documents without a value.
+      vo2_max: null,
     });
     expect(count(ctx, 'SELECT count(*) AS n FROM daily_scores')).toBe(40);
 

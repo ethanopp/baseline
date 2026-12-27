@@ -3,7 +3,7 @@
 What Baseline's Oura sync asks for, where each kind of data is kept, and what a real account returned. Baseline connects with OAuth2 and asks for every scope (`email personal daily heartrate workout tag session spo2 heart_health stress ring_configuration`) at once. `stress` and `ring_configuration` are not in Oura's published spec (OpenAPI 1.44): others found them against real accounts ([oura-rs#12](https://github.com/yoshiori/oura-rs/pull/12)). They report that without them `daily_resilience` (needs `stress`), `ring_configuration` and `ring_battery_level` (both need `ring_configuration`) are refused, and that Oura answers a missing scope with 401 `Token is not authorized access <scope> scope.` Every endpoint below is fetched for the full history (date-range endpoints from 2015-01-01) and stored as received in `raw_records` (one row per document, keyed by `source`, `kind` and Oura's own `id`). Heart rate and ring battery come as samples. They are stored one row per UTC date, with `vendor_id` the date and the payload that day's samples as received.
 
 From the raw records, each sync also rebuilds:
-- `daily_scores`: sleep, readiness and activity score by day, from `daily_sleep`, `daily_readiness` and `daily_activity`, and steps from `daily_activity`;
+- `daily_scores`: sleep, readiness and activity score by day, from `daily_sleep`, `daily_readiness` and `daily_activity`, and steps from `daily_activity`; resting heart rate and HRV from `sleep` (`lowest_heart_rate` and `average_hrv` of the day's `long_sleep` period, the longest by `total_sleep_duration` when there are several; naps and rest periods are left out); VO2 max from `vO2_max` (`vo2_max`);
 - `workout_summaries`: one common record per Oura workout.
 
 The facts below come from Oura's published API spec (OpenAPI 1.44). The last column and the answers below record what the owner's account returned after a real connect (2026-12-24); birthday and max heart rate were not checked on the account.
@@ -20,8 +20,8 @@ The facts below come from Oura's published API spec (OpenAPI 1.44). The last col
 | Daily resilience | `daily_resilience` | `daily_resilience` | yes, as received | refused (not shared) on 2026-12-24: needs the `stress` scope, not asked for then; not yet confirmed on this account |
 | Daily SpO2 | `daily_spo2` | `daily_spo2` | yes, as received | yes |
 | Cardiovascular age | `daily_cardiovascular_age` | `daily_cardiovascular_age` | yes, as received | yes |
-| VO2 max | `vO2_max` | `vO2_max` | yes, as received | no records; not refused |
-| Sleep periods | `sleep` | `sleep` | yes, as received | yes |
+| VO2 max | `vO2_max` | `vO2_max` | yes, as received; `vo2_max` in `daily_scores` | no records; not refused |
+| Sleep periods | `sleep` | `sleep` | yes, as received; the long sleep's resting heart rate and HRV in `daily_scores` | yes |
 | Bedtime guidance | `sleep_time` | `sleep_time` | yes, as received | yes |
 | Sessions (meditation, breathing) | `session` | `session` | yes, as received | yes |
 | Tags | `tag` | `tag` | yes, as received | yes |
@@ -52,6 +52,12 @@ In the container:
 
 ```sh
 docker exec baseline bun -e "import { Database } from 'bun:sqlite'; console.table(new Database('/app/data/app.db', { readonly: true }).query(\"SELECT kind, count(*) AS n FROM raw_records WHERE source='oura' GROUP BY kind\").all())"
+```
+
+Sleep periods by type, and how many carry the resting heart rate and HRV fields the Cardio page reads (field names from Oura's spec, not yet checked on the owner's account):
+
+```sql
+SELECT json_extract(payload,'$.type') t, count(*), count(json_extract(payload,'$.lowest_heart_rate')), count(json_extract(payload,'$.average_hrv')) FROM raw_records WHERE source='oura' AND kind='sleep' GROUP BY t;
 ```
 
 Workouts with and without heart rate, and the workout kinds (to check the type table):

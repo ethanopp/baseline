@@ -73,7 +73,8 @@ export function openDb(dir: string): Database {
     PRIMARY KEY (source, group_id, type)
   )`);
   db.run('CREATE INDEX IF NOT EXISTS body_measures_type_measured ON body_measures (type, measured_at)');
-  // A source's daily measures (sleep, readiness, activity and strength scores, steps), built from its raw records.
+  // A source's daily measures (sleep, readiness, activity and strength scores, steps, resting heart
+  // rate, HRV, VO2 max), built from its raw records.
   db.run(`CREATE TABLE IF NOT EXISTS daily_scores (
     source TEXT NOT NULL,
     day TEXT NOT NULL,
@@ -89,6 +90,11 @@ export function openDb(dir: string): Database {
   addColumnIfMissing(db, 'daily_scores', 'strength_upper', 'REAL');
   addColumnIfMissing(db, 'daily_scores', 'strength_lower', 'REAL');
   addColumnIfMissing(db, 'daily_scores', 'strength_core', 'REAL');
+  // The night's resting heart rate (the lowest in its main sleep, bpm) and average HRV (rMSSD, ms).
+  addColumnIfMissing(db, 'daily_scores', 'resting_hr', 'INTEGER');
+  addColumnIfMissing(db, 'daily_scores', 'hrv', 'INTEGER');
+  // VO2 max, ml/kg/min; REAL because estimates can be fractional.
+  addColumnIfMissing(db, 'daily_scores', 'vo2_max', 'REAL');
   // A source's current strength score per muscle: a snapshot, replaced whole on each sync.
   db.run(`CREATE TABLE IF NOT EXISTS muscle_scores (
     source TEXT NOT NULL,
@@ -376,6 +382,9 @@ export function upsertDailyScores(
     strengthUpper?: number | null;
     strengthLower?: number | null;
     strengthCore?: number | null;
+    restingHr?: number | null;
+    hrv?: number | null;
+    vo2Max?: number | null;
   },
 ): void {
   const columns = {
@@ -387,6 +396,9 @@ export function upsertDailyScores(
     strength_upper: s.strengthUpper,
     strength_lower: s.strengthLower,
     strength_core: s.strengthCore,
+    resting_hr: s.restingHr,
+    hrv: s.hrv,
+    vo2_max: s.vo2Max,
   };
   const given = Object.entries(columns).filter(([, v]) => v !== undefined);
   const names = given.map(([k]) => k);

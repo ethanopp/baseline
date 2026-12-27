@@ -66,6 +66,31 @@ export function fakeOura(opts: FakeOuraOptions = {}) {
   daily('daily_sleep', (i) => ({ score: 80 - (i % 10), contributors: { deep_sleep: 70 } }));
   daily('daily_readiness', (i) => ({ score: 70 + (i % 10), temperature_deviation: 0.1 }));
   daily('daily_activity', (i) => ({ score: 60 + (i % 20), steps: 8000 + i, active_calories: 400 }));
+  // Each night's main sleep period, with its resting heart rate and HRV.
+  daily('sleep', (i) => ({
+    type: 'long_sleep',
+    lowest_heart_rate: 52 + (i % 5),
+    average_hrv: 40 + (i % 8),
+    total_sleep_duration: 27_000,
+  }));
+  // On the newest day, a shorter second long sleep and a nap, both lower: neither is that night's.
+  state.collections.sleep?.push({
+    id: `sleep-${FAKE_OURA_LAST_DAY}-short`,
+    day: FAKE_OURA_LAST_DAY,
+    timestamp: `${FAKE_OURA_LAST_DAY}T05:00:00+00:00`,
+    type: 'long_sleep',
+    lowest_heart_rate: 48,
+    average_hrv: 60,
+    total_sleep_duration: 10_800,
+  }, {
+    id: `sleep-${FAKE_OURA_LAST_DAY}-nap`,
+    day: FAKE_OURA_LAST_DAY,
+    timestamp: `${FAKE_OURA_LAST_DAY}T15:00:00+00:00`,
+    type: 'late_nap',
+    lowest_heart_rate: 45,
+    average_hrv: 70,
+    total_sleep_duration: 1800,
+  });
 
   state.collections.workout = [
     {
@@ -113,8 +138,8 @@ export function fakeOura(opts: FakeOuraOptions = {}) {
     'daily_stress',
     'daily_resilience',
     'daily_cardiovascular_age',
+    // No vo2_max value, as the owner's account so far; a test sets documents with one.
     'vO2_max',
-    'sleep',
     'sleep_time',
     'session',
     'tag',

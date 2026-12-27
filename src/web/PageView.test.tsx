@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
-import { cardioFigures } from '../server/analytics/cardio';
+import { cardioFigures, cardioSignalFigures } from '../server/analytics/cardio';
 import type { Settings } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import { createQueryClient, queries } from './api';
@@ -29,7 +29,7 @@ const EXPECTED: Record<PageId, string[]> = {
   // `movement` is asked for once the list names one to show.
   movements: ['effortByMovement', 'movement', 'movements', 'settings'],
   strength: ['settings', 'strength'],
-  cardio: ['cardio', 'cardioEffort'],
+  cardio: ['cardio', 'cardioEffort', 'cardioSignals'],
   workouts: ['settings', 'workouts'],
 };
 
@@ -101,4 +101,17 @@ test("the Cardio page shows the fitness trend beside the Overview's weekly effor
   const without = render(client, <PageView id="cardio" report={() => {}} />);
   expect(without).toContain('aria-label="Fitness trend"');
   expect(without).not.toContain('Cardio effort');
+});
+
+test('the Cardio page shows the body signals under the pair, and leaves them out when the server says none', () => {
+  const client = createQueryClient();
+  client.setQueryData(queries.cardio.queryKey, cardioFigures([], new Map(), '2026-12-27'));
+  client.setQueryData(queries.cardioEffort.queryKey, null);
+  const hrv = { values: [{ day: '2026-12-27', source: 'oura' as const, value: 44 }], sources: ['oura' as const] };
+  client.setQueryData(queries.cardioSignals.queryKey, cardioSignalFigures({ restingHeartRate: null, hrv, vo2Max: null }, '2026-12-27'));
+  const html = render(client, <PageView id="cardio" report={() => {}} />);
+  expect(html).toMatch(/^<div class="card-pair">.*aria-label="Fitness trend".*<\/div><section class="card body-card" aria-label="Body signals">/);
+
+  client.setQueryData(queries.cardioSignals.queryKey, null);
+  expect(render(client, <PageView id="cardio" report={() => {}} />)).not.toContain('Body signals');
 });
