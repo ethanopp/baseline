@@ -23,7 +23,7 @@ function summary(m: BodyMeasure, points: { value: number }[], range: Range, unit
   const values = points.map((p) => p.value);
   const count = `${points.length} ${points.length === 1 ? 'reading' : 'readings'}`;
   const span = `${Math.min(...values).toFixed(1)}–${Math.max(...values).toFixed(1)} ${unit}`;
-  return `${count} · ${span} · ${formatChange(m.change[range.id], changeSuffix(range))}`;
+  return `${count} · ${span} · ${formatChange(m.change[range.id], changeSuffix(range), m.changeUnit)}`;
 }
 
 function MeasureCard({ m, units, range }: { m: BodyMeasure; units: Units; range: Range }) {
@@ -42,7 +42,9 @@ function MeasureCard({ m, units, range }: { m: BodyMeasure; units: Units; range:
           {latest ? latest.value.toFixed(1) : '—'}
           <span className="unit"> {unit}</span>
         </p>
-        <p className={changeTone(m.change[range.id])}>{formatChange(m.change[range.id], changeSuffix(range))}</p>
+        <p className={changeTone(m.change[range.id], m.tone)}>
+          {formatChange(m.change[range.id], changeSuffix(range), m.changeUnit)}
+        </p>
       </div>
       <TrendChart points={shown} label={`${m.label} over ${range.label.toLowerCase()}`} format={tick} minStep={0.1} />
       <p className="note">{summary(m, shown, range, unit)}</p>

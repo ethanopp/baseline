@@ -38,7 +38,6 @@ function measure(db: Database, source: string, type: number, when: Date, value: 
 /** A body-composition scale's history: weight, fat, muscle and bone. */
 function composition(db: Database) {
   measure(db, 'withings', 1, at(0), 80_000, -3);
-  measure(db, 'withings', 6, at(200), 220);
   measure(db, 'withings', 6, at(40), 210);
   measure(db, 'withings', 6, at(0), 205);
   measure(db, 'withings', 76, at(40), 350);
@@ -64,12 +63,13 @@ describe('body page', () => {
         unit: 'percent',
         source: null,
         points: [
-          { day: day(200), value: 22 },
           { day: day(40), value: 21 },
           { day: day(0), value: 20.5 },
         ],
-        // 20.5 against 21 (the last reading before 30 days ago), and against 22 from 1 year on.
-        change: { '30d': -2, '90d': -7, '1y': -7, all: -7 },
+        // 20.5 against 21 in every range, in percentage points; a decrease is good.
+        change: { '30d': -0.5, '90d': -0.5, '1y': -0.5, all: -0.5 },
+        changeUnit: 'points',
+        tone: 'inverted',
       },
       {
         id: 'muscleMass',
@@ -81,6 +81,8 @@ describe('body page', () => {
           { day: day(0), value: 35.2 },
         ],
         change: { '30d': 1, '90d': 1, '1y': 1, all: 1 },
+        changeUnit: 'percent',
+        tone: 'normal',
       },
       {
         id: 'boneMass',
@@ -89,6 +91,8 @@ describe('body page', () => {
         source: null,
         points: [{ day: day(0), value: 3.1 }],
         change: { '30d': null, '90d': null, '1y': null, all: null },
+        changeUnit: 'percent',
+        tone: 'normal',
       },
     ]);
   });

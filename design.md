@@ -9,7 +9,7 @@ The look and feel is inspired by retone.fit (a Tonal analytics dashboard), from 
 ## Colour and type
 - One muted steel-blue accent for primary data (chart lines, bars, active tab underline, primary button, selected list row).
 - Text is off-white; secondary text and axis labels are mid-grey.
-- Change indicators: green for an increase, orange for a decrease, both with an arrow. Body weight changes are neutral (no good or bad).
+- Change indicators: green for an increase, orange for a decrease, both with an arrow. Body weight changes are neutral (no good or bad). Body fat is the exception: a decrease is green and an increase orange, and because it is itself a percentage its change is shown in percentage points with one decimal (for example `▼ 0.5 pts`). Every other change is a whole percent.
 - Effort zones: grey for easy, blue for optimal, amber for max. Amber is used nowhere else.
 - Clean sans-serif. Section and tile labels are small, uppercase and widely letter-spaced in grey. Headline numbers are large and bold, with the unit small and grey after the number (for example `1.1M lbs`).
 

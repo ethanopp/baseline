@@ -1,7 +1,16 @@
 import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
-import { MEASURES, type MeasureId, overridesIn, reportingSources, resolve, type Storage } from './measures';
+import {
+  type ChangeTone,
+  MEASURES,
+  type MeasureId,
+  overridesIn,
+  reportingSources,
+  resolve,
+  type Storage,
+  toneOf,
+} from './measures';
 import { connectedWorkouts, countedWorkouts } from './workout-records';
 
 /**
@@ -42,8 +51,6 @@ type TileSpec = {
   figure: Figure;
   unit: KpiUnit;
   against: KpiAgainst;
-  /** A change that is neither good nor bad, such as body weight. */
-  neutral?: boolean;
 };
 
 /**
@@ -78,7 +85,6 @@ const KPI_TILES = [
     figure: { kind: 'measure', measure: 'weight', agg: 'latest' },
     unit: 'kg',
     against: 'previous',
-    neutral: true,
   },
   {
     id: 'bodyFat',
@@ -142,10 +148,14 @@ export type KpiTile = {
   value: number | null;
   /** The source the value came from, named only when two or more connected sources report it. */
   source: { id: SourceId; label: string } | null;
-  /** Whole percent against `against`; null when there is nothing to compare. */
+  /**
+   * Whole percent, or percentage points with one decimal when changeUnit is 'points', against
+   * `against`; null when there is nothing to compare.
+   */
   change: number | null;
+  changeUnit: ChangeUnit;
   against: KpiAgainst;
-  neutral: boolean;
+  tone: ChangeTone;
   /**
    * A workout tile's value per source, in SOURCES order, when two or more sources have workouts in
    * the current window; otherwise empty, as it is for measure tiles.
@@ -237,6 +247,21 @@ export function percentChange(value: number | null, baseline: number | null): nu
   return value === null || baseline === null || baseline === 0 ? null : Math.round(((value - baseline) / baseline) * 100);
 }
 
+/** How a change is measured: a measure that is itself a percentage changes in percentage points. */
+export type ChangeUnit = 'percent' | 'points';
+
+/** The change unit for a figure in `unit`. */
+export const changeUnitOf = (unit: KpiUnit): ChangeUnit => (unit === 'percent' ? 'points' : 'percent');
+
+/**
+ * The change from `baseline` to `value`: whole percent (percentChange), or percentage points
+ * rounded to one decimal. Null when either is missing.
+ */
+export function changeBetween(value: number | null, baseline: number | null, changeUnit: ChangeUnit): number | null {
+  if (changeUnit === 'percent') return percentChange(value, baseline);
+  return value === null || baseline === null ? null : Math.round((value - baseline) * 10) / 10 || 0;
+}
+
 const sum = (vs: number[]) => vs.reduce((a, b) => a + b, 0);
 const AGGREGATE = {
   mean: (vs: number[]) => sum(vs) / vs.length,
@@ -282,7 +307,9 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
     let figures: { value: number | null; baseline: number | null };
     let source: KpiTile['source'] = null;
     let parts: KpiTile['parts'] = [];
+    let tone: ChangeTone = 'normal';
     if (f.kind === 'measure') {
+      tone = toneOf(f.measure);
       const sources = reportingSources(db, f.measure, connected, overrides);
       const storage = storageOf(f.measure);
       if (sources.length === 0 || !storage) continue;
@@ -316,6 +343,7 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
       if (perSource.length >= 2) parts = perSource;
     }
     const { value, baseline } = figures;
+    const changeUnit = changeUnitOf(spec.unit);
     tiles.push({
       section: spec.section,
       tile: {
@@ -324,9 +352,10 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
         unit: spec.unit,
         value,
         source,
-        change: percentChange(value, baseline),
+        change: changeBetween(value, baseline, changeUnit),
+        changeUnit,
         against: spec.against,
-        neutral: 'neutral' in spec && spec.neutral,
+        tone,
         parts,
       },
     });

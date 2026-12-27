@@ -1,7 +1,16 @@
 import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
 import { type SourceId, sourceLabel } from '../sources';
-import { type BodyMeasureId, MEASURES, overridesIn, reportingSources, resolvedBodyReadings } from './measures';
+import {
+  type BodyMeasureId,
+  type ChangeTone,
+  MEASURES,
+  overridesIn,
+  reportingSources,
+  resolvedBodyReadings,
+  toneOf,
+} from './measures';
+import { type ChangeUnit, changeUnitOf } from './overview';
 import { RANGES, type RangeId, rangeSince } from './ranges';
 import { changeOver } from './strength';
 
@@ -20,8 +29,10 @@ export type BodyMeasure = {
   source: { id: SourceId; label: string } | null;
   /** One reading per server-local day, that day's newest from the day's winning source, oldest first. */
   points: { day: string; value: number }[];
-  /** Whole percent per range (see changeOver); null when there is nothing to compare. */
+  /** Whole percent, or percentage points when changeUnit is 'points', per range (see changeOver); null when there is nothing to compare. */
   change: Record<RangeId, number | null>;
+  changeUnit: ChangeUnit;
+  tone: ChangeTone;
 };
 
 export type BodyPage = {
@@ -43,6 +54,7 @@ export function bodyPage(db: Database, connected: readonly SourceId[], now: Date
     const points = newestFirst.filter((r, i) => newestFirst[i - 1]?.day !== r.day).map((r) => ({ day: r.day, value: r.value }));
     points.reverse();
     const winner = newestFirst[0]?.source;
+    const changeUnit = changeUnitOf(unit);
     return [
       {
         id: measure,
@@ -50,7 +62,9 @@ export function bodyPage(db: Database, connected: readonly SourceId[], now: Date
         unit,
         source: winner && order.length >= 2 ? { id: winner, label: sourceLabel(winner) } : null,
         points,
-        change: Object.fromEntries(ranges.map((r) => [r.id, changeOver(points, r.since)])) as BodyMeasure['change'],
+        change: Object.fromEntries(ranges.map((r) => [r.id, changeOver(points, r.since, changeUnit)])) as BodyMeasure['change'],
+        changeUnit,
+        tone: toneOf(measure),
       },
     ];
   });
