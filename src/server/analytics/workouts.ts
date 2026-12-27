@@ -247,7 +247,7 @@ export type WorkoutDetail = {
  * The merged workouts, or null when fewer than two connected sources record workouts: then
  * nothing can be merged, split or merged by hand.
  */
-function mergeable(db: Database, connected: readonly SourceId[]): MergedWorkout[] | null {
+function mergeable(db: Database, connected: readonly SourceId[]): readonly MergedWorkout[] | null {
   return merging(workoutSources(db, connected)) ? mergedWorkoutList(db, connected) : null;
 }
 

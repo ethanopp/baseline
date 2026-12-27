@@ -1,4 +1,4 @@
-import type { Database } from 'bun:sqlite';
+import type { Database, SQLQueryBindings } from 'bun:sqlite';
 import { countsKind, readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { kindKey, kindLabel, TYPE_LABELS, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
@@ -70,29 +70,100 @@ function placementsIn(db: Database, connected: readonly SourceId[]): Placements 
 }
 
 /**
- * The connected sources' real-world workouts, oldest first, excluded ones included (`excluded` is
- * the lead record's flag): what `mergeWorkouts` makes of the stored records, the person's manual
- * merges and splits and the current measure ranks, worked out on every read, so neither a ranking
- * change nor a manual choice needs a sync. Each has `workout_summaries`' columns and `excluded`,
- * holding the lead's values and each measure resolved from the members, plus `id`, `members` (each
- * record with its own figures) and `<column>_source` for each resolved column (`MERGED_COLUMNS`).
- * For Workout History and a workout's sheet; every total reads it through `countedWorkouts`.
+ * Every table the merge reads: the records and their `excluded` flag, the manual placements, and the
+ * settings for measure ranks, minimum length and workout-type ticks. A new input of the merge must
+ * be added here, or a write to it would leave the merged workouts stale. The connected sources are
+ * not read from a table: they are the cache key.
  */
-export function mergedWorkoutList(db: Database, connected: readonly SourceId[]): MergedWorkout[] {
-  const all = connectedWorkouts(db, connected);
-  const records = db.query<MergeRecord, string[]>(`SELECT * FROM ${all.sql} w`).all(...all.params);
-  return mergeWorkouts(records, overridesIn(db), placementsIn(db, connected), readSettings(db).minWorkoutMinutes * 60);
+const MERGE_INPUTS = ['workout_summaries', 'workout_placements', 'settings'] as const;
+
+const watched = new WeakSet<Database>();
+
+/**
+ * A value that moves whenever any MERGE_INPUTS table is written: a counter bumped by this
+ * connection's TEMP triggers (any insert, replace, update or delete, whichever code makes it, and
+ * rolled back with the write), with `PRAGMA data_version`, which moves on a commit by another
+ * connection to the same file.
+ */
+function inputsStamp(db: Database): string {
+  if (!watched.has(db)) {
+    db.run('CREATE TEMP TABLE IF NOT EXISTS merge_inputs_stamp (n INTEGER NOT NULL)');
+    db.run('INSERT INTO temp.merge_inputs_stamp SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM temp.merge_inputs_stamp)');
+    for (const table of MERGE_INPUTS) {
+      for (const op of ['INSERT', 'UPDATE', 'DELETE']) {
+        db.run(
+          `CREATE TEMP TRIGGER IF NOT EXISTS merge_input_${table}_${op} AFTER ${op} ON main.${table}
+           BEGIN UPDATE merge_inputs_stamp SET n = n + 1; END`,
+        );
+      }
+    }
+    watched.add(db);
+  }
+  const { n } = db.query<{ n: number }, []>('SELECT n FROM temp.merge_inputs_stamp').get()!;
+  const { data_version } = db.query<{ data_version: number }, []>('PRAGMA data_version').get()!;
+  return `${n}:${data_version}`;
 }
 
-/** `mergedWorkoutList` as a relation, `members` as JSON. */
-export function mergedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
-  const merged = mergedWorkoutList(db, connected);
+/** One merge of the inputs as they stood at `stamp`, and the TEMP table holding it. */
+type Generation = { stamp: string; list: readonly MergedWorkout[]; table: string };
+
+const generations = new WeakMap<Database, Map<string, Generation>>();
+
+/** The current merge for this connection and connected set: reused while the inputs stamp holds, else merged afresh. */
+function generation(db: Database, connected: readonly SourceId[]): Generation {
+  const ids = [...connected].sort();
+  const key = ids.join(',');
+  // Read before building: the TEMP table written below is not an input, so it does not move the stamp.
+  const stamp = inputsStamp(db);
+  let byKey = generations.get(db);
+  if (!byKey) generations.set(db, (byKey = new Map()));
+  const current = byKey.get(key);
+  if (current?.stamp === stamp) return current;
+
+  const all = connectedWorkouts(db, connected);
+  const records = db.query<MergeRecord, string[]>(`SELECT * FROM ${all.sql} w`).all(...all.params);
+  const list = mergeWorkouts(records, overridesIn(db), placementsIn(db, connected), readSettings(db).minWorkoutMinutes * 60);
+
+  // Named from SOURCES ids only, so a safe identifier. No declared column types, so each value keeps
+  // the storage class it is bound with (integers stay INTEGER, as integer division expects).
+  const table = `merged_workouts_${ids.join('_') || 'none'}`;
   const stored = db.query<{ name: string }, []>('PRAGMA table_info(workout_summaries)').all().map((c) => c.name);
   const columns = [...stored, 'excluded', ...MERGED_COLUMNS];
-  return {
-    sql: `(SELECT ${columns.map((c) => `json_extract(value, '$.${c}') AS ${c}`).join(', ')} FROM json_each(?))`,
-    params: [JSON.stringify(merged)],
-  };
+  const insert = `INSERT INTO temp."${table}" VALUES (${marks(columns)})`;
+  db.transaction(() => {
+    db.run(`DROP TABLE IF EXISTS temp."${table}"`);
+    db.run(`CREATE TEMP TABLE "${table}" (${columns.map((c) => `"${c}"`).join(', ')})`);
+    const row = db.query<unknown, SQLQueryBindings[]>(insert);
+    for (const w of list) {
+      row.run(...columns.map((c) => (c === 'members' ? JSON.stringify(w.members) : ((w[c] ?? null) as SQLQueryBindings))));
+    }
+  })();
+  const made = { stamp, list, table };
+  byKey.set(key, made);
+  return made;
+}
+
+/**
+ * The connected sources' real-world workouts, oldest first, excluded ones included (`excluded` is
+ * the lead record's flag): what `mergeWorkouts` makes of the stored records, the person's manual
+ * merges and splits and the current measure ranks. Merged once per change of its inputs (a
+ * MERGE_INPUTS table or the connected set) and reused across requests until then, so neither a
+ * ranking change nor a manual choice needs a sync, and no read merges twice. Each has
+ * `workout_summaries`' columns and `excluded`, holding the lead's values and each measure resolved
+ * from the members, plus `id`, `members` (each record with its own figures) and `<column>_source`
+ * for each resolved column (`MERGED_COLUMNS`). Shared between callers, so read only. For Workout
+ * History and a workout's sheet; every total reads it through `countedWorkouts`.
+ */
+export function mergedWorkoutList(db: Database, connected: readonly SourceId[]): readonly MergedWorkout[] {
+  return generation(db, connected).list;
+}
+
+/**
+ * `mergedWorkoutList` as a relation, `members` as JSON: a per-connection TEMP table built once per
+ * change of the merge's inputs. Nothing of it is stored in the database file.
+ */
+export function mergedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
+  return { sql: `(SELECT * FROM temp."${generation(db, connected).table}")`, params: [] };
 }
 
 /**
