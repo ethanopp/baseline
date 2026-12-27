@@ -3,6 +3,7 @@ import type { Level } from '../server/analytics/muscle-load';
 import type { MuscleBasis, MuscleLoad, MuscleMap } from '../server/analytics/muscles';
 import type { MuscleId } from '../server/muscles';
 import { BodyFigure } from './BodyFigure';
+import { ShowAllButton, useShortList } from './ShortList';
 import { formatDay } from './units';
 
 /** The levels, in the order their tag groups are shown. */
@@ -36,6 +37,7 @@ const mostLoaded = (data: MuscleMap): MuscleId =>
 export function MuscleMapCard({ data }: { data: MuscleMap }) {
   const [picked, setPicked] = useState<MuscleId>(() => mostLoaded(data));
   const chosen = data.muscles.find((m) => m.id === picked);
+  const workouts = useShortList(chosen?.workouts ?? [], picked);
   const entries = data.muscles.map((m) => ({
     id: m.id,
     className: m.level,
@@ -87,7 +89,7 @@ export function MuscleMapCard({ data }: { data: MuscleMap }) {
             <p className="note">No workouts in the last four days</p>
           ) : (
             <ul className="muscle-workouts">
-              {chosen.workouts.map((w) => (
+              {workouts.rows.map((w) => (
                 <li key={w.id}>
                   <div className="cardio-workout-name">
                     <span>{w.name}</span>
@@ -98,6 +100,7 @@ export function MuscleMapCard({ data }: { data: MuscleMap }) {
               ))}
             </ul>
           )}
+          <ShowAllButton hidden={workouts.hidden} count={chosen.workouts.length} onClick={workouts.showAll} />
         </div>
       )}
     </section>

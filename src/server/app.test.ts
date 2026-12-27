@@ -3,6 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ActivityYear } from './analytics/activity';
 import type { CardioPage } from './analytics/cardio';
 import type { EffortByMovement } from './analytics/effort-by-movement';
 import type { MovementProgress, MovementRow } from './analytics/movements';
@@ -98,7 +99,7 @@ describe('app', () => {
   test('GET /api/activity is null until a connected source records a workout', async () => {
     const db = openDb(tempDir());
     const app = createApp(ctxFor(db));
-    const get = async () => (await app.request('/api/activity')).json() as Promise<{ counts: { week: number } } | null>;
+    const get = async () => (await app.request('/api/activity')).json() as Promise<ActivityYear | null>;
     upsertWorkoutSummary(db, {
       source: 'oura',
       vendorId: 'w1',
@@ -123,7 +124,7 @@ describe('app', () => {
     });
     expect(await get()).toBeNull();
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
-    expect((await get())?.counts.week).toBe(1);
+    expect((await get())?.days.at(-1)?.workouts).toHaveLength(1);
   });
 
   test('GET /api/strength reads stored data: scores are null while Tonal is not connected', async () => {

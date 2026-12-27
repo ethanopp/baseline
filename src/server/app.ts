@@ -127,9 +127,9 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
   // The Strength page: every range's figures at once, from stored data only.
   app.get('/api/strength', (c) => c.json(strengthPage(db, connectedIds(), ctx.now())));
-  // The Body page: body fat, muscle mass and bone mass trends, resolved per day through the ranking.
+  // The Body page: weight, body fat, muscle mass and bone mass trends, resolved per day through the ranking.
   app.get('/api/body', (c) => c.json(bodyPage(db, connectedIds(), ctx.now())));
-  // The Weekly view: the last 12 weeks of the connected sources' figures, side by side.
+  // Weekly figures: the last 12 weeks of the connected sources' figures, side by side; no page reads them, the assistant's tools will.
   app.get('/api/weekly', (c) => c.json(weekly(db, connectedIds(), ctx.now())));
   // The Overview's muscle load map, from stored records only; JSON null when no connected source has workouts with muscles.
   app.get('/api/muscles', (c) => c.json(muscleMap(db, connectedIds(), ctx.now())));

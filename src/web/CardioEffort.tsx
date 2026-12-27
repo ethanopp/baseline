@@ -2,6 +2,7 @@ import { type KeyboardEvent, useRef, useState } from 'react';
 import type { CardioEffort, EffortStatus, EffortWeek } from '../server/analytics/cardio';
 import { niceStep, smoothPath } from './chart';
 import { Icon } from './Icon';
+import { ShowAllButton, useShortList } from './ShortList';
 import { formatDay, formatMinutes } from './units';
 
 /** The range choices: how many of the latest weeks each shows. 6 months is every week the server sends. */
@@ -48,6 +49,7 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
   // A choice outside the range falls back to the latest week.
   const selected = picked >= offset && picked < data.weeks.length ? picked - offset : count - 1;
   const week = weeks[selected];
+  const workouts = useShortList(week?.workouts ?? [], week?.start ?? '');
   const maxHrNote = data.needsMaxHeartRate && (
     <p className="note">Set your max heart rate or birthday in Settings to score workouts from heart rate.</p>
   );
@@ -160,7 +162,7 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
         <p className="note">No cardio workouts this week</p>
       ) : (
         <ul className="cardio-workouts">
-          {week.workouts.map((w) => (
+          {workouts.rows.map((w) => (
             <li key={w.id}>
               <span className="cardio-workout-icon">
                 <Icon name="cardio" />
@@ -178,6 +180,7 @@ export function CardioEffortCard({ data }: { data: CardioEffort }) {
           ))}
         </ul>
       )}
+      <ShowAllButton hidden={workouts.hidden} count={week.workouts.length} onClick={workouts.showAll} />
     </section>
   );
 }

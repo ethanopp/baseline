@@ -55,6 +55,22 @@ const COMPOSITION: BodyPage = {
   ],
 };
 
+const WEIGHT: BodyPage['measures'][number] = {
+  id: 'weight',
+  label: 'Weight',
+  unit: 'kg',
+  source: null,
+  points: [
+    { day: '2026-05-06', value: 82 },
+    { day: '2026-06-15', value: 80 },
+  ],
+  change: change(-2),
+  changeUnit: 'percent',
+  tone: 'neutral',
+};
+
+const WEIGHT_ONLY: BodyPage = { ranges: RANGES, measures: [WEIGHT] };
+
 /** The rendered page as plain text, one space between pieces, plus its markup. */
 function render(data: BodyPage, units: Units) {
   const html = renderToString(<BodyView data={data} units={units} range="90d" onRange={() => {}} />);
@@ -101,9 +117,23 @@ describe('body page', () => {
     expect(text).toContain('2 readings · 35.0–35.2 kg');
   });
 
-  test('a scale that reports only weight shows a note and no chart', () => {
+  test('weight gets its trend chart, in the person\'s units, with the note while the scale reports only weight', () => {
+    const lb = render(WEIGHT_ONLY, 'lb');
+    expect(lb.html).toContain('role="img" aria-label="Weight over 90 days"');
+    expect(card(lb.text, 'Weight')).toContain('176.4 lb');
+    expect(card(lb.text, 'Weight')).toContain('2 readings · 176.4–180.8 lb');
+    expect(lb.html).toContain('<p class="change neutral">▼ 2% over 90 days</p>');
+    expect(lb.text).toContain('Body fat, muscle mass and bone mass appear here once your scale reports them.');
+    expect(card(render(WEIGHT_ONLY, 'kg').text, 'Weight')).toContain('80.0 kg');
+    // Once it reports more, weight comes first and the note goes.
+    const all = render({ ...COMPOSITION, measures: [WEIGHT, ...COMPOSITION.measures] }, 'kg');
+    expect(all.text.indexOf(' Weight ')).toBeLessThan(all.text.indexOf(' Body fat '));
+    expect(all.text).not.toContain('appear here once');
+  });
+
+  test('with no measures at all it renders the header and no chart', () => {
     const { html, text } = render({ ranges: RANGES, measures: [] }, 'kg');
-    expect(text).toContain('Your scale reports weight only.');
+    expect(text).toContain('Body composition');
     expect(html).not.toContain('<svg');
   });
 });

@@ -22,8 +22,7 @@ function asked(node: ReactNode): string[] {
 
 // Each page's own reads, and the shared ones (settings for the units, the statuses) it shows.
 const EXPECTED: Record<PageId, string[]> = {
-  overview: ['activity', 'cardioEffort', 'kpis', 'muscles', 'settings', 'sources', 'weights'],
-  weekly: ['settings', 'weekly'],
+  overview: ['activity', 'cardioEffort', 'kpis', 'muscles', 'settings', 'sources'],
   body: ['body', 'settings'],
   // `movement` is asked for once the list names one to show.
   movements: ['effortByMovement', 'movement', 'movements', 'settings'],
@@ -48,7 +47,7 @@ test('the top bar, the tabs and a placeholder per card show before any data has 
     expect(html).toContain('<header class="topbar">');
     expect(html).toMatch(/<nav class="tabs" aria-label="Pages">.*href="#overview"/);
     const placeholders = [...html.matchAll(/aria-busy="true"><h2 class="label">([^<]+)</g)].map((m) => m[1]);
-    expect(placeholders).toEqual(['Key figures', 'Activity', 'Muscle load', 'Cardio effort', 'Sources', 'Weight']);
+    expect(placeholders).toEqual(['Key figures', 'Activity', 'Muscle load', 'Cardio effort']);
   } finally {
     delete g.window;
   }
@@ -71,19 +70,34 @@ test('a failed read shows on its own card only; the other cards show their figur
   const client = createQueryClient();
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.sources.queryKey, statuses);
-  client.setQueryData(queries.activity.queryKey, null);
+  client.setQueryData(queries.kpis.queryKey, [
+    {
+      id: 'latest',
+      label: 'Latest',
+      tiles: [
+        { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, changeUnit: 'percent', against: 'average', tone: 'normal', parts: [] },
+      ],
+    },
+  ]);
   client.setQueryData(queries.muscles.queryKey, null);
   client.setQueryData(queries.cardioEffort.queryKey, null);
-  client.setQueryData(queries.weights.queryKey, [{ source: 'withings', measuredAt: '2026-12-20T07:00:00Z', kg: 80 }]);
   // The failure stays as it is while rendering, rather than showing as a new attempt.
-  client.setQueryDefaults(queries.kpis.queryKey, { retryOnMount: false });
-  await client.prefetchQuery({ ...queries.kpis, retry: false, queryFn: () => Promise.reject(new Error('500 Internal Server Error')) });
+  client.setQueryDefaults(queries.activity.queryKey, { retryOnMount: false });
+  await client.prefetchQuery({ ...queries.activity, retry: false, queryFn: () => Promise.reject(new Error('500 Internal Server Error')) });
 
   const html = render(client, <PageView id="overview" report={() => {}} />);
   const alerts = [...html.matchAll(/role="alert"><h2 class="label">([^<]+)</g)].map((m) => m[1]);
-  expect(alerts).toEqual(['Key figures']);
+  expect(alerts).toEqual(['Activity']);
   expect(html).toContain('Could not load: <!-- -->500 Internal Server Error');
-  expect(html).toContain('<h2 class="label">Sources</h2>');
-  expect(html).toContain('<h2 class="label">Weight</h2>');
+  expect(html).toContain('<h3 class="label">Readiness</h3>');
   expect(html).not.toContain('Loading');
+});
+
+test('with no source connected the Overview points to Settings', () => {
+  const client = createQueryClient();
+  client.setQueryData(queries.sources.queryKey, statuses.map((s) => ({ ...s, connected: false })));
+  const html = render(client, <PageView id="overview" report={() => {}} />);
+  expect(html).toContain('Connect a source');
+  expect(html).toContain('href="#settings"');
+  expect(html).not.toContain('Key figures');
 });

@@ -168,28 +168,6 @@ body {
   color: var(--decrease);
 }
 
-.readings {
-  list-style: none;
-  margin: 16px 0 0;
-  padding: 0;
-}
-
-.readings li {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
-
-.readings time {
-  color: var(--muted);
-}
-
-.reading {
-  font-weight: 600;
-}
-
 .unit {
   font-size: 0.75rem;
   font-weight: 400;
@@ -340,7 +318,7 @@ button:disabled {
 }
 
 /* The KPI bar: four tiles to a row, two on a phone; more wrap onto further rows. */
-.kpis ul {
+.kpis .kpi-tiles {
   list-style: none;
   margin: 16px 0 0;
   padding: 0;
@@ -356,7 +334,7 @@ button:disabled {
 }
 
 @media (max-width: 600px) {
-  .kpis ul {
+  .kpis .kpi-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1320,15 +1298,37 @@ button:disabled {
 .heatmap-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 4px 16px;
+  gap: 12px 16px;
 }
 
-.heatmap-counts {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--muted);
+/* The last 30 days' tiles at the head's right, side by side; they wrap under the heading when narrow. */
+.heatmap-figures {
+  min-width: 0;
+}
+
+.heatmap-head .kpi-tiles {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  min-width: 0;
+}
+
+/* On a phone they take the card's width in two columns, as in the KPI bar. */
+@media (max-width: 600px) {
+  .heatmap-figures {
+    width: 100%;
+  }
+
+  .heatmap-head .kpi-tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 16px;
+  }
 }
 
 .heatmap-scroll {
@@ -1700,48 +1700,6 @@ button:disabled {
   font-size: 0.72rem;
   font-weight: 600;
   background: var(--border);
-}
-
-/* The Weekly page: a table whose columns size to their words and share the card, so nothing scrolls sideways at 390 px. */
-.weekly-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  /* Should a wider font ever push the table past the card, it scrolls here, never the page. */
-  overflow-x: auto;
-}
-
-.weekly-table {
-  width: 100%;
-  min-width: 0;
-  border-collapse: collapse;
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.weekly-table th,
-.weekly-table td {
-  min-width: 0;
-  padding: 8px 2px;
-  text-align: right;
-  border-bottom: 1px solid var(--border);
-}
-
-.weekly-table thead th {
-  font-size: 0.62rem;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.weekly-table th[scope='row'],
-.weekly-table thead th:first-child {
-  text-align: left;
-  font-weight: 500;
-}
-
-.weekly-table tbody tr:last-child > * {
-  border-bottom: none;
 }
 
 /* Settings' Muscle names: the body figure and muscle tags, the chosen muscle's names as pills, then the
