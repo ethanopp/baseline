@@ -4,16 +4,18 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ReactNode } from 'react';
+import type { ActivityYear } from '../server/analytics/activity';
 import { renderToString } from 'react-dom/server';
 import { activity } from '../server/analytics/activity';
 import { cardioEffort } from '../server/analytics/cardio';
 import { muscleMap } from '../server/analytics/muscles';
 import { type KpiSection, kpiTiles } from '../server/analytics/overview';
 import { localDate, openDb, replaceWorkoutSets, upsertDailyScores, upsertWorkoutSummary } from '../server/db';
-import { SOURCES, type SourceId, type SourceStatus } from '../server/sources';
+import { SOURCES, type SourceId } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
+import { VISIBLE_ROWS } from './layout';
 import { MuscleMapCard } from './MuscleMap';
 import { Overview } from './Overview';
 
@@ -52,12 +54,13 @@ function workout(
     workoutType = 'other',
     effort = null,
     volumeKg = null,
-  }: { workoutType?: WorkoutType; effort?: number | null; volumeKg?: number | null } = {},
+    minutesLater = 0,
+  }: { workoutType?: WorkoutType; effort?: number | null; volumeKg?: number | null; minutesLater?: number } = {},
 ) {
-  const start = noon(daysAgo);
+  const start = new Date(noon(daysAgo).getTime() + minutesLater * 60_000);
   upsertWorkoutSummary(db, {
     source,
-    vendorId: `${source}-${daysAgo}`,
+    vendorId: `${source}-${daysAgo}${minutesLater ? `-${minutesLater}` : ''}`,
     startedAt: start.toISOString(),
     endedAt: new Date(start.getTime() + 1_800_000).toISOString(),
     kind: 'workout',
@@ -109,20 +112,6 @@ function fixtures(db: Database) {
   workout(db, 'peloton', PREVIOUS, { workoutType: 'cardio', effort: 250 });
 }
 
-function statuses(connected: readonly SourceId[]): SourceStatus[] {
-  return SOURCES.map(({ id, label }) => ({
-    id,
-    label,
-    available: id === 'withings' || id === 'oura',
-    missingEnv: [],
-    connect: id === 'withings' || id === 'oura' ? { kind: 'oauth' as const } : null,
-    connected: connected.includes(id),
-    lastSuccessfulSyncAt: null,
-    lastError: null,
-    syncing: false,
-  }));
-}
-
 /** What each tile needs: it shows when any of these sources is connected (the fixtures' reports table). */
 const REPORTED_BY: Record<string, readonly SourceId[]> = {
   Workouts: ['oura', 'tonal', 'peloton'],
@@ -154,19 +143,30 @@ const render = (
   connected: readonly SourceId[],
   kpis: KpiSection[],
   units: 'lb' | 'kg' = 'kg',
-  slots: { heatmap?: ReactNode; soreness?: ReactNode; cardio?: ReactNode } = {},
-) => renderToString(<Overview kpis={kpis} sources={statuses(connected)} units={units} now={NOW} {...slots} />);
+  slots: { activity?: ActivityYear | null; soreness?: ReactNode; cardio?: ReactNode } = {},
+) =>
+  renderToString(
+    <Overview kpis={kpis} units={units} anyConnected={connected.length > 0} activity={slots.activity ?? null} {...slots} />,
+  );
+
+/** The HTML of the card with this aria-label, or '' when there is none. */
+function card(html: string, label: string): string {
+  const at = html.indexOf(`aria-label="${label}"`);
+  return at === -1 ? '' : html.slice(at, html.indexOf('</section>', at));
+}
+const keyFigures = (html: string) => card(html, 'Key figures');
+const activityCard = (html: string) => card(html, 'Activity');
 
 describe('every combination of sources', () => {
   test.each(SUBSETS.map((s) => [s.join(' + ') || 'none', s] as const))('%s', (_, connected) => {
     const db = tempDb();
     fixtures(db);
-    const heatmap = <Heatmap activity={activity(db, connected, NOW)} />;
+    const year = activity(db, connected, NOW);
     const effort = cardioEffort(db, connected, NOW);
     const cardio = effort && <CardioEffortCard data={effort} />;
     const muscles = muscleMap(db, connected, NOW);
     const soreness = muscles && <MuscleMapCard data={muscles} />;
-    const html = render(connected, kpiTiles(db, connected, NOW), 'kg', { heatmap, soreness, cardio });
+    const html = render(connected, kpiTiles(db, connected, NOW), 'kg', { activity: year, soreness, cardio });
     const tiles = tilesIn(html);
     const on = (ids: readonly SourceId[]) => ids.some((id) => connected.includes(id));
 
@@ -189,7 +189,14 @@ describe('every combination of sources', () => {
     if (on(['tonal']) && !on(['peloton'])) expect(pair.split('</section>')).toHaveLength(1);
     if (connected.length === 0) {
       expect(html).toContain('Connect a source');
+      expect(html).toContain('href="#settings"');
       expect(html).not.toContain('Key figures');
+    }
+    expect(html).not.toContain('>Sources<');
+    // The last 30 days' tiles sit in the activity card, never in the KPI bar.
+    for (const label of ['Workouts', 'Training time', 'Volume']) {
+      expect([label, keyFigures(html).includes(`>${label}<`)]).toEqual([label, false]);
+      if (label in tiles) expect([label, activityCard(html).includes(`>${label}<`)]).toEqual([label, true]);
     }
 
     // A tag only where two connected sources report the measure: sleep, with Oura and Withings.
@@ -229,7 +236,8 @@ describe('the KPI bar', () => {
     const db = tempDb();
     fixtures(db);
     const kpis = kpiTiles(db, ['withings', 'tonal'], NOW);
-    const text = (units: 'lb' | 'kg') => tilesIn(render(['withings', 'tonal'], kpis, units));
+    const year = activity(db, ['withings', 'tonal'], NOW);
+    const text = (units: 'lb' | 'kg') => tilesIn(render(['withings', 'tonal'], kpis, units, { activity: year }));
     expect(text('kg')['Weight']).toMatch(/76\.0.*kg/);
     expect(text('lb')['Weight']).toMatch(/167\.6.*lb/);
     expect(text('kg')['Body fat']).toMatch(/22\.4.*%/);
@@ -244,19 +252,31 @@ describe('the KPI bar', () => {
     expect(tilesIn(render(['oura'], kpiTiles(db, ['oura'], NOW)))['Readiness']).toMatch(/>72<[^]*▼ 5% vs 30-day avg/);
   });
 
-  test('Latest, then Last 30 days, with a divider only between two sections', () => {
+  test('the KPI bar holds Latest; the last 30 days sit in the activity card in its place of the counts', () => {
     const db = tempDb();
     fixtures(db);
-    const both = render(['oura', 'withings'], kpiTiles(db, ['oura', 'withings'], NOW));
-    expect(both.match(/class="kpi-section"/g)?.length).toBe(2);
-    expect(both.indexOf('>Latest<')).toBeGreaterThan(-1);
-    expect(both.indexOf('>Latest<')).toBeLessThan(both.indexOf('>Last 30 days<'));
+    const connected: SourceId[] = ['oura', 'tonal', 'withings'];
+    const html = render(connected, kpiTiles(db, connected, NOW), 'kg', { activity: activity(db, connected, NOW) });
+    const bar = keyFigures(html);
+    expect(bar).toContain('>Latest<');
+    expect(bar).not.toContain('Last 30 days');
+    expect(bar.match(/class="kpi-section"/g)?.length).toBe(1);
+    const act = activityCard(html);
+    expect(act).toContain('>Last 30 days<');
+    expect(Object.keys(tilesIn(act))).toEqual(['Workouts', 'Training time', 'Volume']);
+    expect(tilesIn(act)['Workouts']).toContain('>2<');
+    expect(act).not.toMatch(/this week|this month|this year/);
+    // Beside the grid: the head holds only the label; the body holds the grid, then the tiles.
+    expect(act).toMatch(/<div class="heatmap-head"><h2 class="label">Activity<\/h2><\/div><div class="heatmap-body"><div class="heatmap-scroll"/);
+    const side = act.split('<div class="heatmap-side">')[1] ?? '';
+    expect(Object.keys(tilesIn(side))).toEqual(['Workouts', 'Training time', 'Volume']);
+    // Scores only: no activity card and no 30-day tiles anywhere.
     const scores = tempDb();
     upsertDailyScores(scores, { source: 'oura', day: localDate(noon(CURRENT)), sleep: 77 });
-    const latest = render(['oura'], kpiTiles(scores, ['oura'], NOW));
+    const latest = render(['oura'], kpiTiles(scores, ['oura'], NOW), 'kg', { activity: activity(scores, ['oura'], NOW) });
     expect(latest).toContain('>Latest<');
     expect(latest).not.toContain('Last 30 days');
-    expect(latest.match(/class="kpi-section"/g)?.length).toBe(1);
+    expect(latest).not.toContain('aria-label="Activity"');
   });
 
   test('a connected source with nothing in the window shows a dash, not zero', () => {
@@ -303,22 +323,17 @@ describe('the heatmap', () => {
     const html = renderToString(<Heatmap activity={year} />);
     expect(html).toContain('class="heatmap-scroll"');
     expect(html.match(/<button/g)?.length).toBe(year?.days.length);
-    expect(html).toContain('0 this week · 1 this month · 2 this year');
     expect(html).not.toContain('heatmap-day');
   });
 
-  test('with two sources the counts are split per source, one line each; with one there is no split', () => {
+  test(`a day with more than ${VISIBLE_ROWS} workouts lists the first ${VISIBLE_ROWS}, then "Show all"`, () => {
     const db = tempDb();
-    fixtures(db);
-    const counts = (connected: SourceId[]) =>
-      [...renderToString(<Heatmap activity={activity(db, connected, NOW)} />).matchAll(/<p class="heatmap-counts">([^<]*)<\/p>/g)].map(
-        (m) => m[1],
-      );
-    expect(counts(['oura'])).toEqual(['0 this week · 1 this month · 2 this year']);
-    const both = counts(['oura', 'peloton']);
-    expect(both).toHaveLength(3);
-    expect(both[1]).toMatch(/^Oura: \d+ this week · \d+ this month · \d+ this year$/);
-    expect(both[2]).toMatch(/^Peloton: \d+ this week · \d+ this month · \d+ this year$/);
+    // Forty minutes apart, so no two overlap.
+    for (let i = 0; i < VISIBLE_ROWS + 2; i++) workout(db, 'oura', CURRENT, { minutesLater: i * 40 });
+    const html = renderToString(<Heatmap activity={activity(db, ['oura'], NOW)} initialDay={localDate(noon(CURRENT))} />);
+    const list = /<ul class="heatmap-day">(.*?)<\/ul>/.exec(html)?.[1] ?? '';
+    expect(list.split('<li').length - 1).toBe(VISIBLE_ROWS);
+    expect(html.replace(/<!-- -->/g, '')).toContain(`Show all (${VISIBLE_ROWS + 2})`);
   });
 
   test('rows run Sunday to Saturday, each labelled', () => {
@@ -349,20 +364,26 @@ describe('layout', () => {
   ];
   const slot = (name: string) => <section className="card">{`${name}-slot`}</section>;
   const at = (html: string, s: string) => html.indexOf(s);
+  const year = (): ActivityYear | null => {
+    const db = tempDb();
+    workout(db, 'oura', CURRENT);
+    return activity(db, ['oura'], NOW);
+  };
 
-  test('the KPI bar, the heatmap, the pair of cards, then the sources', () => {
+  test('the KPI bar, the activity card, then the pair of cards; no sources', () => {
     const html = renderToString(
-      <Overview kpis={kpis} sources={statuses(['oura'])} units="kg" now={NOW} heatmap={slot('heatmap')} soreness={slot('soreness')} cardio={slot('cardio')} />,
+      <Overview kpis={kpis} units="kg" anyConnected activity={year()} soreness={slot('soreness')} cardio={slot('cardio')} />,
     );
-    const order = ['Key figures', 'heatmap-slot', 'card-pair', 'soreness-slot', 'cardio-slot', 'Sources'].map((s) => at(html, s));
+    const order = ['Key figures', 'aria-label="Activity"', 'card-pair', 'soreness-slot', 'cardio-slot'].map((s) => at(html, s));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(html).not.toContain('Sources');
   });
 
   test('no pair row without cards; a lone card is the row\'s only child', () => {
-    const none = renderToString(<Overview kpis={kpis} sources={statuses(['oura'])} units="kg" now={NOW} />);
+    const none = renderToString(<Overview kpis={kpis} units="kg" anyConnected activity={null} />);
     expect(none).not.toContain('card-pair');
-    const lone = renderToString(<Overview kpis={kpis} sources={statuses(['oura'])} units="kg" now={NOW} cardio={slot('cardio')} />);
+    const lone = renderToString(<Overview kpis={kpis} units="kg" anyConnected activity={null} cardio={slot('cardio')} />);
     expect(lone).toContain('<div class="card-pair"><section class="card">cardio-slot</section></div>');
   });
 });

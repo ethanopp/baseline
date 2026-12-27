@@ -61,7 +61,7 @@ function MeasureCard({ m, units, range }: { m: BodyMeasure; units: Units; range:
 export type BodyViewProps = { data: BodyPage; units: Units; range: RangeId; onRange: (id: RangeId) => void };
 
 /**
- * The Body page: one trend card per body-composition measure the scale reports, mass in the
+ * The Body page: one trend card per body measure the scale reports, weight first, mass in the
  * person's units. One range governs every card. Every number comes from the server.
  */
 export function BodyView({ data, units, range: rangeId, onRange }: BodyViewProps) {
@@ -82,10 +82,8 @@ export function BodyView({ data, units, range: rangeId, onRange }: BodyViewProps
             </select>
           )}
         </div>
-        {data.measures.length === 0 && (
-          <p className="note">
-            Your scale reports weight only. Body fat, muscle mass and bone mass appear here once it reports them.
-          </p>
+        {data.measures.every((m) => m.id === 'weight') && (
+          <p className="note">Body fat, muscle mass and bone mass appear here once your scale reports them.</p>
         )}
       </section>
       {data.measures.map((m) => (
