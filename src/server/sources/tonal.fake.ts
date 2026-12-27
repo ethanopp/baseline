@@ -70,14 +70,24 @@ function set(activityId: string, i: number, movementId: string): Item {
     weight: 60 + i * 5,
     repCount: 10,
     oneRepMax: 80 + i * 5,
-    rangeOfMotion: 0.94,
+    // Real names and shapes (field note): every set has these; -1 is "not measured".
+    warmUp: i === 0 ? 1 : 0,
+    weightControlMode: 0,
+    inconsistencyScore: -1,
     beginTime: FAKE_TONAL_NEWEST,
   };
-  // Not every set has the effort fields: the stored record keeps whatever came.
-  if (i % 2 === 0) Object.assign(s, { avgPower: 210.5, timeUnderTension: 32.4, repsInReserve: 2 });
-  // Guessed names (field note): a warm-up first set, a mode and effort figures on some sets.
-  if (i === 0) Object.assign(s, { isWarmUp: true });
-  if (i % 2 === 1) Object.assign(s, { targetReps: 12, mode: i === 1 ? 'Eccentric' : 'Chains', effort: 70 + i * 4, work: 1500 + i * 100, consistency: 88 });
+  // Measured sets carry values; the others carry Tonal's 0 and null for "not measured", or lack the
+  // field. `timeUnderTension` is a name only the fake uses (not read).
+  if (i % 2 === 0) Object.assign(s, { rom: 42.5, maxConPower: 210.5, repsInReserve: 2.4, timeUnderTension: 32.4 });
+  if (i % 2 === 1)
+    Object.assign(s, {
+      prescribedReps: 12,
+      totalConcentricWork: 1500 + i * 100,
+      rom: 0,
+      maxConPower: 0,
+      repsInReserve: null,
+      inconsistencyScore: 3.2,
+    });
   return s;
 }
 

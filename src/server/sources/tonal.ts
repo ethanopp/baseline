@@ -284,14 +284,18 @@ class Run {
 // ---- Readers: every Tonal field name Baseline uses (see docs/tonal-field-note.md) ----
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
-const bool = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
 
 /** Pounds as kg; Tonal's 0 (or less) means no value, as no set lifts nothing. */
 const kg = (lb: number | null): number | null => (lb === null || lb <= 0 ? null : lb / LB_PER_KG);
 
+/** Tonal's 0 means not measured. */
+const measured = (v: number | null): number | null => (v === null || v <= 0 ? null : v);
+
 /**
- * The field each per-set measure is read from. "guess" names are served only by the fake until
- * the owner's real sync confirms or corrects them (field note): a correction is a one-line edit here.
+ * The field each per-set measure is read from. Names and value shapes were checked on the owner's
+ * real data (field note); units marked unconfirmed are still unknown, so the sheet shows no unit.
+ * Sets also carry `weightControlMode` (a numeric code of unknown meaning) and `inconsistencyScore`
+ * (-1 when not measured, higher is worse); neither is read. Tonal has no per-set effort percent.
  */
 const SET_FIELDS = {
   movementId: 'movementId',
@@ -300,24 +304,18 @@ const SET_FIELDS = {
   reps: 'repCount',
   /** Assumed pounds, like `weight` (unconfirmed). */
   oneRepMax: 'oneRepMax',
-  /** guess */
-  targetReps: 'targetReps',
-  /** guess */
-  warmUp: 'isWarmUp',
-  /** guess */
-  mode: 'mode',
-  /** guess: a percent of the person's capacity. */
-  effortPct: 'effort',
-  /** fake only */
+  /** Absent on some sets. */
+  targetReps: 'prescribedReps',
+  /** 0 or 1. */
+  warmUp: 'warmUp',
+  /** A decimal, or null. */
   repsInReserve: 'repsInReserve',
-  /** A fraction (0.94 in toneget's sample). */
-  rangeOfMotion: 'rangeOfMotion',
-  /** fake only; unit unconfirmed. */
-  power: 'avgPower',
-  /** guess; unit unconfirmed. */
-  work: 'work',
-  /** guess */
-  consistency: 'consistency',
+  /** 0 means not measured; unit unconfirmed. */
+  rangeOfMotion: 'rom',
+  /** The peak; 0 means not measured; unit unconfirmed. */
+  peakPower: 'maxConPower',
+  /** 0 means not measured; unit unconfirmed. */
+  work: 'totalConcentricWork',
 } as const;
 
 /** One Tonal set, every measure converted (weights in kg); a measure Tonal did not send is null, never 0. */
@@ -326,20 +324,18 @@ export type TonalSet = ReturnType<typeof set>;
 /** One set. Per-set `beginTime` is fake-only, so a set takes its workout's start. */
 function set(s: Item) {
   const f = (key: keyof typeof SET_FIELDS) => s[SET_FIELDS[key]];
+  const w = num(f('warmUp'));
   return {
     movementId: str(f('movementId')),
     weightKg: kg(num(f('weight'))),
     reps: num(f('reps')),
     oneRepMaxKg: kg(num(f('oneRepMax'))),
     targetReps: num(f('targetReps')),
-    warmUp: bool(f('warmUp')),
-    mode: str(f('mode')),
-    effortPct: num(f('effortPct')),
+    warmUp: w === 1 ? true : w === 0 ? false : null,
     repsInReserve: num(f('repsInReserve')),
-    rangeOfMotion: num(f('rangeOfMotion')),
-    power: num(f('power')),
-    work: num(f('work')),
-    consistency: num(f('consistency')),
+    rangeOfMotion: measured(num(f('rangeOfMotion'))),
+    peakPower: measured(num(f('peakPower'))),
+    work: measured(num(f('work'))),
   };
 }
 
@@ -440,7 +436,7 @@ function normalize(db: Database): void {
       const a = readTonalActivity(JSON.parse(r.payload) as Item);
       if (Number.isNaN(a.start)) continue;
       const startedAt = new Date(a.start).toISOString();
-      // Every set counts, warm-ups too: no warm-up field is confirmed (field note).
+      // Every set counts, warm-ups too (`warmUp`); whether to skip them is still open (field note).
       replaceStrengthSets(
         db,
         SOURCE,

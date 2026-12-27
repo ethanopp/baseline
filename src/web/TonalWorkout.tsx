@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { HIGH_EFFORT_PCT } from '../server/analytics/effort-zones';
 import type { TonalColumn, TonalExercise, TonalSection, TonalSetRow } from '../server/analytics/tonal-workout';
 import type { Units } from '../server/settings';
 import { movementName } from './Movements';
@@ -20,19 +19,16 @@ const header = (c: TonalColumn, units: Units): string =>
     reps: 'Reps',
     volume: `Volume (${units})`,
     oneRepMax: `1RM (${units})`,
-    mode: 'Mode',
-    effortPct: 'Effort',
     repsInReserve: 'RIR',
     rangeOfMotion: 'ROM',
-    power: 'Power',
+    peakPower: 'Peak power',
     work: 'Work',
-    consistency: 'Consistency',
   })[c];
 
 /**
- * One cell; empty when the set does not have that measure (never a zero). The units of power and
- * work, and the scale of consistency, are unconfirmed (docs/tonal-field-note.md): power is shown in
- * watts and the others as received, rounded. Range of motion is a fraction, shown as a percent.
+ * One cell; empty when the set does not have that measure (never a zero). The units of range of
+ * motion, peak power and work are unconfirmed (docs/tonal-field-note.md), so each is shown as
+ * received with no unit.
  */
 function Cell({ column, row, units }: { column: TonalColumn; row: TonalSetRow; units: Units }) {
   const kg = (v: number | null) => (v === null ? '' : formatWeight(v, units).value);
@@ -47,26 +43,14 @@ function Cell({ column, row, units }: { column: TonalColumn; row: TonalSetRow; u
       return <td>{kg(row.volumeKg)}</td>;
     case 'oneRepMax':
       return <td>{kg(row.oneRepMaxKg)}</td>;
-    case 'mode':
-      return <td>{row.mode && <span className="tonal-mode">{row.mode}</span>}</td>;
-    case 'effortPct':
-      return (
-        <td>
-          {row.effortPct !== null && (
-            <span className={row.effortPct >= HIGH_EFFORT_PCT ? 'tonal-effort high' : 'tonal-effort'}>{`${Math.round(row.effortPct)}%`}</span>
-          )}
-        </td>
-      );
     case 'repsInReserve':
       return <td>{row.repsInReserve === null ? '' : plain(row.repsInReserve)}</td>;
     case 'rangeOfMotion':
-      return <td>{row.rangeOfMotion === null ? '' : `${Math.round(row.rangeOfMotion * 100)}%`}</td>;
-    case 'power':
-      return <td>{row.power === null ? '' : `${Math.round(row.power)} W`}</td>;
+      return <td>{row.rangeOfMotion === null ? '' : plain(row.rangeOfMotion)}</td>;
+    case 'peakPower':
+      return <td>{row.peakPower === null ? '' : plain(row.peakPower)}</td>;
     case 'work':
       return <td>{row.work === null ? '' : String(Math.round(row.work))}</td>;
-    case 'consistency':
-      return <td>{row.consistency === null ? '' : plain(row.consistency)}</td>;
   }
 }
 
