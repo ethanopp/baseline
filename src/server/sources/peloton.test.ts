@@ -308,6 +308,15 @@ describe('time run and planned length', () => {
     expect([row.duration_s, row.planned_s]).toEqual([0, 600]);
   });
 
+  test('a class titled warm up is stored as a warm-up', async () => {
+    const { ctx, fake } = await connected();
+    (fake.state.workouts[0] as { ride: { title: string } }).ride.title = '5 min Warm Up Ride';
+    await pelotonAdapter.sync(ctx);
+    expect(ctx.db.query("SELECT workout_type FROM workout_summaries WHERE vendor_id = 'wo-0000'").get()).toEqual({
+      workout_type: 'warmup',
+    });
+  });
+
   test('a start that ran 52 s stores 52 s, never the planned length', async () => {
     const { ctx, fake } = await connected();
     const w = fake.state.workouts[3] as { start_time: number; end_time: number };

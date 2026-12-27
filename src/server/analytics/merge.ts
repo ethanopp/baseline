@@ -100,14 +100,21 @@ const IDENTITY = new Set(['source', 'vendor_id', 'imported', 'excluded']);
 /** How many of the figures and the name a record has. */
 const fullness = (r: MergeRecord) => [...Object.keys(RESOLVED), 'name'].filter((c) => r[c] !== null && r[c] !== undefined).length;
 
-/** Two records of one source that are copies of one session (see `sessionRecords`). */
-function sameSourceCopy(a: MergeRecord, b: MergeRecord): boolean {
-  const [aStart, aEnd, bStart, bEnd] = [ms(a.started_at), ms(a.ended_at), ms(b.started_at), ms(b.ended_at)];
+/** Two records of one source whose starts and ends are each within MERGE_RULES.sameSourceMatchS. */
+function sameSourceMatch(a: MergeRecord, b: MergeRecord): boolean {
   const tolerance = MERGE_RULES.sameSourceMatchS * 1000;
-  if (Math.abs(aStart - bStart) <= tolerance && Math.abs(aEnd - bEnd) <= tolerance) return true;
-  const overlap = Math.min(aEnd, bEnd) - Math.max(aStart, bStart);
-  const shorter = Math.min(aEnd - aStart, bEnd - bStart);
-  return (isImported(a) || isImported(b)) && overlap > 0 && overlap >= MERGE_RULES.minOverlapOfShorter * shorter;
+  return (
+    a.source === b.source &&
+    Math.abs(ms(a.started_at) - ms(b.started_at)) <= tolerance &&
+    Math.abs(ms(a.ended_at) - ms(b.ended_at)) <= tolerance
+  );
+}
+
+/** How far two records overlap, in ms, when it is at least MERGE_RULES.minOverlapOfShorter of the shorter; else 0. */
+function halfOverlap(a: MergeRecord, b: MergeRecord): number {
+  const overlap = Math.min(ms(a.ended_at), ms(b.ended_at)) - Math.max(ms(a.started_at), ms(b.started_at));
+  const shorter = Math.min(ranS(a), ranS(b)) * 1000;
+  return overlap > 0 && overlap >= MERGE_RULES.minOverlapOfShorter * shorter ? overlap : 0;
 }
 
 /**
@@ -119,8 +126,9 @@ function sameSourceCopy(a: MergeRecord, b: MergeRecord): boolean {
  *    ignored when the same source started a class of the same name (`nameKey`) at or after its
  *    start and within `restartWithinS` of its end. A record with no planned length never is.
  * 3. Records of one source that are copies of one session are folded into one, oldest first: their
- *    starts and ends each within `sameSourceMatchS`, or one an imported copy overlapping the other
- *    by `minOverlapOfShorter` of the shorter. The kept record is an original over an imported copy,
+ *    starts and ends each within `sameSourceMatchS`; and an imported copy that matched no original
+ *    so joins the one original of its source it overlaps most, by at least `minOverlapOfShorter`
+ *    of the shorter. The kept record is an original over an imported copy,
  *    then the one with more figures, then the longer, then the earlier; each column it lacks is
  *    filled from the others. It keeps its own placement, or takes a folded copy's when it has none.
  *
@@ -148,12 +156,22 @@ export function sessionRecords(
     );
   const sessions = long.filter((r) => !restarted(r));
 
-  const copies: MergeRecord[][] = [];
+  const matched: MergeRecord[][] = [];
   for (const r of sessions) {
-    const group = copies.find((g) => g.some((c) => c.source === r.source && sameSourceCopy(c, r)));
+    const group = matched.find((g) => g.some((c) => sameSourceMatch(c, r)));
     if (group) group.push(r);
-    else copies.push([r]);
+    else matched.push([r]);
   }
+  // A copy made only of imports that matched no original joins the one original of its source it
+  // overlaps most, so one long import never folds two classes together.
+  const originals = matched.filter((g) => !g.every(isImported));
+  const copies = matched.filter((g) => {
+    if (!g.every(isImported)) return true;
+    const reach = (h: MergeRecord[]) => Math.max(...g.flatMap((c) => h.map((d) => (c.source === d.source ? halfOverlap(c, d) : 0))));
+    const best = originals.reduce<MergeRecord[] | null>((top, h) => (reach(h) > (top ? reach(top) : 0) ? h : top), null);
+    best?.push(...g);
+    return best === null;
+  });
   const placed = new Map(placements);
   const folded = copies.map((group) => {
     const [kept, ...others] = [...group].sort(

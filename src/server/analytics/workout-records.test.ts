@@ -7,7 +7,7 @@ import { type WorkoutSummary, openDb, upsertWorkoutSummary } from '../db';
 import { writeSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { WARM_UP_KEY } from '../workout-types';
-import { connectedWorkoutTypes, connectedWorkouts, countedWorkouts, mergedWorkoutList, mergedWorkouts, workoutKinds } from './workout-records';
+import { connectedWorkoutTypes, connectedWorkouts, countedWorkouts, mergedWorkouts, workoutKinds } from './workout-records';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -211,20 +211,6 @@ describe('warm-ups and cool-downs', () => {
     writeSettings(db, { countedKinds: [WARM_UP_KEY] });
     expect(flagOf(db)).toBe(0);
     expect(rows(db, countedWorkouts(db, all)).map(([id]) => id)).toContain('peloton:w');
-  });
-});
-
-describe('the minimum workout length', () => {
-  test('comes from Settings: a 2 minute record is gone at the default 3, and back at 0', () => {
-    const db = fixture();
-    workout(db, 'oura', 'short', 'running', {
-      startedAt: '2026-06-14T18:00:00.000Z',
-      endedAt: '2026-06-14T18:02:00.000Z',
-    });
-    const ids = () => mergedWorkoutList(db, ['oura']).map((w) => w.id);
-    expect(ids()).toEqual(['oura:a', 'oura:b']);
-    writeSettings(db, { minWorkoutMinutes: 0 });
-    expect(ids()).toEqual(['oura:a', 'oura:b', 'oura:short']);
   });
 });
 

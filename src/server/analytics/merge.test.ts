@@ -360,6 +360,15 @@ describe('records that are not sessions, and copies of one session (before mergi
       expect(groups(merge(records))).toEqual([['oura:o', 'peloton:own']]);
     });
 
+    test('one import spanning two classes folds into one of them only: both classes stay', () => {
+      const records = [
+        rec('peloton', 'ride', 0, 30, { imported: 0, name: '30 min Climb Ride' }),
+        rec('peloton', 'climb', 31 * 60, 20, { imported: 0, name: '20 min Climb Ride' }),
+        rec('peloton', 'copy', 2, 51, { imported: 1 }),
+      ];
+      expect(groups(merge(records, {}, new Map(), MIN))).toEqual([['peloton:ride'], ['peloton:climb']]);
+    });
+
     test("the kept record takes a folded copy's placement when it has none of its own", () => {
       const records = [rec('oura', 'o', 0, 30), rec('peloton', 'own', 0, 30, { imported: 0 }), rec('peloton', 'copy', 30, 30, { imported: 1 })];
       expect(groups(merge(records, {}, placed(['oura:o', 'peloton:copy'])))).toEqual([['oura:o', 'peloton:own']]);
