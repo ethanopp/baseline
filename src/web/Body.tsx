@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { BodyMeasure, BodyPage } from '../server/analytics/body';
 import type { RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
+import { seriesTone } from './chart';
 import { changeTone, formatChange } from './KpiBar';
 import { TrendChart } from './TrendChart';
 import { toUnits } from './units';
@@ -46,7 +47,12 @@ function MeasureCard({ m, units, range }: { m: BodyMeasure; units: Units; range:
           {formatChange(m.change[range.id], changeSuffix(range), m.changeUnit)}
         </p>
       </div>
-      <TrendChart points={shown} label={`${m.label} over ${range.label.toLowerCase()}`} format={tick} minStep={0.1} />
+      <TrendChart
+        lines={[{ key: m.id, label: m.label, tone: seriesTone(0), points: shown }]}
+        label={`${m.label} over ${range.label.toLowerCase()}`}
+        format={tick}
+        minStep={0.1}
+      />
       <p className="note">{summary(m, shown, range, unit)}</p>
     </section>
   );

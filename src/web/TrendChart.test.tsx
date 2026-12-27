@@ -1,0 +1,36 @@
+import { expect, test } from 'bun:test';
+import { renderToString } from 'react-dom/server';
+import { seriesTone } from './chart';
+import { type ChartLine, TrendChart } from './TrendChart';
+
+const line = (key: string, i: number, values: number[]): ChartLine => ({
+  key,
+  label: key,
+  tone: seriesTone(i),
+  points: values.map((value, d) => ({ day: `2026-06-${String(d + 10).padStart(2, '0')}`, value })),
+});
+
+const draw = (lines: ChartLine[]) => renderToString(<TrendChart lines={lines} label="Scores" />);
+const ticks = (html: string) => [...html.matchAll(/class="axis"[^>]*>([^<]+)</g)].map(([, t]) => Number(t));
+
+test('a line per series, each in its own colour, on one axis that spans them all', () => {
+  const html = draw([line('high', 0, [480, 500]), line('low', 1, [300, 320])]);
+  expect([...html.matchAll(/<g class="(tone-\d)"><path class="line"/g)].map(([, tone]) => tone)).toEqual(['tone-1', 'tone-2']);
+  expect(Math.min(...ticks(html))).toBeLessThanOrEqual(300);
+  expect(Math.max(...ticks(html))).toBeGreaterThanOrEqual(500);
+});
+
+test('only a lone line gets the soft fill', () => {
+  expect(draw([line('a', 0, [1, 2])])).toContain('class="area"');
+  expect(draw([line('a', 0, [1, 2]), line('b', 1, [2, 3])])).not.toContain('class="area"');
+});
+
+test('no lines says every one is hidden; lines with no readings say so', () => {
+  expect(draw([])).toContain('Every line is hidden');
+  expect(draw([])).not.toContain('<svg');
+  expect(draw([line('a', 0, []), line('b', 1, [])])).toContain('No readings in this range');
+});
+
+test('series colours cycle through the palette', () => {
+  expect([0, 1, 5, 6].map(seriesTone)).toEqual(['tone-1', 'tone-2', 'tone-6', 'tone-1']);
+});
