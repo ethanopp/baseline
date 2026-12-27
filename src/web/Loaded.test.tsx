@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
-import { Loaded, type Read } from './Loaded';
+import { Loaded, type Read, shownData } from './Loaded';
 
 const refetch = (async () => ({})) as unknown as Read<number>['refetch'];
 const pending: Read<number> = { data: undefined, error: null, refetch };
@@ -38,4 +38,14 @@ test('a failed re-read keeps the figures shown before, below the failure', () =>
   expect(html).toContain('role="alert"');
   expect(html).toContain('Retry');
   expect(html).toMatch(/<\/section><p class="figure">1\+2<\/p>$/);
+});
+
+test('a new filter or movement that could not be read keeps what the card showed last; until then nothing is kept', () => {
+  const before: [number, number] = [1, 2];
+  // The history read for the new filter failed with no answer: the earlier list and its controls stay.
+  expect(shownData([answered(1), failed()], before)).toEqual(before);
+  // Still loading the new one is not a failure: the card waits as usual.
+  expect(shownData([answered(1), pending], before)).toBeUndefined();
+  expect(shownData([answered(1), failed()], undefined)).toBeUndefined();
+  expect(shownData([answered(3), answered(4)], before)).toEqual([3, 4]);
 });
