@@ -1,0 +1,89 @@
+import { expect, test } from 'bun:test';
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { renderToString } from 'react-dom/server';
+import type { Settings } from '../server/settings';
+import { SOURCES, type SourceStatus } from '../server/sources';
+import { createQueryClient, queries } from './api';
+import { App } from './App';
+import { PageView } from './PageView';
+import { PAGES, type PageId } from './pages';
+import { SettingsView } from './Settings';
+
+const render = (client: QueryClient, node: ReactNode) =>
+  renderToString(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+
+/** The endpoints a view's cards asked for: the first part of every key in the cache. */
+function asked(node: ReactNode): string[] {
+  const client = createQueryClient();
+  render(client, node);
+  return [...new Set(client.getQueryCache().getAll().map((q) => String(q.queryKey[0])))].sort();
+}
+
+// Each page's own reads, and the shared ones (settings for the units, the statuses) it shows.
+const EXPECTED: Record<PageId, string[]> = {
+  overview: ['activity', 'cardioEffort', 'kpis', 'muscles', 'settings', 'sources', 'weights'],
+  weekly: ['settings', 'weekly'],
+  body: ['body', 'settings'],
+  // `movement` is asked for once the list names one to show.
+  movements: ['effortByMovement', 'movement', 'movements', 'settings'],
+  strength: ['settings', 'strength'],
+  cardio: ['cardio'],
+  workouts: ['settings', 'workouts'],
+};
+
+test.each(PAGES.map((p) => p.id))('the %s page asks only for its own data', (id) => {
+  expect(asked(<PageView id={id} report={() => {}} />)).toEqual(EXPECTED[id]);
+});
+
+test('Settings asks only for the settings, the lists they choose from, and the statuses', () => {
+  expect(asked(<SettingsView report={() => {}} />)).toEqual(['measureSources', 'muscleNames', 'settings', 'sources', 'workoutKinds']);
+});
+
+test('the top bar, the tabs and a placeholder per card show before any data has arrived', () => {
+  const g = globalThis as { window?: unknown };
+  g.window = { location: new URL('http://baseline.local/') };
+  try {
+    const html = renderToString(<App client={createQueryClient()} />);
+    expect(html).toContain('<header class="topbar">');
+    expect(html).toMatch(/<nav class="tabs" aria-label="Pages">.*href="#overview"/);
+    const placeholders = [...html.matchAll(/aria-busy="true"><h2 class="label">([^<]+)</g)].map((m) => m[1]);
+    expect(placeholders).toEqual(['Key figures', 'Activity', 'Muscle load', 'Cardio effort', 'Sources', 'Weight']);
+  } finally {
+    delete g.window;
+  }
+});
+
+const statuses: SourceStatus[] = SOURCES.map(({ id, label }) => ({
+  id,
+  label,
+  available: true,
+  missingEnv: [],
+  connect: { kind: 'oauth' as const },
+  connected: id === 'oura',
+  lastSuccessfulSyncAt: null,
+  lastError: null,
+  syncing: false,
+}));
+const settings: Settings = { units: 'kg', measureSources: {}, maxHeartRate: null, excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3, muscleNames: {} };
+
+test('a failed read shows on its own card only; the other cards show their figures', async () => {
+  const client = createQueryClient();
+  client.setQueryData(queries.settings.queryKey, settings);
+  client.setQueryData(queries.sources.queryKey, statuses);
+  client.setQueryData(queries.activity.queryKey, null);
+  client.setQueryData(queries.muscles.queryKey, null);
+  client.setQueryData(queries.cardioEffort.queryKey, null);
+  client.setQueryData(queries.weights.queryKey, [{ source: 'withings', measuredAt: '2026-12-20T07:00:00Z', kg: 80 }]);
+  // The failure stays as it is while rendering, rather than showing as a new attempt.
+  client.setQueryDefaults(queries.kpis.queryKey, { retryOnMount: false });
+  await client.prefetchQuery({ ...queries.kpis, retry: false, queryFn: () => Promise.reject(new Error('500 Internal Server Error')) });
+
+  const html = render(client, <PageView id="overview" report={() => {}} />);
+  const alerts = [...html.matchAll(/role="alert"><h2 class="label">([^<]+)</g)].map((m) => m[1]);
+  expect(alerts).toEqual(['Key figures']);
+  expect(html).toContain('Could not load: <!-- -->500 Internal Server Error');
+  expect(html).toContain('<h2 class="label">Sources</h2>');
+  expect(html).toContain('<h2 class="label">Weight</h2>');
+  expect(html).not.toContain('Loading');
+});

@@ -2,7 +2,9 @@ import { expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
 import type { MaxHeartRate } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
-import { SettingsScreen } from './Settings';
+import { HeartRateSetting } from './HeartRateSetting';
+import { ConnectForms, UnitsSetting } from './Settings';
+import { WorkoutTypesSetting } from './WorkoutTypesSetting';
 
 /** The value of every checked radio. */
 const checked = (html: string) =>
@@ -34,24 +36,17 @@ const screen = (
   workoutKinds: { key: string; label: string }[] = [],
 ) =>
   renderToString(
-    <SettingsScreen
-      units={units}
-      saving={false}
-      onChoose={() => {}}
-      maxHeartRate={maxHeartRate}
-      onSaveMaxHeartRate={() => {}}
-      workoutKinds={workoutKinds}
-      workoutTypes={{ excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3 }}
-      onSaveWorkoutTypes={() => {}}
-      reportedMuscleNames={[]}
-      muscleNames={{}}
-      onSaveMuscleNames={() => {}}
-      measureSources={[]}
-      onReorder={() => {}}
-      sources={sources}
-      connecting={false}
-      onConnect={async () => {}}
-    />,
+    <>
+      <ConnectForms sources={sources} connecting={false} onConnect={async () => {}} />
+      <UnitsSetting units={units} saving={false} onChoose={() => {}} />
+      <HeartRateSetting value={maxHeartRate} saving={false} onSave={() => {}} />
+      <WorkoutTypesSetting
+        kinds={workoutKinds}
+        settings={{ excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3 }}
+        saving={false}
+        onSave={() => {}}
+      />
+    </>,
   );
 
 test('the units radios show the saved choice, and both are offered', () => {
