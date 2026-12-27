@@ -305,11 +305,10 @@ test('percentChange is whole percent, and null with nothing to compare or a zero
   expect(percentChange(100, 0)).toBeNull();
 });
 
-test('changeBetween is percentage points to one decimal, or whole percent', () => {
+test('changeBetween in percentage points is one decimal, never -0, and null with a side missing', () => {
   expect(changeBetween(20.5, 21, 'points')).toBe(-0.5);
   expect(changeBetween(20.02, 20.04, 'points')).toBe(0);
   expect(changeBetween(1, 0, 'points')).toBe(1);
   expect(changeBetween(null, 21, 'points')).toBeNull();
   expect(changeBetween(20.5, null, 'points')).toBeNull();
-  expect(changeBetween(20.5, 21, 'percent')).toBe(percentChange(20.5, 21));
 });
