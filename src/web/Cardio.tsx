@@ -62,6 +62,7 @@ export function CardioView({ data, range: rangeId, metric, hidden, onRange, onMe
         <p className="note">{`Not enough cardio workouts ${NEEDS[metric]} in this range`}</p>
       ) : (
         <>
+          {metric === 'pace' && <p className="note">Pace: lower is faster, so a falling line is an improvement</p>}
           <SeriesPills label="Workout types" lines={lines} shown={visible.map((l) => l.key)} onToggle={onToggle} />
           <TrendChart
             lines={visible}

@@ -151,7 +151,11 @@ describe('Cardio', () => {
     expect(shape(output)).not.toEqual(shape(perBeat));
     const pace = render({ metric: 'pace' });
     expect(pills(pace)).toEqual([['Running', 'true', 'tone-1']]);
-    expect(pace).toContain('lower is faster');
+    // Said on screen, not only to a screen reader: a falling pace line is an improvement.
+    expect(text(pace)).toContain('Pace: lower is faster, so a falling line is an improvement');
+    expect(text(perBeat)).not.toContain('lower is faster');
+    expect(text(output)).not.toContain('lower is faster');
+    expect(pace).toContain(', lower is faster:');
     expect(pace).toContain('aria-pressed="true">Pace</button>');
   });
 
