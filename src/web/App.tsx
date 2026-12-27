@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import type { CardioEffort, CardioPage } from '../server/analytics/cardio';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { BodyPage } from '../server/analytics/body';
+import type { EffortByMovement } from '../server/analytics/effort-by-movement';
 import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
 import type { MuscleMap, MuscleName } from '../server/analytics/muscles';
 import {
@@ -159,6 +160,7 @@ export function App() {
   const [movements, setMovements] = useState<MovementRow[]>([]);
   const [movementQuery, setMovementQuery] = useState<MovementQuery>({ id: null, range: DEFAULT_MOVEMENT_RANGE });
   const [progress, setProgress] = useState<MovementProgress | null>(null);
+  const [effortByMovement, setEffortByMovement] = useState<EffortByMovement | null>(null);
   // As for the history: what the refresh asks for, and a count so only the latest answer is shown.
   const movementQueryRef = useRef(movementQuery);
   const movementsRef = useRef(movements);
@@ -227,11 +229,13 @@ export function App() {
       const wk = await getJson<WorkoutKind[]>('/api/workout-kinds');
       const mn = await getJson<MuscleName[]>('/api/muscle-names');
       const mv = await getJson<MovementRow[]>('/api/movements');
+      const ef = await getJson<EffortByMovement | null>('/api/effort-by-movement');
       movementsRef.current = mv;
       await loadMovement();
       setSources(s);
       setWorkoutTypes(wt);
       setMovements(mv);
+      setEffortByMovement(ef);
       setWeights(w);
       setKpis(k);
       setEffort(e);
@@ -503,6 +507,7 @@ export function App() {
                   <MovementsPage
                     movements={movements}
                     progress={progress}
+                    effort={effortByMovement}
                     selected={shownMovement(movementQuery.id, movements)}
                     range={movementQuery.range}
                     onSelect={(id) => setMovementQuery((q) => ({ ...q, id }))}

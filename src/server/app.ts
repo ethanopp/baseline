@@ -11,6 +11,7 @@ import { strengthPage } from './analytics/strength';
 import { weekly } from './analytics/weekly';
 import { connectedWorkoutTypes, workoutKinds } from './analytics/workout-records';
 import { mergeWorkoutsByHand, parseHistoryQuery, splitWorkout, workoutDetail, workoutHistory } from './analytics/workouts';
+import { effortByMovement } from './analytics/effort-by-movement';
 import { movementList, movementProgress, parseMovementRange } from './analytics/movements';
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
 import { parseSettingsPatch, readSettings, writeSettings } from './settings';
@@ -158,6 +159,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
 
   // Movements: Tonal's movements with their best values, and one movement's progression over a range.
   app.get('/api/movements', (c) => c.json(movementList(db, connectedIds())));
+  // Effort by movement over its window (effort-zones.ts); JSON null when there is nothing to show.
+  app.get('/api/effort-by-movement', (c) => c.json(effortByMovement(db, connectedIds(), ctx.now())));
   app.get('/api/movements/:id', (c) => {
     const q = parseMovementRange(c.req.query('range'));
     if (!q.ok) return c.json({ error: q.error }, 400);

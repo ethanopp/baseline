@@ -1,9 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
+import type { EffortByMovement, MovementEffort } from '../server/analytics/effort-by-movement';
+import { EFFORT_VISIBLE_ROWS, EFFORT_WINDOW_DAYS } from '../server/analytics/effort-zones';
 import type { MovementProgress, MovementRow } from '../server/analytics/movements';
 import type { Units } from '../server/settings';
-import { type MovementFilter, MovementList, MovementsPage, NO_MUSCLE, visibleMovements } from './Movements';
+import {
+  EffortByMovementCard,
+  type MovementFilter,
+  MovementList,
+  MovementsPage,
+  NO_MUSCLE,
+  visibleEffort,
+  visibleMovements,
+} from './Movements';
 
 const BENCH: MovementRow = {
   id: 'bench',
@@ -68,11 +78,15 @@ const EMPTY_PROGRESS: MovementProgress = { ...ROW_PROGRESS, points: [], sessions
 
 const ALL: MovementFilter = { search: '', muscle: '', sort: 'recent' };
 
-function page(progress: MovementProgress | null, { units = 'kg' as Units, selected = progress?.id ?? null } = {}) {
+function page(
+  progress: MovementProgress | null,
+  { units = 'kg' as Units, selected = progress?.id ?? null, effort = null as EffortByMovement | null } = {},
+) {
   return renderToString(
     <MovementsPage
       movements={LIST}
       progress={progress}
+      effort={effort}
       selected={selected}
       range={progress?.range ?? '1y'}
       onSelect={() => {}}
@@ -213,7 +227,7 @@ describe('the chosen movement', () => {
 
 test('with no movements yet the page says so', () => {
   const html = renderToString(
-    <MovementsPage movements={[]} progress={null} selected={null} range="1y" onSelect={() => {}} onRange={() => {}} units="kg" />,
+    <MovementsPage movements={[]} progress={null} effort={null} selected={null} range="1y" onSelect={() => {}} onRange={() => {}} units="kg" />,
   );
   expect(text(html)).toContain('No movements yet');
 });
@@ -239,4 +253,90 @@ test('at 390 px wide: list and chart stack, rows wrap and nothing sets a width w
     expect(body).not.toContain('nowrap');
   }
   expect(page(BENCH_PROGRESS)).not.toContain('style=');
+  // Effort by movement spans the row; its header wraps and its bar can shrink. Its only inline widths are percents.
+  expect(rule('.effort-card')).toContain('grid-column: 1 / -1');
+  expect(rule('.effort-head')).toContain('flex-wrap: wrap');
+  for (const selector of ['.effort-card', '.effort-head', '.effort-row', '.effort-bar']) expect(rule(selector)).toContain('min-width: 0');
+  for (const [, width] of renderToString(<EffortByMovementCard effort={EFFORT} />).matchAll(/style="width:([^"]*)"/g)) {
+    expect(width).toMatch(/^[\d.]+%$/);
+  }
+});
+
+const effortRow = (id: string, name: string | null, zones: { easy: number; optimal: number; max: number }, roomToPush = false): MovementEffort => ({
+  id,
+  name,
+  sessions: 3,
+  sets: zones.easy + zones.optimal + zones.max,
+  ...zones,
+  roomToPush,
+});
+const EFFORT: EffortByMovement = {
+  since: '2026-06-01',
+  movements: [
+    effortRow('bench', 'Bench Press', { easy: 7, optimal: 4, max: 1 }, true),
+    effortRow('row', 'Bent Over Row', { easy: 0, optimal: 3, max: 0 }),
+    effortRow('mv-squat', null, { easy: 1, optimal: 1, max: 1 }),
+  ],
+};
+/** More movements than are shown before "Show all". */
+const MANY: EffortByMovement = {
+  since: '2026-06-01',
+  movements: Array.from({ length: EFFORT_VISIBLE_ROWS + 2 }, (_, i) => effortRow(`mv-${i}`, `Move ${i}`, { easy: 1, optimal: 1, max: 1 })),
+};
+const effortCard = (html: string) => html.slice(html.indexOf('aria-label="Effort by movement"'));
+/** Each effort row's text, in order. */
+const effortRows = (html: string) => html.split('<li class="effort-row">').slice(1).map(text);
+
+describe('effort by movement', () => {
+  test('absent when the server has nothing to show', () => {
+    expect(page(BENCH_PROGRESS)).not.toContain('Effort by movement');
+  });
+
+  test("on the page, saying it is Tonal's estimate of reps left over the window", () => {
+    const t = text(effortCard(page(BENCH_PROGRESS, { effort: EFFORT })));
+    expect(t).toContain('Effort by movement');
+    expect(t).toContain(`Tonal's estimate of reps left in each set (reps in reserve), last ${EFFORT_WINDOW_DAYS} days`);
+    expect(t).toContain('Warm-up sets and sets without an estimate are left out');
+  });
+
+  test('each row: name, the tag only where the server set it, counts, the bar and its percentages', () => {
+    const r = effortRows(effortCard(page(null, { effort: EFFORT })));
+    expect(r).toHaveLength(3);
+    expect(r[0]).toContain('Bench Press Room to push 3 sessions · 12 sets');
+    expect(r[0]).toContain('Easy 58% · Optimal 33% · Max 8%');
+    expect(r[1]).not.toContain('Room to push');
+    expect(r[1]).toContain('Easy 0% · Optimal 100% · Max 0%');
+    expect(r[2]).toContain('Movement mv-squat');
+    expect(r[2]).not.toContain('Room to push');
+  });
+
+  test('the bar: one segment per zone with sets, sized by its share, and labelled with the shares', () => {
+    const html = renderToString(<EffortByMovementCard effort={EFFORT} />);
+    const bars = html.split('class="effort-bar"').slice(1).map((b) => b.slice(0, b.indexOf('</div>')));
+    expect(bars[0]).toContain('aria-label="Bench Press: Easy 58% · Optimal 33% · Max 8%"');
+    expect([...(bars[0] ?? '').matchAll(/class="effort-(\w+)" style="width:([\d.]+)%"/g)].map((m) => [m[1], Number(m[2])])).toEqual([
+      ['easy', (7 / 12) * 100],
+      ['optimal', (4 / 12) * 100],
+      ['max', (1 / 12) * 100],
+    ]);
+    expect([...(bars[1] ?? '').matchAll(/class="effort-(\w+)"/g)].map((m) => m[1])).toEqual(['optimal']);
+  });
+
+  test(`the first ${EFFORT_VISIBLE_ROWS} rows, then all after "Show all"`, () => {
+    const html = renderToString(<EffortByMovementCard effort={MANY} />);
+    expect(effortRows(html)).toHaveLength(EFFORT_VISIBLE_ROWS);
+    expect(text(html)).toContain(`Show all (${MANY.movements.length})`);
+    expect(visibleEffort(MANY.movements, '', false).rows).toHaveLength(EFFORT_VISIBLE_ROWS);
+    expect(visibleEffort(MANY.movements, '', true).rows).toEqual(MANY.movements);
+    expect(text(renderToString(<EffortByMovementCard effort={EFFORT} />))).not.toContain('Show all');
+  });
+
+  test('search filters by name, any case, falling back to the id label', () => {
+    const ids = (search: string) => visibleEffort(EFFORT.movements, search, false).rows.map((m) => m.id);
+    expect(ids('BENCH')).toEqual(['bench']);
+    expect(ids(' b ')).toEqual(['bench', 'row']);
+    expect(ids('mv-squat')).toEqual(['mv-squat']);
+    expect(visibleEffort(EFFORT.movements, 'deadlift', false)).toEqual({ rows: [], matching: 0 });
+    expect(visibleEffort(MANY.movements, 'move 1', false).matching).toBe(1);
+  });
 });
