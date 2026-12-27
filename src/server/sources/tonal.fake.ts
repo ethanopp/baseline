@@ -1,9 +1,10 @@
 /**
  * A fake Tonal for tests: its Auth0 token endpoint and every API endpoint the adapter calls, in
- * memory. Shapes follow toneget's README sample (`workoutSetActivity` with `movementId`, `weight`,
- * `repCount`, `oneRepMax`, `rangeOfMotion`; `totalVolume` in pounds; strength-score regions with
- * `familyActivity`); movements follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`,
- * `offMachineAccessory`); the other field names are guesses, listed in docs/tonal-field-note.md.
+ * memory. Per-set names and shapes follow the owner's real data (see docs/tonal-field-note.md);
+ * `timeUnderTension` is the one per-set name only the fake uses. Other shapes follow toneget's
+ * README sample (`totalVolume` in pounds; strength-score regions with `familyActivity`); movements
+ * follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`, `offMachineAccessory`); the
+ * remaining guessed names are listed in docs/tonal-field-note.md.
  * No test talks to the real one.
  */
 import { API_BASE, AUTH_URL, CLIENT_ID, PAGE_SIZE, PATHS } from './tonal';
