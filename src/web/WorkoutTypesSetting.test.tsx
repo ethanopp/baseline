@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
+import type { Settings } from '../server/settings';
+import { WARM_UP_KEY } from '../server/workout-types';
 import { WorkoutTypesSetting } from './WorkoutTypesSetting';
 
 const KINDS = [
@@ -18,30 +20,49 @@ function inputs(node: ReactNode): Box[] {
   return [...own, ...inputs(node.props.children)];
 }
 
-test('unticking sends the key added; ticking sends it removed', () => {
-  const calls: string[][] = [];
-  const onSave = (next: string[]) => calls.push(next);
-  inputs(WorkoutTypesSetting({ kinds: KINDS, excludedKinds: [], saving: false, onSave }))[1]?.props.onChange({
+const saved = (excludedKinds: string[] = [], countedKinds: string[] = []) => ({ excludedKinds, countedKinds, minWorkoutMinutes: 3 });
+
+test('unticking an ordinary type adds it to excludedKinds; ticking removes it', () => {
+  const calls: Partial<Settings>[] = [];
+  const onSave = (patch: Partial<Settings>) => calls.push(patch);
+  inputs(WorkoutTypesSetting({ kinds: KINDS, settings: saved(), saving: false, onSave }))[1]?.props.onChange({
     target: { checked: false },
   });
-  inputs(WorkoutTypesSetting({ kinds: KINDS, excludedKinds: ['walking'], saving: false, onSave }))[1]?.props.onChange({
+  inputs(WorkoutTypesSetting({ kinds: KINDS, settings: saved(['walking']), saving: false, onSave }))[1]?.props.onChange({
     target: { checked: true },
   });
-  expect(calls).toEqual([['walking'], []]);
+  expect(calls).toEqual([{ excludedKinds: ['walking'] }, { excludedKinds: [] }]);
+});
+
+test('warm-ups start unticked; ticking them adds them to countedKinds', () => {
+  const calls: Partial<Settings>[] = [];
+  const kinds = [...KINDS, { key: WARM_UP_KEY, label: 'Warm-up & cool-down' }];
+  const boxes = inputs(WorkoutTypesSetting({ kinds, settings: saved(), saving: false, onSave: (p) => calls.push(p) }));
+  expect(boxes.map((b) => b.props.checked)).toEqual([true, true, false]);
+  boxes[2]?.props.onChange({ target: { checked: true } });
+  expect(calls).toEqual([{ countedKinds: [WARM_UP_KEY] }]);
 });
 
 test('the boxes show what the server saved, and wait while saving', () => {
   const html = renderToString(
-    <WorkoutTypesSetting kinds={KINDS} excludedKinds={['walking']} saving={true} onSave={() => {}} />,
+    <WorkoutTypesSetting kinds={KINDS} settings={saved(['walking'])} saving={true} onSave={() => {}} />,
   );
-  const checked = [...html.matchAll(/<input[^>]*>/g)].filter((m) => / checked/.test(m[0])).map((m) => /value="(\w+)"/.exec(m[0])?.[1]);
+  const checked = [...html.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)]
+    .filter((m) => / checked/.test(m[0]))
+    .map((m) => /value="(\w+)"/.exec(m[0])?.[1]);
   expect(checked).toEqual(['running']);
   expect(html).toMatch(/<fieldset[^>]*disabled/);
   expect(html).toContain('Workout types');
 });
 
-test('with no workouts it says so', () => {
-  const html = renderToString(<WorkoutTypesSetting kinds={[]} excludedKinds={[]} saving={false} onSave={() => {}} />);
+test('the minimum length field shows the saved minutes, bounded 0 to 60, with a label', () => {
+  const html = renderToString(<WorkoutTypesSetting kinds={[]} settings={saved()} saving={false} onSave={() => {}} />);
+  expect(html).toContain('<label for="min-workout-minutes">');
+  expect(html).toMatch(/<input id="min-workout-minutes" type="number"[^>]*min="0" max="60"[^>]*value="3"/);
+});
+
+test('with no workouts it says so, and offers no boxes', () => {
+  const html = renderToString(<WorkoutTypesSetting kinds={[]} settings={saved()} saving={false} onSave={() => {}} />);
   expect(html).toContain('No workouts yet');
-  expect(html).not.toContain('<input');
+  expect(html).not.toContain('type="checkbox"');
 });

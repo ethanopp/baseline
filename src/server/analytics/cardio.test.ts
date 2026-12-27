@@ -210,9 +210,10 @@ describe('cardioEffort', () => {
       workoutType = 'cardio',
       kind = workoutType === 'cardio' ? 'cycling' : 'strength_training',
       hrSeries = null,
-    }: { workoutType?: WorkoutType; kind?: string; hrSeries?: [number, number][] | null } = {},
+      hoursLater = 0,
+    }: { workoutType?: WorkoutType; kind?: string; hrSeries?: [number, number][] | null; hoursLater?: number } = {},
   ) {
-    const start = noonOf(day);
+    const start = new Date(Date.parse(noonOf(day)) + hoursLater * 3_600_000).toISOString();
     upsertWorkoutSummary(db, {
       source,
       vendorId: `${source}-${++seq}`,
@@ -302,7 +303,7 @@ describe('cardioEffort', () => {
     const db = tempDb();
     workout(db, 'peloton', weeksAgo(2), 10);
     workout(db, 'peloton', LAST, 20);
-    workout(db, 'peloton', LAST, 5, { kind: 'Walking' });
+    workout(db, 'peloton', LAST, 5, { kind: 'Walking', hoursLater: 2 });
     const last = () => {
       const week = cardioEffort(db, ['peloton'], NOW)?.weeks.at(-1);
       return [week?.effort, week?.workouts.map((w) => w.kind)];

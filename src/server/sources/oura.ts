@@ -114,6 +114,8 @@ export const ouraAdapter = {
       normalize(ctx.db);
     }
   },
+
+  normalize,
 } satisfies SourceAdapter;
 
 function env(ctx: SourceContext, name: string): string {
@@ -355,14 +357,15 @@ function normalize(db: Database): void {
         hr = { avg: bpm.reduce((a, b) => a + b, 0) / bpm.length, max: Math.max(...bpm) };
       }
       const activity = String(w.activity ?? 'unknown');
+      const name = typeof w.label === 'string' && w.label ? w.label : activity;
       upsertWorkoutSummary(db, {
         source: SOURCE,
         vendorId: String(w.id),
         startedAt: new Date(start).toISOString(),
         endedAt: new Date(end).toISOString(),
         kind: activity,
-        workoutType: workoutType(activity),
-        name: typeof w.label === 'string' && w.label ? w.label : activity,
+        workoutType: workoutType(activity, name),
+        name,
         durationS: (end - start) / 1000,
         calories: num(w.calories),
         distanceM: num(w.distance),

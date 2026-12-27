@@ -110,6 +110,8 @@ export const pelotonAdapter = {
       normalize(ctx.db);
     }
   },
+
+  normalize,
 } satisfies SourceAdapter;
 
 /** A vendor call; a network failure becomes a fixed message, since its text may echo the request. */
@@ -344,9 +346,9 @@ const rideIdOf = (w: Item): string | null => str(obj(w.ride).id) ?? str(w.ride_i
 function workout(w: Item, detail: Item | undefined, classDetail: Item | undefined) {
   const ride = obj((detail ?? w).ride);
   const start = (num(w.start_time) ?? Number.NaN) * 1000;
-  const ended = (num(w.end_time) ?? 0) * 1000;
-  // A workout whose end equals its start (some class types) lasts its class's length.
-  const end = ended > start ? ended : start + (num(ride.duration) ?? 0) * 1000;
+  // A start the person backed out of is saved as COMPLETE with its end at (or seconds after) its
+  // start; that is the time it ran, never the class's length, which is `plannedS`.
+  const end = Math.max((num(w.end_time) ?? 0) * 1000, start);
   const work = positive(obj(detail).total_work) ?? positive(w.total_work);
   const originated = w.is_peloton_originated_workout;
   return {
@@ -356,6 +358,8 @@ function workout(w: Item, detail: Item | undefined, classDetail: Item | undefine
     complete: w.status === 'COMPLETE',
     discipline: str(w.fitness_discipline) ?? 'unknown',
     title: str(ride.title),
+    /** The class's length in seconds. */
+    plannedS: positive(ride.duration),
     /** Joules, as Peloton reports work. */
     workJ: work,
     strive: num(obj(obj(detail).effort_zones).total_effort_points),
@@ -449,9 +453,9 @@ function normalize(db: Database): void {
         startedAt: new Date(w.start).toISOString(),
         endedAt: new Date(w.end).toISOString(),
         kind: w.discipline,
-        workoutType: workoutType(w.discipline),
+        workoutType: workoutType(w.discipline, w.title),
         name: w.title,
-        durationS: w.end > w.start ? (w.end - w.start) / 1000 : null,
+        durationS: (w.end - w.start) / 1000,
         calories: g.calories,
         distanceM: g.distanceM,
         avgHr: g.avgHr,
@@ -466,6 +470,7 @@ function normalize(db: Database): void {
         intensity: null,
         muscleShares: w.muscleShares,
         imported: w.imported,
+        plannedS: w.plannedS,
       });
     }
   })();

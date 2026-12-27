@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { type WorkoutSummary, openDb, upsertWorkoutSummary } from '../db';
 import { writeSettings } from '../settings';
 import type { SourceId } from '../sources';
+import { WARM_UP_KEY } from '../workout-types';
 import { connectedWorkoutTypes, connectedWorkouts, countedWorkouts, mergedWorkouts, workoutKinds } from './workout-records';
 
 const dirs: string[] = [];
@@ -101,7 +102,7 @@ describe('connectedWorkouts and countedWorkouts', () => {
   test('a kind seen for the first time counts', () => {
     const db = fixture();
     writeSettings(db, { excludedKinds: ['walking'] });
-    workout(db, 'oura', 'e', 'Yoga');
+    workout(db, 'oura', 'e', 'Yoga', hour(3));
     expect(workoutKinds(db, ['oura']).map((k) => k.key)).toContain('yoga');
     expect(rows(db, countedWorkouts(db, ['oura']))).toEqual([
       ['oura:b', 0],
@@ -179,6 +180,37 @@ describe('workoutKinds', () => {
     ]);
     expect(workoutKinds(db, ['tonal'])).toEqual([{ key: 'strength', label: 'Strength' }]);
     expect(workoutKinds(db, [])).toEqual([]);
+  });
+});
+
+describe('warm-ups and cool-downs', () => {
+  /** The fixture plus a Peloton warm-up ride at its own hour. */
+  function withWarmUp() {
+    const db = fixture();
+    workout(db, 'peloton', 'w', 'cycling', { ...hour(4), workoutType: 'warmup', name: '5 min Warm Up Ride' });
+    return db;
+  }
+  const all: SourceId[] = ['oura', 'peloton', 'tonal'];
+  const flagOf = (db: Database) => rows(db, connectedWorkouts(db, all)).find(([id]) => id === 'peloton:w')?.[1];
+
+  test('are one Workout types entry, labelled Warm-up & cool-down', () => {
+    expect(workoutKinds(withWarmUp(), all)).toEqual([
+      { key: 'running', label: 'Running' },
+      { key: 'strength', label: 'Strength' },
+      { key: 'walking', label: 'Walking' },
+      { key: 'warmupcooldown', label: 'Warm-up & cool-down' },
+    ]);
+  });
+
+  test('count nowhere with no saved choice, nor beside an unticked kind saved before; once ticked they count', () => {
+    const db = withWarmUp();
+    expect(flagOf(db)).toBe(1);
+    expect(rows(db, countedWorkouts(db, all)).map(([id]) => id)).not.toContain('peloton:w');
+    writeSettings(db, { excludedKinds: ['walking'] });
+    expect(flagOf(db)).toBe(1);
+    writeSettings(db, { countedKinds: [WARM_UP_KEY] });
+    expect(flagOf(db)).toBe(0);
+    expect(rows(db, countedWorkouts(db, all)).map(([id]) => id)).toContain('peloton:w');
   });
 });
 

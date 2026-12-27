@@ -209,3 +209,41 @@ test('Workout History filtered by a source lists every workout it recorded, whic
   expect(history('peloton').sort()).toEqual(['oura', 'peloton', 'peloton']);
   expect(history('withings')).toEqual([]);
 });
+
+test('a record shorter than the minimum length is in no total, list or chart, and back in all of them at 0', () => {
+  const db = tempDb();
+  seedMergeSessions(db);
+  const before = totals(db, IDS);
+  // A Peloton start backed out of after 50 s, late on the session day, on its own.
+  const start = new Date(`${SESSION_DAY}T21:00:00`).getTime();
+  upsertWorkoutSummary(db, {
+    source: 'peloton',
+    vendorId: 'backed-out',
+    startedAt: new Date(start).toISOString(),
+    endedAt: new Date(start + 50_000).toISOString(),
+    kind: 'running',
+    workoutType: 'cardio',
+    name: '30 min Intervals Run',
+    durationS: 50,
+    calories: null,
+    distanceM: null,
+    avgHr: null,
+    maxHr: null,
+    output: null,
+    effort: 1,
+    custom: null,
+    program: null,
+    exerciseCount: null,
+    volumeKg: null,
+    hrSeries: null,
+    intensity: null,
+    imported: false,
+    plannedS: 1800,
+  });
+  expect(totals(db, IDS)).toEqual(before);
+  writeSettings(db, { minWorkoutMinutes: 0 });
+  const shown = totals(db, IDS);
+  for (const count of ['history', 'weeklyWorkouts', 'heatmapMonth', 'kpiWorkouts'] as const) {
+    expect(shown[count]).toBe((before[count] ?? 0) + 1);
+  }
+});

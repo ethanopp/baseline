@@ -7,8 +7,25 @@ import { ALL_MUSCLES, type MuscleId, musclesInTitle, nameKey } from './muscles';
  * workout_summaries`), and tune the loads on real data.
  */
 /** The one list of workout types, in display order; `WorkoutType` is derived from it. */
-export const WORKOUT_TYPES = ['strength', 'cardio', 'other'] as const;
+export const WORKOUT_TYPES = ['strength', 'cardio', 'warmup', 'other'] as const;
 export type WorkoutType = (typeof WORKOUT_TYPES)[number];
+
+/** How each workout type reads on screen. */
+export const TYPE_LABELS: Readonly<Record<WorkoutType, string>> = {
+  strength: 'Strength',
+  cardio: 'Cardio',
+  warmup: 'Warm-up & cool-down',
+  other: 'Other',
+};
+
+/** A class title that says warm up or cool down ('Pre-Ride Warm Up', 'Post-Run Cool-Down', 'Cooldown'). */
+export const WARM_UP_TITLE = /\b(warm[\s-]?up|cool[\s-]?down)\b/i;
+
+/** Settings' Workout types key of the warm-up and cool-down entry, which holds every 'warmup' record. */
+export const WARM_UP_KEY = nameKey(TYPE_LABELS.warmup);
+
+/** Workout types entries that start unticked: they count only once the person ticks them. */
+export const UNTICKED_BY_DEFAULT: readonly string[] = [WARM_UP_KEY];
 
 type Activity = { type: WorkoutType; loads: readonly MuscleId[] };
 
@@ -56,8 +73,18 @@ const ACTIVITIES: Readonly<Record<string, Activity>> = {
   cardio: cardio(HIIT),
 };
 
-export function workoutType(kind: string): WorkoutType {
+/** A workout's type: 'warmup' when its title says warm up or cool down, else its activity's. */
+export function workoutType(kind: string, title?: string | null): WorkoutType {
+  if (title && WARM_UP_TITLE.test(title)) return 'warmup';
   return ACTIVITIES[nameKey(kind)]?.type ?? 'other';
+}
+
+/**
+ * Which entry of Settings' Workout types a record belongs to: the warm-up entry for a 'warmup'
+ * record, else its kind's `nameKey`. The one owner of that rule.
+ */
+export function kindKey(kind: string, type: string): string {
+  return type === 'warmup' ? WARM_UP_KEY : nameKey(kind);
 }
 
 /**

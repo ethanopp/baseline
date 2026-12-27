@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { ALL_MUSCLES, type MuscleId, type MuscleNames } from './muscles';
+import { UNTICKED_BY_DEFAULT } from './workout-types';
 
 // A type-only import of bun:sqlite, so the web can import UNITS and the types from here (muscles.ts
 // is plain data too).
@@ -11,6 +12,9 @@ export type Units = (typeof UNITS)[number];
 /** The max heart rates the person can enter, in bpm. */
 export const MAX_HR_BPM = { min: 100, max: 230 } as const;
 
+/** The minimum workout lengths the person can enter, in whole minutes; 0 keeps every workout. */
+export const MIN_WORKOUT_MINUTES = { min: 0, max: 60 } as const;
+
 /** The person's max heart rate, or the birthday (`YYYY-MM-DD`) it is worked out from. */
 export type MaxHeartRate = { kind: 'max'; bpm: number } | { kind: 'birthday'; date: string };
 
@@ -20,7 +24,10 @@ export type MaxHeartRate = { kind: 'max'; bpm: number } | { kind: 'birthday'; da
  * zones the soreness map estimates effort from (analytics/muscles.ts); null when not set.
  * `excludedKinds` holds the keys (`nameKey` in muscles.ts) of the workout kinds the person has
  * unticked; analytics/workout-records.ts leaves them out of every computed figure. A deny-list,
- * so a kind seen for the first time counts. `muscleNames` holds the person's choice of muscle (or
+ * so a kind seen for the first time counts, except the entries `UNTICKED_BY_DEFAULT` names
+ * (workout-types.ts), which count only once listed in `countedKinds`; `countsKind` reads the two.
+ * `minWorkoutMinutes`: a workout record that ran less than this is ignored everywhere (merge.ts);
+ * 0 turns that off. `muscleNames` holds the person's choice of muscle (or
  * `'ignore'`) for a source's muscle name, keyed by `nameKey`, only where it differs from the
  * shipped mapping; muscles.ts reads names through it.
  */
@@ -29,6 +36,8 @@ export type Settings = {
   measureSources: Record<string, string[]>;
   maxHeartRate: MaxHeartRate | null;
   excludedKinds: string[];
+  countedKinds: string[];
+  minWorkoutMinutes: number;
   muscleNames: MuscleNames;
 };
 
@@ -37,8 +46,31 @@ export const DEFAULT_SETTINGS: Settings = {
   measureSources: {},
   maxHeartRate: null,
   excludedKinds: [],
+  countedKinds: [],
+  minWorkoutMinutes: 3,
   muscleNames: {},
 };
+
+/**
+ * Whether a Workout types entry (its key from `kindKey` in workout-types.ts) is ticked: not
+ * unticked by the person, and, for an entry unticked by default, ticked by them. The one owner of
+ * that rule.
+ */
+export function countsKind(settings: Pick<Settings, 'excludedKinds' | 'countedKinds'>, key: string): boolean {
+  if (settings.excludedKinds.includes(key)) return false;
+  return !UNTICKED_BY_DEFAULT.includes(key) || settings.countedKinds.includes(key);
+}
+
+/** The settings change that ticks (`counts`) or unticks one Workout types entry. */
+export function kindChoicePatch(
+  settings: Pick<Settings, 'excludedKinds' | 'countedKinds'>,
+  key: string,
+  counts: boolean,
+): Partial<Settings> {
+  const field = UNTICKED_BY_DEFAULT.includes(key) ? 'countedKinds' : 'excludedKinds';
+  const others = settings[field].filter((k) => k !== key);
+  return { [field]: counts === (field === 'countedKinds') ? [...others, key] : others };
+}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -63,6 +95,13 @@ function isMaxHeartRate(value: unknown): value is MaxHeartRate | null {
   return v.kind === 'birthday' && keys === 'date,kind' && isBirthday(v.date);
 }
 
+/** Distinct kind keys, the shape nameKey gives: lowercase letters and digits only. */
+function isKindKeys(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && new Set(value).size === value.length && value.every((k) => typeof k === 'string' && /^[a-z0-9]*$/.test(k))
+  );
+}
+
 /** How each setting's value is checked, whether it comes from a request or from the table. */
 const CHECKS: { [K in keyof Settings]: (value: unknown) => value is Settings[K] } = {
   units: (value): value is Units => UNITS.includes(value as Units),
@@ -73,11 +112,10 @@ const CHECKS: { [K in keyof Settings]: (value: unknown) => value is Settings[K] 
     !Array.isArray(value) &&
     Object.values(value).every((v) => Array.isArray(v) && v.every((s) => typeof s === 'string')),
   maxHeartRate: isMaxHeartRate,
-  // Distinct kind keys, the shape nameKey gives: lowercase letters and digits only.
-  excludedKinds: (value): value is string[] =>
-    Array.isArray(value) &&
-    new Set(value).size === value.length &&
-    value.every((k) => typeof k === 'string' && /^[a-z0-9]*$/.test(k)),
+  excludedKinds: isKindKeys,
+  countedKinds: isKindKeys,
+  minWorkoutMinutes: (value): value is number =>
+    Number.isInteger(value) && (value as number) >= MIN_WORKOUT_MINUTES.min && (value as number) <= MIN_WORKOUT_MINUTES.max,
   // Name keys (nameKey's shape) to one of the muscles or 'ignore'.
   muscleNames: (value): value is MuscleNames =>
     typeof value === 'object' &&

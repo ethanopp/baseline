@@ -1,8 +1,7 @@
 import type { Database } from 'bun:sqlite';
-import { nameKey } from '../muscles';
-import { readSettings } from '../settings';
+import { countsKind, readSettings } from '../settings';
 import type { SourceId } from '../sources';
-import { kindLabel, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { kindKey, kindLabel, TYPE_LABELS, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { overridesIn } from './measures';
 import { MERGED_COLUMNS, type MergeRecord, type MergedWorkout, type Placements, mergeWorkouts, recordKey } from './merge';
 
@@ -15,29 +14,30 @@ export type Relation = { sql: string; params: string[] };
 
 const marks = (values: readonly unknown[]) => values.map(() => '?').join(', ');
 
-/** The raw kinds of the connected sources' workouts whose key the person has unticked. */
-function excludedKinds(db: Database, connected: readonly SourceId[]): string[] {
-  const keys = new Set(readSettings(db).excludedKinds);
-  if (keys.size === 0) return [];
+/** The (kind, workout type) pairs of the connected sources' workouts whose Settings entry is unticked. */
+function excludedKinds(db: Database, connected: readonly SourceId[]): [string, string][] {
+  const settings = readSettings(db);
   return db
-    .query<{ kind: string }, string[]>(`SELECT DISTINCT kind FROM workout_summaries WHERE source IN (${marks(connected)})`)
+    .query<{ kind: string; type: string }, string[]>(
+      `SELECT DISTINCT kind, workout_type AS type FROM workout_summaries WHERE source IN (${marks(connected)})`,
+    )
     .all(...connected)
-    .map((r) => r.kind)
-    .filter((k) => keys.has(nameKey(k)));
+    .filter((r) => !countsKind(settings, kindKey(r.kind, r.type)))
+    .map((r) => [r.kind, r.type]);
 }
 
 /**
  * Every workout record of the connected sources, as each source stored it (unmerged), each with
- * `excluded` (1 when its kind is unticked in Settings, else 0). What merging reads, and what
- * answers "what do the connected sources record" (`connectedWorkoutTypes`, `workoutKinds`), which
- * neither merging nor an unticked kind changes.
+ * `excluded` (1 when its Workout types entry, `kindKey`, is unticked in Settings, else 0). What
+ * merging reads, and what answers "what do the connected sources record" (`connectedWorkoutTypes`,
+ * `workoutKinds`), which neither merging nor an unticked kind changes.
  */
 export function connectedWorkouts(db: Database, connected: readonly SourceId[]): Relation {
   const excluded = excludedKinds(db, connected);
-  const flag = excluded.length ? `kind IN (${marks(excluded)})` : '0';
+  const flag = excluded.length ? `(kind, workout_type) IN (VALUES ${excluded.map(() => '(?, ?)').join(', ')})` : '0';
   return {
     sql: `(SELECT *, ${flag} AS excluded FROM workout_summaries WHERE source IN (${marks(connected)}))`,
-    params: [...excluded, ...connected],
+    params: [...excluded.flat(), ...connected],
   };
 }
 
@@ -81,7 +81,7 @@ function placementsIn(db: Database, connected: readonly SourceId[]): Placements 
 export function mergedWorkoutList(db: Database, connected: readonly SourceId[]): MergedWorkout[] {
   const all = connectedWorkouts(db, connected);
   const records = db.query<MergeRecord, string[]>(`SELECT * FROM ${all.sql} w`).all(...all.params);
-  return mergeWorkouts(records, overridesIn(db), placementsIn(db, connected));
+  return mergeWorkouts(records, overridesIn(db), placementsIn(db, connected), readSettings(db).minWorkoutMinutes * 60);
 }
 
 /** `mergedWorkoutList` as a relation, `members` as JSON. */
@@ -110,17 +110,20 @@ export function countedWorkouts(db: Database, connected: readonly SourceId[]): R
 export type WorkoutKind = { key: string; label: string };
 
 /**
- * Every distinct workout kind across the connected sources, one per key (so 'Walking' and
- * 'walking' are one), labelled by the `kindLabel` of its alphabetically first spelling, sorted by label.
+ * Every Workout types entry across the connected sources, one per `kindKey` (so 'Walking' and
+ * 'walking' are one, and every warm-up or cool-down is the one 'Warm-up & cool-down' entry), a
+ * kind labelled by the `kindLabel` of its alphabetically first spelling, sorted by label.
  */
 export function workoutKinds(db: Database, connected: readonly SourceId[]): WorkoutKind[] {
   const w = connectedWorkouts(db, connected);
   const byKey = new Map<string, string>();
-  for (const { kind } of db
-    .query<{ kind: string }, string[]>(`SELECT DISTINCT kind FROM ${w.sql} ORDER BY kind`)
+  for (const { kind, type } of db
+    .query<{ kind: string; type: string }, string[]>(
+      `SELECT DISTINCT kind, workout_type AS type FROM ${w.sql} ORDER BY kind`,
+    )
     .all(...w.params)) {
-    const key = nameKey(kind);
-    if (!byKey.has(key)) byKey.set(key, kind);
+    const key = kindKey(kind, type);
+    if (!byKey.has(key)) byKey.set(key, type === 'warmup' ? TYPE_LABELS.warmup : kindLabel(kind));
   }
-  return [...byKey].map(([key, kind]) => ({ key, label: kindLabel(kind) })).sort((a, b) => a.label.localeCompare(b.label));
+  return [...byKey].map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label));
 }

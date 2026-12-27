@@ -2,9 +2,9 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb } from '../db';
+import { openDb, placeWorkouts, upsertRaw, upsertWorkoutSummary } from '../db';
 import { hoursSince } from './hours';
-import { sourceStatuses } from './index';
+import { rebuildFromRaw, sourceStatuses } from './index';
 import { FAKE_WITHINGS_ENV } from './withings.fake';
 
 const dirs: string[] = [];
@@ -70,4 +70,61 @@ test('hoursSince counts whole hours, rounded down', () => {
   expect(hoursSince('2026-06-15T11:01:00Z', now)).toBe(0);
   expect(hoursSince('2026-06-15T06:30:00Z', now)).toBe(5);
   expect(hoursSince('2026-06-14T12:00:00Z', now)).toBe(24);
+});
+
+describe('rebuildFromRaw', () => {
+  test("rewrites a stored record from the raw ones with no sync, and keeps the person's placements", () => {
+    const db = openDb(tempDir());
+    const start = Date.parse('2026-12-19T15:00:00Z') / 1000;
+    // A backed-out start as Peloton lists it: COMPLETE, ending when it started.
+    upsertRaw(db, {
+      source: 'peloton',
+      kind: 'workout',
+      vendorId: 'hiphop',
+      payload: {
+        id: 'hiphop',
+        status: 'COMPLETE',
+        fitness_discipline: 'running',
+        start_time: start,
+        end_time: start,
+        is_peloton_originated_workout: true,
+        ride: { id: 'r1', title: '30 min Hip Hop Run', duration: 1800 },
+      },
+      fetchedAt: new Date('2026-12-20T00:00:00Z'),
+    });
+    // What an earlier version stored for it: padded to the class's length.
+    upsertWorkoutSummary(db, {
+      source: 'peloton',
+      vendorId: 'hiphop',
+      startedAt: new Date(start * 1000).toISOString(),
+      endedAt: new Date((start + 1800) * 1000).toISOString(),
+      kind: 'running',
+      workoutType: 'cardio',
+      name: '30 min Hip Hop Run',
+      durationS: 1800,
+      calories: null,
+      distanceM: null,
+      avgHr: null,
+      maxHr: null,
+      output: null,
+      effort: null,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
+      hrSeries: null,
+      intensity: null,
+    });
+    placeWorkouts(db, [[{ source: 'peloton', vendorId: 'hiphop' }]]);
+
+    rebuildFromRaw(db);
+
+    expect(db.query("SELECT started_at, ended_at, duration_s, planned_s FROM workout_summaries WHERE vendor_id = 'hiphop'").get()).toEqual({
+      started_at: '2026-12-19T15:00:00.000Z',
+      ended_at: '2026-12-19T15:00:00.000Z',
+      duration_s: 0,
+      planned_s: 1800,
+    });
+    expect(db.query('SELECT source, vendor_id FROM workout_placements').all()).toEqual([{ source: 'peloton', vendor_id: 'hiphop' }]);
+  });
 });

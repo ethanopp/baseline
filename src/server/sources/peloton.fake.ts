@@ -132,7 +132,7 @@ function workoutAt(i: number, joinedRideScore = false): Item {
     fitness_discipline: c.discipline,
     created_at: start,
     start_time: start,
-    // Yoga ends when it starts, as some class types do: its length is the class's.
+    // Yoga ends when it starts: a start backed out of, which Peloton saves as COMPLETE.
     end_time: c.discipline === 'yoga' ? start : start + c.duration,
     name: `${c.discipline} Workout`,
     total_work: c.discipline === 'cycling' ? 312_456.7 : 0,

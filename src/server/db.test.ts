@@ -118,7 +118,7 @@ describe('schema', () => {
 
     const db = openDb(dir);
     const columns = db.query<{ name: string }, []>('PRAGMA table_info(workout_summaries)').all().map((c) => c.name);
-    expect(columns.slice(-8)).toEqual([
+    expect(columns.slice(-9)).toEqual([
       'custom',
       'program',
       'exercise_count',
@@ -127,6 +127,7 @@ describe('schema', () => {
       'intensity',
       'muscle_shares',
       'imported',
+      'planned_s',
     ]);
     expect(
       db

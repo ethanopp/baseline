@@ -158,12 +158,14 @@ const COMBOS: SourceId[][] = IDS.reduce<SourceId[][]>((acc, id) => [...acc, ...a
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected: %s', (_, connected) => {
   test('renders, and lists only connected sources', () => {
     const db = tempDb();
-    for (const source of IDS) {
+    for (const [i, source] of IDS.entries()) {
+      // An hour apart, so no two are one session.
+      const start = Date.parse(noonOf(TODAY)) - (i + 1) * 3_600_000;
       upsertWorkoutSummary(db, {
         source,
         vendorId: source,
-        startedAt: noonOf(TODAY),
-        endedAt: noonOf(TODAY),
+        startedAt: new Date(start).toISOString(),
+        endedAt: new Date(start + 600_000).toISOString(),
         kind: 'cycling',
         workoutType: 'cardio',
         name: `${source} ride`,

@@ -291,6 +291,7 @@ describe('sync', () => {
         intensity: 'easy',
         muscle_shares: null,
         imported: null,
+        planned_s: null,
       },
       {
         source: 'oura',
@@ -317,6 +318,7 @@ describe('sync', () => {
         intensity: 'hard',
         muscle_shares: null,
         imported: null,
+        planned_s: null,
       },
       {
         source: 'oura',
@@ -342,6 +344,7 @@ describe('sync', () => {
         intensity: 'moderate',
         muscle_shares: null,
         imported: null,
+        planned_s: null,
       },
     ]);
   });

@@ -2,13 +2,13 @@ import type { MeasureId, MeasureSources as Section } from '../server/analytics/m
 import type { MuscleName } from '../server/analytics/muscles';
 import type { WorkoutKind } from '../server/analytics/workout-records';
 import type { MuscleNames } from '../server/muscles';
-import { type MaxHeartRate, UNITS, type Units } from '../server/settings';
+import { type MaxHeartRate, type Settings, UNITS, type Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
 import { ConnectForm } from './ConnectForm';
 import { HeartRateSetting } from './HeartRateSetting';
 import { MeasureSources } from './MeasureSources';
 import { MuscleNamesSetting } from './MuscleNamesSetting';
-import { WorkoutTypesSetting } from './WorkoutTypesSetting';
+import { type WorkoutTypeSettings, WorkoutTypesSetting } from './WorkoutTypesSetting';
 
 /** A label for every unit; the type makes a new unit name its label here. */
 const UNIT_LABELS: Record<Units, string> = { lb: 'Pounds (lb)', kg: 'Kilograms (kg)' };
@@ -23,8 +23,8 @@ type Props = {
   onSaveMaxHeartRate: (value: MaxHeartRate | null) => void;
   /** Every workout kind across the connected sources, and the keys the server has saved as unticked. */
   workoutKinds: WorkoutKind[];
-  excludedKinds: string[];
-  onSaveExcludedKinds: (excludedKinds: string[]) => void;
+  workoutTypes: WorkoutTypeSettings;
+  onSaveWorkoutTypes: (patch: Partial<Settings>) => void;
   /** Every muscle name the connected sources reported, and the person's choices the server has saved. */
   reportedMuscleNames: MuscleName[];
   muscleNames: MuscleNames;
@@ -44,8 +44,8 @@ export function SettingsScreen({
   maxHeartRate,
   onSaveMaxHeartRate,
   workoutKinds,
-  excludedKinds,
-  onSaveExcludedKinds,
+  workoutTypes,
+  onSaveWorkoutTypes,
   reportedMuscleNames,
   muscleNames,
   onSaveMuscleNames,
@@ -82,7 +82,7 @@ export function SettingsScreen({
         </fieldset>
       </section>
       <HeartRateSetting value={maxHeartRate} saving={saving} onSave={onSaveMaxHeartRate} />
-      <WorkoutTypesSetting kinds={workoutKinds} excludedKinds={excludedKinds} saving={saving} onSave={onSaveExcludedKinds} />
+      <WorkoutTypesSetting kinds={workoutKinds} settings={workoutTypes} saving={saving} onSave={onSaveWorkoutTypes} />
       <MuscleNamesSetting names={reportedMuscleNames} muscleNames={muscleNames} saving={saving} onSave={onSaveMuscleNames} />
       <MeasureSources section={measureSources} saving={saving} onReorder={onReorder} />
     </>

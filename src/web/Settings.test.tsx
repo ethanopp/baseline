@@ -41,8 +41,8 @@ const screen = (
       maxHeartRate={maxHeartRate}
       onSaveMaxHeartRate={() => {}}
       workoutKinds={workoutKinds}
-      excludedKinds={[]}
-      onSaveExcludedKinds={() => {}}
+      workoutTypes={{ excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3 }}
+      onSaveWorkoutTypes={() => {}}
       reportedMuscleNames={[]}
       muscleNames={{}}
       onSaveMuscleNames={() => {}}

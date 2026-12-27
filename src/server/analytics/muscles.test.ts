@@ -408,8 +408,8 @@ describe('muscleMap', () => {
     expect(sources()).toEqual(['tonal']);
     writeSettings(db, { excludedKinds: ['strengthtraining'] });
     expect(sources()).toEqual([]);
-    store(db, 'oura', 0, { kind: 'Running', startedAt: hoursAfterNoon(0) });
-    // A run at the same time is a different kind of activity: a session of its own, and it counts.
+    store(db, 'oura', 0, { kind: 'Running', startedAt: hoursAfterNoon(2) });
+    // A run later that day is a session of its own, and it counts.
     expect(sources()).toEqual(['oura']);
   });
 
@@ -452,6 +452,20 @@ describe('muscleMap', () => {
         ['peloton', 'effort', oneDecimal(((200 / 100) * MODERATE_POINTS) / POINTS_PER_SET / RUN.length)],
       ]);
     });
+  });
+
+  test("a source's usual effort leaves out records shorter than the minimum length", () => {
+    const db = tempDb();
+    for (let i = 0; i < EFFORT_NORMAL.minWorkouts; i++) store(db, 'oura', 10 + i, { effort: 100 });
+    const run = store(db, 'oura', 0, { effort: 200 });
+    const sets = () => muscle(muscleMap(db, ['oura'], NOW), 'quads')?.workouts.find((w) => w.id === `oura:${run.vendorId}`)?.sets;
+    const usual = sets();
+    // Backed-out starts with a tiny effort, which would pull the usual effort down.
+    for (let i = 0; i < EFFORT_NORMAL.minWorkouts * 2; i++) {
+      const startedAt = new Date(Date.parse(daysAgo(10 + i)) + 3_600_000).toISOString();
+      store(db, 'oura', 10 + i, { startedAt, endedAt: new Date(Date.parse(startedAt) + 50_000).toISOString(), effort: 1 });
+    }
+    expect(sets()).toBe(usual);
   });
 
   test('sets stored with the old ids (lats, traps, lowerBack) count once each on the one Back muscle', () => {

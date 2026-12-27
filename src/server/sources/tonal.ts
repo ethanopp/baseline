@@ -120,6 +120,8 @@ export const tonalAdapter = {
       normalize(ctx.db);
     }
   },
+
+  normalize,
 } satisfies SourceAdapter;
 
 /** A vendor call; a network failure becomes a fixed message, since its text may echo the request. */
@@ -447,14 +449,15 @@ function normalize(db: Database): void {
             : [{ movementId: s.movementId, startedAt, weightKg: s.weightKg, reps: s.reps, oneRepMaxKg: s.oneRepMaxKg }],
         ),
       );
+      const name = workout(a.workoutId ? workouts.get(a.workoutId) : undefined).title;
       upsertWorkoutSummary(db, {
         source: SOURCE,
         vendorId: a.id,
         startedAt,
         endedAt: new Date(a.end).toISOString(),
         kind: KIND,
-        workoutType: workoutType(KIND),
-        name: workout(a.workoutId ? workouts.get(a.workoutId) : undefined).title,
+        workoutType: workoutType(KIND, name),
+        name,
         durationS: a.durationS,
         // Tonal's calorie and heart-rate fields are unconfirmed (field note); it reports no distance, output or effort.
         calories: null,

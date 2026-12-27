@@ -316,14 +316,16 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     );
 
   const historyFrom = new Date(fetchFrom.getTime() - EFFORT_NORMAL.days * DAY_MS).toISOString();
-  // Each source's own records: a usual effort is measured on that source's scale.
+  // Each source's own figure in the counted workouts: a usual effort is measured on that source's scale.
   const effortHistory: Partial<Record<SourceId, { startedAt: string; effort: number }[]>> = {};
   for (const h of db
     .query<{ source: SourceId; startedAt: string; effort: number }, string[]>(
-      `SELECT source, started_at AS startedAt, effort FROM ${all.sql} w
-       WHERE NOT excluded AND effort IS NOT NULL AND started_at >= ?`,
+      `SELECT json_extract(m.value, '$.source') AS source, w.started_at AS startedAt,
+         json_extract(m.value, '$.figures.effort') AS effort
+       FROM ${w.sql} w, json_each(w.members) m
+       WHERE effort IS NOT NULL AND w.started_at >= ?`,
     )
-    .all(...all.params, historyFrom)) {
+    .all(...w.params, historyFrom)) {
     (effortHistory[h.source] ??= []).push(h);
   }
 

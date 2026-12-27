@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { ALL_MUSCLES, MUSCLES, muscleChoiceOf, muscleOf, musclesInTitle, sharesOf, withChoice } from './muscles';
-import { displayName, kindLabel, muscleLoads, workoutType } from './workout-types';
+import { displayName, kindKey, kindLabel, muscleLoads, WARM_UP_KEY, workoutType } from './workout-types';
 
 test('an activity maps to its workout type whatever its spelling; unknown kinds are other', () => {
   for (const kind of ['strength_training', 'strengthTraining', 'Strength Training']) {
@@ -10,6 +10,21 @@ test('an activity maps to its workout type whatever its spelling; unknown kinds 
   expect(workoutType('running')).toBe('cardio');
   expect(workoutType('yoga')).toBe('other');
   expect(workoutType('something_new')).toBe('other');
+});
+
+test('a title that says warm up or cool down makes a warm-up, whatever the activity; any other keeps the activity type', () => {
+  for (const title of ['Pre-Ride Warm Up', 'post-run cool down', '5 min Warm-Up Ride', 'Cool-Down Stretch', 'Warmup', '10 min COOLDOWN']) {
+    expect(workoutType('cycling', title)).toBe('warmup');
+  }
+  for (const title of ['30 min Climb Ride', 'Upward Climb', 'Cool Hits Ride', 'Warming Flow', null, undefined]) {
+    expect(workoutType('cycling', title)).toBe('cardio');
+  }
+});
+
+test("a warm-up's Settings entry is the one warm-up key; any other record's is its kind's key", () => {
+  expect(WARM_UP_KEY).toBe('warmupcooldown');
+  expect(kindKey('cycling', 'warmup')).toBe(WARM_UP_KEY);
+  expect(kindKey('Indoor Cycling', 'cardio')).toBe('indoorcycling');
 });
 
 test('an activity loads its muscles from the same table; strength loads every muscle, unknown kinds none', () => {
