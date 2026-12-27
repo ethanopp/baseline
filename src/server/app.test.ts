@@ -4,12 +4,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CardioPage } from './analytics/cardio';
+import type { EffortByMovement } from './analytics/effort-by-movement';
 import type { MovementProgress, MovementRow } from './analytics/movements';
 import { seedMergeSessions } from './analytics/merge.fixture';
 import type { WorkoutDetail, WorkoutHistory } from './analytics/workouts';
 import { createApp } from './app';
 import { writeSettings } from './settings';
-import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from './db';
+import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertRaw, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
@@ -397,6 +398,24 @@ describe('movements', () => {
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: 'Unknown range: 2y' });
     expect((await app.request('/api/movements/nope')).status).toBe(404);
+  });
+
+  test('GET /api/effort-by-movement: JSON null (not an error) with no estimates, the movements once a set has one', async () => {
+    const app = movementsApp();
+    const none = await app.request('/api/effort-by-movement');
+    expect(none.status).toBe(200);
+    expect(await none.json()).toBeNull();
+    const db = openDb(tempDir());
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('tonal', NOW.toISOString());
+    upsertRaw(db, {
+      source: 'tonal',
+      kind: 'workout_activity',
+      vendorId: 'act-1',
+      payload: { id: 'act-1', beginTime: NOW.toISOString(), workoutSetActivity: [{ movementId: 'bench', repCount: 10, repsInReserve: 0 }] },
+      fetchedAt: NOW,
+    });
+    const effort = (await (await createApp(ctxFor(db)).request('/api/effort-by-movement')).json()) as EffortByMovement;
+    expect(effort.movements.map((m) => [m.id, m.sets, m.max])).toEqual([['bench', 1, 1]]);
   });
 
   test('without Tonal connected the list is empty and a movement is not found', async () => {

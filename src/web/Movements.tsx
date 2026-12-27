@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import type { EffortByMovement, MovementEffort } from '../server/analytics/effort-by-movement';
+import { EFFORT_VISIBLE_ROWS, EFFORT_WINDOW_DAYS, type EffortZone } from '../server/analytics/effort-zones';
 import {
   type MovementProgress,
   type MovementRow,
@@ -236,13 +238,93 @@ export function MovementProgressCard({
   );
 }
 
+const ZONES: { zone: EffortZone; label: string }[] = [
+  { zone: 'easy', label: 'Easy' },
+  { zone: 'optimal', label: 'Optimal' },
+  { zone: 'max', label: 'Max' },
+];
+
+/** Each zone's share of a movement's counted sets, as a rounded percent. */
+const shares = (m: MovementEffort) => ZONES.map(({ zone, label }) => ({ zone, label, pct: Math.round((m[zone] / m.sets) * 100) }));
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** One movement: name, tag and counts, its segmented bar, and the percentages under it. */
+function EffortRow({ m }: { m: MovementEffort }) {
+  const parts = shares(m);
+  const text = parts.map((p) => `${p.label} ${p.pct}%`).join(' · ');
+  return (
+    <li className="effort-row">
+      <div className="effort-head">
+        <span className="movement-name">
+          {movementName(m)}
+          {m.roomToPush && <span className="effort-tag">Room to push</span>}
+        </span>
+        <span className="note">{`${plural(m.sessions, 'session')} · ${plural(m.sets, 'set')}`}</span>
+      </div>
+      <div className="effort-bar" role="img" aria-label={`${movementName(m)}: ${text}`}>
+        {ZONES.filter(({ zone }) => m[zone] > 0).map(({ zone }) => (
+          <span key={zone} className={`effort-${zone}`} style={{ width: `${(m[zone] / m.sets) * 100}%` }} />
+        ))}
+      </div>
+      <p className="note">{text}</p>
+    </li>
+  );
+}
+
+/** The rows a search shows (name, any case), cut to the first few until "Show all"; `matching` counts them all. */
+export function visibleEffort(list: readonly MovementEffort[], search: string, showAll: boolean) {
+  const q = search.trim().toLowerCase();
+  const matching = list.filter((m) => movementName(m).toLowerCase().includes(q));
+  return { rows: showAll ? matching : matching.slice(0, EFFORT_VISIBLE_ROWS), matching: matching.length };
+}
+
 /**
- * Movements: every movement Tonal has sets for, searchable, with its best value, and the chosen
- * movement's progression. Every figure comes from the server as given.
+ * Effort by movement: each movement's sets in the last days split by Tonal's estimate of reps in
+ * reserve. Zones and the room-to-push tag come from the server; this only lays them out.
+ */
+export function EffortByMovementCard({ effort }: { effort: EffortByMovement }) {
+  const [search, setSearch] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const { rows, matching } = visibleEffort(effort.movements, search, showAll);
+  return (
+    <section className="card effort-card" aria-label="Effort by movement">
+      <h2 className="label">Effort by movement</h2>
+      <p className="note">
+        {`Tonal's estimate of reps left in each set (reps in reserve), last ${EFFORT_WINDOW_DAYS} days. Warm-up sets and sets without an estimate are left out.`}
+      </p>
+      <div className="movement-filters">
+        <label>
+          <span>Search</span>
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+      </div>
+      {matching === 0 ? (
+        <p className="note">No movements match</p>
+      ) : (
+        <ul className="movement-rows">
+          {rows.map((m) => (
+            <EffortRow key={m.id} m={m} />
+          ))}
+        </ul>
+      )}
+      {rows.length < matching && (
+        <button type="button" className="text-button" onClick={() => setShowAll(true)}>
+          {`Show all (${matching})`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Movements: every movement Tonal has sets for, searchable, with its best value, the chosen
+ * movement's progression, and effort by movement when Tonal gave estimates. Every figure comes from the server as given.
  */
 export function MovementsPage({
   movements,
   progress,
+  effort,
   selected,
   range,
   onSelect,
@@ -251,6 +333,8 @@ export function MovementsPage({
 }: {
   movements: readonly MovementRow[];
   progress: MovementProgress | null;
+  /** Null when Tonal's sets in the window carry no estimate: the section is absent. */
+  effort: EffortByMovement | null;
   selected: string | null;
   range: RangeId;
   onSelect: (id: string) => void;
@@ -277,6 +361,7 @@ export function MovementsPage({
         units={units}
       />
       {progress?.id === selected && <MovementProgressCard progress={progress} range={range} onRange={onRange} units={units} />}
+      {effort && <EffortByMovementCard effort={effort} />}
     </div>
   );
 }

@@ -1756,3 +1756,74 @@ button:disabled {
   min-height: 32px;
   font-size: 0.8rem;
 }
+
+/* Effort by movement: the whole row under the list and chart; one segmented bar per movement. */
+.effort-card {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.effort-card p {
+  margin: 0;
+}
+
+.effort-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 8px;
+}
+
+/* The counts sit at the right, and drop under the name when there is no room (390 px). */
+.effort-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.effort-head .movement-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.effort-tag {
+  padding: 1px 8px;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+/* design.md: grey for easy, blue for optimal, amber for max (amber is used nowhere else). */
+.effort-bar {
+  display: flex;
+  height: 10px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--border);
+}
+
+.effort-easy {
+  background: var(--muted);
+}
+
+.effort-optimal {
+  background: var(--accent);
+}
+
+.effort-max {
+  background: var(--amber);
+}
