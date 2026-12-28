@@ -51,3 +51,7 @@ test('a short chart labels only every other tick, so its axis text never crowds;
   expect(at(160)).toEqual([44, 46, 48, 50]);
   expect(at(56)).toEqual([44, 48]);
 });
+
+test('the chart takes keyboard focus, so its values can be reached without a pointer', () => {
+  expect(draw([line('a', 0, [1, 2])])).toMatch(/<svg class="trend-chart"[^>]*tabindex="0"/);
+});
