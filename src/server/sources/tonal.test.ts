@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import { createApp } from '../app';
 import { openDb, readCursor, upsertMovement, upsertRaw, writeCursor } from '../db';
 import { syncSource } from '../sync';
 import { type SourceContext, rebuildFromRaw, sourceStatuses } from './index';
-import { PAGE_SIZE, readTonalActivity, tonalAdapter } from './tonal';
+import { PAGE_SIZE, readTonalActivity, SET_FIELDS, tonalAdapter } from './tonal';
 import {
   FAKE_TONAL_NEW_WORKOUT_ID,
   FAKE_TONAL_PASSWORD,
@@ -20,6 +21,7 @@ import {
   type FakeTonalOptions,
   fakeTonal,
 } from './tonal.fake';
+import { REAL_TONAL_SET_KEYS } from './tonal.set-keys';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -32,6 +34,7 @@ afterEach(() => {
 });
 
 const NOW = new Date('2026-06-15T12:00:00Z');
+const LB = 2.20462262;
 const CREDS = { username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD };
 
 function setup(opts: FakeTonalOptions = {}) {
@@ -144,10 +147,11 @@ describe('sync', () => {
     expect(raw(ctx, 'workout_activity', 'act-0000')).toEqual(fake.state.activities.find((a) => a.id === 'act-0000') as object);
     expect(raw(ctx, 'workout_activity', 'act-0000').workoutSetActivity[0]).toMatchObject({
       movementId: 'mv-bench',
-      weight: 60,
+      avgWeight: 60,
       repCount: 10,
+      totalOnMachineVolume: 1200,
       oneRepMax: 80,
-      warmUp: 1,
+      warmUp: true,
       weightControlMode: 0,
       inconsistencyScore: -1,
       rom: 42.5,
@@ -156,7 +160,7 @@ describe('sync', () => {
       timeUnderTension: 32.4,
     });
     expect(raw(ctx, 'workout_activity', 'act-0000').workoutSetActivity[1]).toMatchObject({
-      warmUp: 0,
+      warmUp: false,
       prescribedReps: 12,
       totalConcentricWork: 1600,
       rom: 0,
@@ -440,23 +444,27 @@ describe('common records', () => {
     expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(12);
   });
 
-  test('every set is stored with its weight and one-rep max in kg, and every movement with its groups and equipment', async () => {
+  test("every set is stored with its weight, Tonal's volume and one-rep max in kg, warm-ups too, and every movement with its groups and equipment", async () => {
     const { ctx } = await connected();
     await tonalAdapter.sync(ctx);
     const sets = ctx.db.query("SELECT * FROM strength_sets WHERE activity_id = 'act-0000' ORDER BY position").all();
+    const kg = (lb: number | null) => (lb === null ? null : expect.closeTo(lb / 2.20462262, 6));
+    // The first set is a warm-up and is stored like any other; the last has Tonal's 0 weight (no
+    // value); the third has only `volume`. Volume is Tonal's, twice weight × reps here (two cables).
     expect(sets).toEqual(
       [
-        ['mv-bench', 60, 80],
-        ['mv-bench', 65, 85],
-        ['mv-row', 70, 90],
-        ['mv-squat', 75, 95],
-      ].map(([movementId, weight, oneRepMax], position) => ({
+        ['mv-bench', 60, 1200, 80],
+        ['mv-bench', 65, 1300, 85],
+        ['mv-row', 70, 1400, 90],
+        ['mv-squat', null, 1500, 95],
+      ].map(([movementId, weight, volume, oneRepMax], position) => ({
         source: 'tonal',
         activity_id: 'act-0000',
         position,
         movement_id: movementId,
         started_at: '2026-06-14T17:00:00.000Z',
-        weight_kg: expect.closeTo((weight as number) / 2.20462262, 6),
+        weight_kg: kg(weight as number | null),
+        volume_kg: kg(volume as number),
         reps: 10,
         one_rep_max_kg: expect.closeTo((oneRepMax as number) / 2.20462262, 6),
       })),
@@ -479,6 +487,16 @@ describe('common records', () => {
     await syncSource(ctx, 'tonal');
     expect(lastRun(ctx).ok).toBe(0);
     expect(ctx.db.query("SELECT equipment FROM movements WHERE vendor_id = 'mv-curl'").get()).toEqual({ equipment: 'Handles' });
+  });
+
+  test("the Movements page keeps Tonal's one-rep max as its basis and its figures, now that weight is read", async () => {
+    const { ctx } = await connected();
+    await tonalAdapter.sync(ctx);
+    expect(movementList(ctx.db, ['tonal']).map((m) => [m.id, m.basis, m.bestKg])).toEqual([
+      ['mv-bench', 'tonal-1rm', expect.closeTo(85 / 2.20462262, 6)],
+      ['mv-row', 'tonal-1rm', expect.closeTo(90 / 2.20462262, 6)],
+      ['mv-squat', 'tonal-1rm', expect.closeTo(95 / 2.20462262, 6)],
+    ]);
   });
 
   test('without the movements endpoint, sets are still stored and the list shows them unnamed', async () => {
@@ -547,12 +565,13 @@ describe('the activity reader', () => {
       id: 'a1',
       beginTime: '2026-06-14T17:00:00Z',
       workoutSetActivity: [
-        { movementId: 'mv-row', weight: 0, repCount: '10', warmUp: 'yes', repsInReserve: null, rom: 0, maxConPower: 0, totalConcentricWork: 0 },
+        { movementId: 'mv-row', avgWeight: 0, repCount: '10', warmUp: 'yes', repsInReserve: null, rom: 0, maxConPower: 0, totalConcentricWork: 0 },
         { movementId: 'mv-row', warmUp: 0, repsInReserve: 1.5, prescribedReps: 10, rom: 40, maxConPower: 180, totalConcentricWork: 250 },
       ],
     }).sets;
     expect(s).toMatchObject({
       weightKg: null,
+      volumeKg: null,
       reps: null,
       warmUp: null,
       targetReps: null,
@@ -564,6 +583,101 @@ describe('the activity reader', () => {
     expect(measuredSet).toMatchObject({ warmUp: false, repsInReserve: 1.5, targetReps: 10, rangeOfMotion: 40, peakPower: 180, work: 250 });
     // Tonal has no effort percent, and its mode and consistency fields are not read.
     for (const key of ['mode', 'effortPct', 'consistency']) expect(Object.keys(s ?? {})).not.toContain(key);
+  });
+
+  const sets = (...workoutSetActivity: Record<string, unknown>[]) =>
+    readTonalActivity({ id: 'a1', beginTime: '2026-06-14T17:00:00Z', workoutSetActivity }).sets;
+
+  test("a real-shaped set: weight is `avgWeight` (per cable), volume Tonal's own figure, never weight × reps, and a boolean warm-up", () => {
+    const [s] = sets({ movementId: 'mv-bench', avgWeight: 50, repCount: 10, totalOnMachineVolume: 1000, volume: 3, warmUp: true });
+    expect(s).toMatchObject({ weightKg: expect.closeTo(50 / LB, 6), reps: 10, volumeKg: expect.closeTo(1000 / LB, 6), warmUp: true });
+  });
+
+  test('volume falls back to `volume` only when the on-machine figure is absent; with neither, or 0, it is no value', () => {
+    const [onlyVolume, neither, zero] = sets(
+      { avgWeight: 50, repCount: 10, volume: 400 },
+      { avgWeight: 50, repCount: 10 },
+      { avgWeight: 50, repCount: 10, totalOnMachineVolume: 0 },
+    );
+    expect(onlyVolume?.volumeKg).toBeCloseTo(400 / LB, 6);
+    expect(neither?.volumeKg).toBeNull();
+    expect(zero?.volumeKg).toBeNull();
+  });
+
+  test('the warm-up flag reads true / false, and the 1 / 0 older notes recorded; anything else is no value', () => {
+    expect(sets({ warmUp: true }, { warmUp: false }, { warmUp: 1 }, { warmUp: 0 }, { warmUp: 'yes' }, {}).map((s) => s.warmUp)).toEqual([
+      true,
+      false,
+      true,
+      false,
+      null,
+      null,
+    ]);
+  });
+
+  test('every set field the reader reads is a key real Tonal sets carry', () => {
+    const read = Object.values(SET_FIELDS).flat();
+    expect(read.filter((name) => !(REAL_TONAL_SET_KEYS as readonly string[]).includes(name))).toEqual([]);
+    // The guessed name the reader once read is not one of them.
+    expect(REAL_TONAL_SET_KEYS as readonly string[]).not.toContain('weight');
+  });
+
+  test("the fake's sets use the real names and types: no `weight` key, a boolean `warmUp`", () => {
+    const all = fakeTonal({ workouts: 3 }).state.activities.flatMap((a) => a.workoutSetActivity as Record<string, unknown>[]);
+    expect(all.length).toBeGreaterThan(0);
+    for (const s of all) {
+      expect(Object.keys(s)).not.toContain('weight');
+      expect(typeof s.warmUp).toBe('boolean');
+    }
+  });
+});
+
+describe('workouts stored before the set fields were corrected', () => {
+  test("are rebuilt at startup from their raw records, in a database from before the volume column, with no sign-in or sync", () => {
+    const dir = tempDir();
+    // A database as the earlier release left it: `strength_sets` with no `volume_kg`, and a stale
+    // row with no weight for a stored activity.
+    const old = new Database(join(dir, 'app.db'), { create: true });
+    old.run(`CREATE TABLE strength_sets (
+      source TEXT NOT NULL, activity_id TEXT NOT NULL, position INTEGER NOT NULL, movement_id TEXT NOT NULL,
+      started_at TEXT NOT NULL, weight_kg REAL, reps INTEGER, one_rep_max_kg REAL,
+      PRIMARY KEY (source, activity_id, position))`);
+    old.run(
+      "INSERT INTO strength_sets VALUES ('tonal', 'act-old', 0, 'mv-bench', '2026-06-01T17:00:00.000Z', NULL, 10, 36.287)",
+    );
+    old.close();
+    const db = openDb(dir);
+    const payload = {
+      id: 'act-old',
+      workoutId: 'wk-1',
+      beginTime: '2026-06-01T17:00:00.000Z',
+      totalDuration: 2700,
+      totalVolume: 1000,
+      workoutSetActivity: [{ movementId: 'mv-bench', avgWeight: 50, repCount: 10, totalOnMachineVolume: 1000, oneRepMax: 80, warmUp: true }],
+    };
+    upsertRaw(db, { source: 'tonal', kind: 'workout_activity', vendorId: 'act-old', payload, fetchedAt: NOW });
+    let fetched = false;
+    const before = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      fetched = true;
+      throw new Error('no fetch at startup');
+    }) as unknown as typeof fetch;
+    try {
+      rebuildFromRaw(db, () => NOW);
+    } finally {
+      globalThis.fetch = before;
+    }
+    expect(fetched).toBe(false);
+    expect(db.query('SELECT count(*) AS n FROM connections').get()).toEqual({ n: 0 });
+    expect(db.query("SELECT movement_id, weight_kg, volume_kg, reps, one_rep_max_kg FROM strength_sets WHERE activity_id = 'act-old'").all()).toEqual([
+      {
+        movement_id: 'mv-bench',
+        weight_kg: expect.closeTo(50 / LB, 6),
+        volume_kg: expect.closeTo(1000 / LB, 6),
+        reps: 10,
+        one_rep_max_kg: expect.closeTo(80 / LB, 6),
+      },
+    ]);
   });
 });
 

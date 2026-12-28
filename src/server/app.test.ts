@@ -380,7 +380,7 @@ describe('movements', () => {
     upsertMovement(db, { source: 'tonal', vendorId: 'bench', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
     for (const [daysAgo, kg] of [[40, 20], [10, 25]] as const) {
       const startedAt = new Date(NOW.getTime() - daysAgo * 86_400_000).toISOString();
-      replaceStrengthSets(db, 'tonal', `act-${daysAgo}`, [{ movementId: 'bench', startedAt, weightKg: kg - 5, reps: 10, oneRepMaxKg: kg }]);
+      replaceStrengthSets(db, 'tonal', `act-${daysAgo}`, [{ movementId: 'bench', startedAt, weightKg: kg - 5, volumeKg: (kg - 5) * 20, reps: 10, oneRepMaxKg: kg }]);
     }
     return createApp(ctxFor(db));
   }

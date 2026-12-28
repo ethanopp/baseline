@@ -26,7 +26,7 @@ export type TonalSetRow = {
   reps: number | null;
   /** Shown as "done/target" in the reps column; never a column of its own. */
   targetReps: number | null;
-  /** Weight × reps; null unless the set has both. */
+  /** Tonal's own set volume (tonal.ts `SET_FIELDS.volume`); null when Tonal gave none. */
   volumeKg: number | null;
   oneRepMaxKg: number | null;
   repsInReserve: number | null;
@@ -103,7 +103,7 @@ const row = (s: TonalSet): TonalSetRow => ({
   weightKg: s.weightKg,
   reps: s.reps,
   targetReps: s.targetReps,
-  volumeKg: s.weightKg !== null && s.reps !== null ? s.weightKg * s.reps : null,
+  volumeKg: s.volumeKg,
   oneRepMaxKg: s.oneRepMaxKg,
   repsInReserve: s.repsInReserve,
   rangeOfMotion: s.rangeOfMotion,

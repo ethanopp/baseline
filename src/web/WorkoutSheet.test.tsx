@@ -188,7 +188,7 @@ describe("a workout's sheet", () => {
     expect(first).not.toContain('last time');
     // A tile with no value is left out, never shown as 0.
     const bare = text(render({ ...LIFT, sections: [{ ...TONAL, tiles: { ...TONAL.tiles, work: null, reps: null } }] }));
-    expect(bare).toContain('Duration 45 min Volume 1000.0 kg Sets 2 Exercises 1 Compact view');
+    expect(bare).toContain("Duration 45 min Volume 1000.0 kg Sets 2 Exercises 1 Weight is Tonal's average per cable. Compact view");
   });
 
   test('an exercise shows its sets, best weight and one-rep max, and its table has only the columns given, in the person\'s units', () => {
@@ -207,6 +207,14 @@ describe("a workout's sheet", () => {
     const minimal = render({ ...LIFT, sections: [{ ...TONAL, columns: ['weight', 'reps', 'volume', 'oneRepMax'] }] });
     const minHead = [...(minimal.match(/<thead>(.*?)<\/thead>/s)?.[1] ?? '').matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1]);
     expect(minHead).toEqual(['Set', 'Weight (kg)', 'Reps', 'Volume (kg)', '1RM (kg)']);
+  });
+
+  test("the sheet says once that weight is Tonal's average per cable, and not at all when no set has a weight", () => {
+    const note = "Weight is Tonal's average per cable.";
+    const two = { ...TONAL, exercises: [TONAL.exercises[0]!, { ...TONAL.exercises[0]!, movementId: 'mv-row', name: 'Row' }] };
+    expect(text(render({ ...LIFT, sections: [two] })).split(note)).toHaveLength(2);
+    const noWeight = { ...two, columns: TONAL.columns.filter((c) => c !== 'weight') };
+    expect(text(render({ ...LIFT, sections: [noWeight] }))).not.toContain(note);
   });
 
   test('a Peloton part shows one chart per metric it reported, labelled, with average, peak and its length', () => {

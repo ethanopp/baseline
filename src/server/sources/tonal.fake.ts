@@ -1,7 +1,7 @@
 /**
  * A fake Tonal for tests: its Auth0 token endpoint and every API endpoint the adapter calls, in
- * memory. Per-set names and shapes follow the owner's real data (see docs/tonal-field-note.md);
- * `timeUnderTension` is the one per-set name only the fake uses. Other shapes follow toneget's
+ * memory. Per-set names and shapes follow the owner's real data (`tonal.set-keys.ts` and
+ * docs/tonal-field-note.md); `timeUnderTension` is the one per-set name only the fake uses. Other shapes follow toneget's
  * README sample (`totalVolume` in pounds; strength-score regions with `familyActivity`); movements
  * follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`, `offMachineAccessory`) and
  * muscle readiness its `TonalMuscleReadiness` (one object of eleven muscle names to 0–100); the
@@ -89,11 +89,14 @@ function set(activityId: string, i: number, movementId: string): Item {
   const s: Item = {
     id: `${activityId}-set-${i}`,
     movementId,
-    weight: 60 + i * 5,
+    // Per cable, so with two cables Tonal's own volume is about twice `avgWeight` × `repCount`.
+    // The last set reads 0 (no weight); the third has only `volume`, no on-machine figure.
+    avgWeight: i === 3 ? 0 : 60 + i * 5,
     repCount: 10,
+    [i === 2 ? 'volume' : 'totalOnMachineVolume']: 2 * (60 + i * 5) * 10,
     oneRepMax: 80 + i * 5,
     // Real names and shapes (field note): every set has these; -1 is "not measured".
-    warmUp: i === 0 ? 1 : 0,
+    warmUp: i === 0,
     weightControlMode: 0,
     inconsistencyScore: -1,
     beginTime: FAKE_TONAL_NEWEST,

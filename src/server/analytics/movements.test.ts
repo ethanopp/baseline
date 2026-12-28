@@ -32,6 +32,7 @@ function workout(db: Database, movementId: string, daysAgo: number, sets: Set[])
       movementId,
       startedAt: noon(daysAgo).toISOString(),
       weightKg: s.weightKg ?? null,
+      volumeKg: null,
       reps: 10,
       oneRepMaxKg: s.oneRepMaxKg ?? null,
     })),

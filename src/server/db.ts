@@ -170,6 +170,7 @@ export function openDb(dir: string): Database {
     one_rep_max_kg REAL,
     PRIMARY KEY (source, activity_id, position)
   )`);
+  addColumnIfMissing(db, 'strength_sets', 'volume_kg', 'REAL');
   db.run('CREATE INDEX IF NOT EXISTS strength_sets_movement ON strength_sets (source, movement_id, started_at)');
   // What a source says about each movement, built from raw records by its normalizer.
   db.run(`CREATE TABLE IF NOT EXISTS movements (
@@ -383,6 +384,8 @@ export type StrengthSet = {
   /** The workout's start, ISO-8601 UTC. */
   startedAt: string;
   weightKg: number | null;
+  /** The source's own volume for this set, kg; null when it gives none. Never derived from weight × reps. */
+  volumeKg: number | null;
   reps: number | null;
   /** The source's own estimated one-rep max for this set, when it gives one. */
   oneRepMaxKg: number | null;
@@ -395,8 +398,8 @@ export type StrengthSet = {
 export function replaceStrengthSets(db: Database, source: string, activityId: string, sets: readonly StrengthSet[]): void {
   db.query('DELETE FROM strength_sets WHERE source = ? AND activity_id = ?').run(source, activityId);
   const insert = db.query(
-    `INSERT INTO strength_sets (source, activity_id, position, movement_id, started_at, weight_kg, reps, one_rep_max_kg)
-     VALUES ($source, $activityId, $position, $movementId, $startedAt, $weightKg, $reps, $oneRepMaxKg)`,
+    `INSERT INTO strength_sets (source, activity_id, position, movement_id, started_at, weight_kg, volume_kg, reps, one_rep_max_kg)
+     VALUES ($source, $activityId, $position, $movementId, $startedAt, $weightKg, $volumeKg, $reps, $oneRepMaxKg)`,
   );
   sets.forEach((s, position) => insert.run({ source, activityId, position, ...s }));
 }

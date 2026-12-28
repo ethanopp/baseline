@@ -87,7 +87,14 @@ function tonal(db: Database) {
   const w = workout(db, 'tonal', 3, 2400, 2000);
   upsertMovement(db, { source: 'tonal', vendorId: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
   upsertMovement(db, { source: 'tonal', vendorId: 's', name: 'Squat', muscleGroups: ['Quads'], equipment: null });
-  const set = (movementId: string, weightKg: number) => ({ movementId, startedAt: noon(3).toISOString(), weightKg, reps: 10, oneRepMaxKg: null });
+  const set = (movementId: string, weightKg: number) => ({
+    movementId,
+    startedAt: noon(3).toISOString(),
+    weightKg,
+    volumeKg: weightKg * 10,
+    reps: 10,
+    oneRepMaxKg: null,
+  });
   replaceStrengthSets(db, 'tonal', w, [set('b', 30), set('b', 30), set('b', 30), set('s', 110)]);
 }
 

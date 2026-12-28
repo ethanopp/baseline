@@ -39,6 +39,7 @@ export function seedCharts(db: Database): void {
         movementId: m.id,
         startedAt,
         weightKg: m.startKg + w * 0.5,
+        volumeKg: (m.startKg + w * 0.5) * 16,
         reps: 8,
         oneRepMaxKg: (m.startKg + w * 0.5) * 1.25,
       })),

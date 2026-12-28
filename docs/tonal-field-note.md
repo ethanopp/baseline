@@ -1,6 +1,6 @@
 # Tonal field note
 
-**Source of these facts: the fake (`src/server/sources/tonal.fake.ts`) and toneget's code and README sample, except the per-set field names and value shapes, which were checked on the owner's real data (names and shapes only, no values copied).** The movement's equipment fields follow the community client ts-tonal-client's movement type (https://github.com/dlwiest/ts-tonal-client, `src/types/movements.ts`), marked "community client" below. Every "present" below means "present in toneget's sample or code"; every "fake only" means a field name Baseline guessed and the fake serves, which a real sync must confirm or correct. Field names are read in one place, the readers in `src/server/sources/tonal.ts` (per-set names in its `SET_FIELDS` table), so a correction lands there.
+**Source of these facts: the fake (`src/server/sources/tonal.fake.ts`) and toneget's code and README sample, except the per-set field names and value types, which come from the owner's real data: the names are the recorded key list `src/server/sources/tonal.set-keys.ts` (names only, no values copied), and a test fails if the reader reads a set field not on it.** The movement's equipment fields follow the community client ts-tonal-client's movement type (https://github.com/dlwiest/ts-tonal-client, `src/types/movements.ts`), marked "community client" below. Every "present" below means "present in toneget's sample or code"; every "fake only" means a field name Baseline guessed and the fake serves, which a real sync must confirm or correct. Field names are read in one place, the readers in `src/server/sources/tonal.ts` (per-set names in its `SET_FIELDS` table), so a correction lands there.
 
 Tonal has no public API. Baseline signs in the way Tonal's app does (Auth0 password grant against `tonal.auth0.com` with Tonal's public client id and scope `openid profile email offline_access`), as toneget does (https://github.com/curlrequests/toneget, MIT). The password is used once; only the refresh token is stored. API calls carry the id token. toneget never refreshes, so whether Auth0 rotates the refresh token is unknown: Baseline keeps the old one when no new one comes back.
 
@@ -22,7 +22,7 @@ Everything is stored as received in `raw_records` (`source = 'tonal'`). These ki
 From those, each sync also rebuilds:
 - `workout_summaries`: one common record per activity, kind `Strength training`, typed `strength`.
 - `daily_scores.strength_score`: the overall score, the last history entry of each server-local day.
-- `strength_sets`: one row per set with a `movementId` (movement, the activity's start, weight and estimated one-rep max in kg, reps), replaced per activity.
+- `strength_sets`: one row per set with a `movementId` (movement, the activity's start, weight (per cable), Tonal's set volume and estimated one-rep max in kg, reps), replaced per activity. Warm-up sets are stored like any other.
 - `movements`: one row per movement record (name, `muscleGroups` as a JSON array, `[]` when absent, equipment: on the machine (`onMachine`), the attachment `onMachineInfo.accessory`, else `Machine`; then any `offMachineAccessory`, joined with `, `, as in `Handles, Bench`; null off the machine with no accessory).
 - `daily_scores.strength_upper`, `strength_lower`, `strength_core`: the region scores from the same entry as the overall one.
 - `muscle_scores`: each muscle's current score and region (upper, lower or core), from `strength_score_current`, replaced whole on each sync. Muscles under any other region (such as `Overall`) are skipped; with no current record the old rows stay.
@@ -37,7 +37,8 @@ Deletions: Tonal stops listing a workout the person deletes, and only a read of 
 | Field | Status | Where |
 | --- | --- | --- |
 | Movement | present | set `movementId` |
-| Weight (lb) | present | set `weight` |
+| Weight (lb) | present (real data) | set `avgWeight`, Tonal's average resistance **per cable**; 0 or less means no value. `baseWeight`, `minWeight` and `maxWeight` are present but not read |
+| Set volume (lb) | present (real data) | set `totalOnMachineVolume`, else `volume` when it is absent (ts-tonal-client's fallback). Tonal's own figure, which adds up to the workout's `totalVolume`; never `avgWeight` × `repCount`, since weight is per cable. Per-set `totalVolume` is present but not read |
 | Reps | present | set `repCount` |
 | Estimated one-rep max | present | set `oneRepMax` |
 | Range of motion | present (real data) | set `rom`, a number; 0 means not measured (read as no value). Unit unconfirmed: shown as received, with no unit |
@@ -45,7 +46,7 @@ Deletions: Tonal stops listing a workout the person deletes, and only a read of 
 | Time under tension | fake only | set `timeUnderTension` (not read) |
 | Reps in reserve | present (real data) | set `repsInReserve`, a decimal or null |
 | Target reps | present (real data) | set `prescribedReps`; absent on some sets |
-| Warm-up flag | present (real data) | set `warmUp`, 0 or 1 |
+| Warm-up flag | present (real data) | set `warmUp`, a boolean (1 / 0 also accepted) |
 | Mode (eccentric, chains, …) | present, not read | set `weightControlMode`, a numeric code of unknown meaning; no mode is shown |
 | Effort percent | none | Tonal's sets have no effort percent |
 | Work | present (real data) | set `totalConcentricWork`, a number; 0 means not measured (read as no value). Unit unconfirmed: shown with no unit |
@@ -68,20 +69,22 @@ Deletions: Tonal stops listing a workout the person deletes, and only a read of 
 ## Is it enough?
 
 - **Strength page** (score tiles, region and muscle scores): yes, if the real data matches toneget. Tiles and charts from `strength_score_history` (`overall`, `upper`, `lower`, `core`), the muscle ranking from `strength_score_current`. The history date field is the open question. With no current record there is no ranking; the tiles still show.
-- **Volume by muscle group** (Strength page): from `strength_sets` (`weight` × `repCount`) and `movements`. Each movement's volume counts once, toward its first listed muscle group, so the breakdown adds up to the sets' total. When any movement in the range has no muscle group (the movements endpoint is missing or names none), the page breaks volume down by movement instead, named by the movement id when there is no name. It may not equal the activity's `totalVolume`, which the Volume figure shows.
-- **Movements page** (best value per movement): yes. Built from `strength_sets` and `movements` by `analytics/movements.ts`. The value is decided per movement over all its stored sets: Tonal's `oneRepMax` when any set of that movement has one, else the heaviest `weight`; a workout's value is the highest among its sets. `oneRepMax` is assumed to be in pounds like `weight` (unconfirmed). Every set counts, warm-ups too: the warm-up flag is `warmUp`, and whether to skip warm-up sets is undecided. Movement names, muscle groups and equipment need the movements endpoint; without a movement record the row shows `Movement <id>` and no muscle group.
+- **Volume by muscle group** (Strength page): from each set's stored volume in `strength_sets` (Tonal's own figure, not `avgWeight` × `repCount`) and `movements`. Each movement's volume counts once, toward its first listed muscle group, so the breakdown adds up to the sets' total. When any movement in the range has no muscle group (the movements endpoint is missing or names none), the page breaks volume down by movement instead, named by the movement id when there is no name. It may not equal the activity's `totalVolume`, which the Volume figure shows.
+- **Movements page** (best value per movement): yes. Built from `strength_sets` and `movements` by `analytics/movements.ts`. The value is decided per movement over all its stored sets: Tonal's `oneRepMax` when any set of that movement has one, else the heaviest `avgWeight` (per cable); a workout's value is the highest among its sets. `oneRepMax` is assumed to be in pounds like `avgWeight` (unconfirmed). Every set counts here, warm-ups too. Movement names, muscle groups and equipment need the movements endpoint; without a movement record the row shows `Movement <id>` and no muscle group.
 - **Soreness map** (sets per muscle): only if the movements endpoint exists and carries muscle groups: sets give `movementId`, and the muscles come from the movement record. The normalizer writes every set to the common `workout_sets` table with its movement's `muscleGroups` as Tonal named them; they are read into Baseline's muscles through `muscleOf` (`src/server/muscles.ts`, where a name real data uses is added as an alias, and the owner's choices in Settings' Muscle names win). A name neither knows is not counted, and Settings flags it. Without the endpoint the sets have no muscles, and the map estimates Tonal workouts like any other (shown as "estimated" in its drill-down).
 
-- **Workout detail sheet** (choosing a Tonal workout in Workout History): from the stored `workout_activity` payloads, read by `readTonalActivity` in `tonal.ts` and loaded by `analytics/tonal-activities.ts`, the one place a view reads Tonal's raw activities, only those with a workout record Tonal still lists (Effort by movement reuses it). "How many times" and "last time" key on the activity's `workoutId`; an activity without one has neither. Tiles: duration, `totalVolume`, the sum of set work, sets, reps and distinct movements. The per-set columns are warm-up, weight, reps (done/target), volume, 1RM, RIR, ROM, peak power and work. The table shows a column only when some set of that workout has the field, so a field Tonal does not send, or sends as "not measured", gives no column and no zero. A unit that is not confirmed is not shown: ROM, peak power and work are bare numbers. Warm-up sets are marked, and still counted everywhere.
+- **Workout detail sheet** (choosing a Tonal workout in Workout History): from the stored `workout_activity` payloads, read by `readTonalActivity` in `tonal.ts` and loaded by `analytics/tonal-activities.ts`, the one place a view reads Tonal's raw activities, only those with a workout record Tonal still lists (Effort by movement reuses it). "How many times" and "last time" key on the activity's `workoutId`; an activity without one has neither. Tiles: duration, `totalVolume`, the sum of set work, sets, reps and distinct movements. The per-set columns are warm-up, weight, reps (done/target), volume, 1RM, RIR, ROM, peak power and work. Volume is Tonal's own per set (the exercise total adds those); weight is per cable, which the sheet says once in a line above the exercises. The table shows a column only when some set of that workout has the field, so a field Tonal does not send, or sends as "not measured", gives no column and no zero. A unit that is not confirmed is not shown: ROM, peak power and work are bare numbers. Warm-up sets are marked, and counted everywhere except Effort by movement.
 - **Effort by movement** (Movements page): from the same activities, through `analytics/effort-by-movement.ts`, using each set's `repsInReserve` and `warmUp` as `SET_FIELDS` reads them. Over the last 30 days, a set counts when it has a movement and an estimate and is not a warm-up; the zone cutoffs (easy at 4 or more reps in reserve, optimal from 1, max below), the room-to-push share and the window are in `analytics/effort-zones.ts`. The figures sit under each movement's row in the Movements card; with no counted set the rows show no effort. Warm-ups are left out here only; they still count everywhere else.
 
 ## To confirm on the first real sync
 
 Run each against `data/app.db` and fix the readers in `tonal.ts`, the fake and this note to match.
 
+Read a value's type with `json_type`, as in `SELECT json_type(s.value, '$.warmUp') …`, never from a query's printed value: SQLite prints JSON `true` / `false` as `1` / `0`, which is how the warm-up flag was once recorded wrongly as a number (issue #81, corrected in #141).
+
 - [x] Is the workout list newest first? No: oldest first (observed 2026-12-28).
   `SELECT vendor_id, json_extract(payload, '$.beginTime') FROM raw_records WHERE source = 'tonal' AND kind = 'workout_activity' ORDER BY rowid LIMIT 5;`
-- [x] What fields does a set have? Checked on the owner's data (see the fields table): `prescribedReps`, `warmUp`, `rom`, `maxConPower`, `totalConcentricWork`, `repsInReserve`, `weightControlMode`, `inconsistencyScore`; no effort percent. Still open:
+- [x] What fields does a set have? Checked on the owner's data (see the fields table): `prescribedReps`, `warmUp`, `rom`, `maxConPower`, `totalConcentricWork`, `repsInReserve`, `weightControlMode`, `inconsistencyScore`, and (key list of 2026-12-27) `avgWeight`, `baseWeight`, `minWeight`, `maxWeight`, `volume`, `totalVolume`, `totalOnMachineVolume`, but no `weight`; no effort percent. The names are kept in `src/server/sources/tonal.set-keys.ts`. Still open:
   - the units of `rom`, `maxConPower` and `totalConcentricWork` (shown with no unit until known);
   - what each `weightControlMode` code means (not read until known);
   - the name of time under tension, if Tonal sends it;
@@ -89,9 +92,9 @@ Run each against `data/app.db` and fix the readers in `tonal.ts`, the fake and t
   `SELECT DISTINCT j.key FROM raw_records, json_each(json_extract(payload, '$.workoutSetActivity[0]')) j WHERE source = 'tonal' AND kind = 'workout_activity';`
   A set's first entry may not carry every key; to see every key any set has:
   `SELECT DISTINCT j.key FROM raw_records, json_each(json_extract(payload, '$.workoutSetActivity')) s, json_each(s.value) j WHERE source = 'tonal' AND kind = 'workout_activity';`
-- [ ] Is `oneRepMax` in pounds, like `weight`? Compare it with the heaviest weight of the same set (a one-rep max well below it means it is not):
-  `SELECT json_extract(s.value, '$.movementId'), json_extract(s.value, '$.weight'), json_extract(s.value, '$.repCount'), json_extract(s.value, '$.oneRepMax') FROM raw_records, json_each(json_extract(payload, '$.workoutSetActivity')) s WHERE source = 'tonal' AND kind = 'workout_activity' LIMIT 20;`
-- [ ] Should the normalizer skip warm-up sets? The flag is found (`warmUp`, 0 or 1); today warm-ups are marked in the sheet and counted everywhere.
+- [ ] Is `oneRepMax` in pounds, like `avgWeight`? Compare it with the weight of the same set (a one-rep max well below it means it is not):
+  `SELECT json_extract(s.value, '$.movementId'), json_extract(s.value, '$.avgWeight'), json_extract(s.value, '$.repCount'), json_extract(s.value, '$.oneRepMax') FROM raw_records, json_each(json_extract(payload, '$.workoutSetActivity')) s WHERE source = 'tonal' AND kind = 'workout_activity' LIMIT 20;`
+- [x] Should the normalizer skip warm-up sets? No: warm-ups (`warmUp`, a boolean) count everywhere except Effort by movement, and the sheet marks them.
 - [ ] What fields does an activity have (end time, duration, calories, heart rate)?
   `SELECT DISTINCT j.key FROM raw_records, json_each(payload) j WHERE source = 'tonal' AND kind = 'workout_activity';`
 - [ ] Does the movements endpoint exist, and does it carry muscle groups?

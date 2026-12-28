@@ -32,13 +32,14 @@ const TONAL = ['tonal'] as const;
 /** A set as Tonal stores it, under the names tonal.ts reads. */
 const set = (movementId: string, repsInReserve: number | null, extra: Record<string, unknown> = {}) => ({
   movementId,
-  weight: 50,
+  avgWeight: 50,
   repCount: 10,
+  warmUp: false,
   ...(repsInReserve === null ? {} : { repsInReserve }),
   ...extra,
 });
-/** A warm-up set, flagged as Tonal does (`warmUp` 1). */
-const warmUp = (movementId: string, repsInReserve: number) => set(movementId, repsInReserve, { warmUp: 1 });
+/** A warm-up set, flagged as Tonal does (`warmUp` true). */
+const warmUp = (movementId: string, repsInReserve: number) => set(movementId, repsInReserve, { warmUp: true });
 
 /** One stored activity starting at noon, server-local, `daysAgo` days before today. */
 function activity(db: Database, id: string, daysAgo: number, sets: Record<string, unknown>[]) {
@@ -101,7 +102,7 @@ describe('effort by movement', () => {
       warmUp('mv-bench', 0),
       warmUp('mv-warm', OPTIMAL_MIN_RIR),
       set('mv-none', null),
-      { weight: 50, repCount: 10, repsInReserve: 0 },
+      { avgWeight: 50, repCount: 10, warmUp: false, repsInReserve: 0 },
     ]);
     activity(db, 'a2', 1, [set('mv-none', null), warmUp('mv-bench', 0)]);
     expect(rows(db)).toEqual([

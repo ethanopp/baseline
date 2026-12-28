@@ -156,7 +156,7 @@ function training(
   );
   const inSources = `source IN (${connected.map(() => '?').join(', ')})`;
   // Only the sets of the counted workouts above (dayOf), so an unticked kind's sets drop out too.
-  // Each workout's volume (weight × reps) per movement, counted once, toward the movement's primary
+  // Each workout's volume (each set's stored volume, as its source reports it) per movement, counted once, toward the movement's primary
   // (first listed) muscle group, so a breakdown by muscle group adds up to the sets' total.
   const movements = db
     .query<
@@ -164,9 +164,9 @@ function training(
       string[]
     >(
       `SELECT s.source, s.activity_id AS vendorId, s.movement_id AS movementId, m.name AS movement,
-         json_extract(m.muscle_groups, '$[0]') AS muscleGroup, SUM(s.weight_kg * s.reps) AS volumeKg
+         json_extract(m.muscle_groups, '$[0]') AS muscleGroup, SUM(s.volume_kg) AS volumeKg
        FROM strength_sets s LEFT JOIN movements m ON m.source = s.source AND m.vendor_id = s.movement_id
-       WHERE s.${inSources} AND s.weight_kg IS NOT NULL AND s.reps IS NOT NULL
+       WHERE s.${inSources} AND s.volume_kg IS NOT NULL
        GROUP BY s.source, s.activity_id, s.movement_id`,
     )
     .all(...connected)
