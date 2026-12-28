@@ -318,7 +318,7 @@ describe('connecting Oura', () => {
     await connect(app, 'good-code', 'oura');
     await syncEnded(app, 'oura');
     const all = await list();
-    expect(all.workouts.map((w) => [w.id, w.name, w.workoutType, w.durationS, w.sourceLabel])).toEqual([
+    expect(all.workouts.map((w) => [w.id, w.name, w.workoutType, w.durationS, w.sources[0]?.label])).toEqual([
       ['oura:w-lift', 'Upper body', 'strength', 3000, 'Oura'],
       ['oura:w-run', 'Running', 'cardio', 2700, 'Oura'],
       ['oura:w-yoga', 'Yoga', 'other', 1800, 'Oura'],
