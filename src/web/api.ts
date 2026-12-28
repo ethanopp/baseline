@@ -1,7 +1,7 @@
 import { keepPreviousData, QueryClient, queryOptions } from '@tanstack/react-query';
 import type { ActivityYear } from '../server/analytics/activity';
 import type { BodyPage } from '../server/analytics/body';
-import type { CardioEffort, CardioPage } from '../server/analytics/cardio';
+import type { CardioEffort, CardioPage, CardioSignals } from '../server/analytics/cardio';
 import type { EffortByMovement } from '../server/analytics/effort-by-movement';
 import type { MeasureId, MeasureSources } from '../server/analytics/measures';
 import type { MovementProgress, MovementRow } from '../server/analytics/movements';
@@ -140,6 +140,7 @@ export const queries = {
   kpis: read<KpiSection[]>('kpis', '/api/kpis'),
   cardioEffort: read<CardioEffort | null>('cardioEffort', '/api/cardio-effort'),
   cardio: read<CardioPage>('cardio', '/api/cardio'),
+  cardioSignals: read<CardioSignals | null>('cardioSignals', '/api/cardio-signals'),
   activity: read<ActivityYear | null>('activity', '/api/activity'),
   strength: read<StrengthPage>('strength', '/api/strength'),
   body: read<BodyPage>('body', '/api/body'),

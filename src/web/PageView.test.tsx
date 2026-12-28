@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
-import { cardioFigures } from '../server/analytics/cardio';
+import { cardioFigures, cardioSignalFigures } from '../server/analytics/cardio';
 import type { Settings } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import { createQueryClient, queries } from './api';
@@ -28,7 +28,7 @@ const EXPECTED: Record<PageId, string[]> = {
   // `movement` is asked for once the list names one to show.
   movements: ['effortByMovement', 'movement', 'movements', 'settings'],
   strength: ['settings', 'strength'],
-  cardio: ['cardio', 'cardioEffort', 'settings'],
+  cardio: ['cardio', 'cardioEffort', 'cardioSignals', 'settings'],
   workouts: ['settings', 'workouts'],
 };
 
@@ -134,11 +134,27 @@ test("the Cardio page shows the fitness trend beside the Overview's weekly effor
   expect(without).not.toContain('Cardio effort');
 });
 
+test('the Cardio page shows the body signals under the pair, before the personal bests, and leaves them out when the server says none', () => {
+  const client = createQueryClient();
+  const best = { key: 'running', label: 'Running', length: { by: 'km' as const, value: 5, label: '5 km' }, measure: 'pace' as const, value: 0.3, id: 'oura:r1', name: 'Morning run', day: '2026-12-20', opens: true };
+  client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), bests: [best] });
+  client.setQueryData(queries.cardioEffort.queryKey, null);
+  client.setQueryData(queries.settings.queryKey, settings);
+  const hrv = { values: [{ day: '2026-12-27', source: 'oura' as const, value: 44 }], sources: ['oura' as const] };
+  client.setQueryData(queries.cardioSignals.queryKey, cardioSignalFigures({ restingHeartRate: null, hrv, vo2Max: null }, '2026-12-27'));
+  const html = render(client, <PageView id="cardio" report={() => {}} />);
+  expect(html).toMatch(/^<div class="card-pair">.*aria-label="Fitness trend".*<\/div><section class="card body-card" aria-label="Body signals">.*aria-label="Personal bests"/);
+
+  client.setQueryData(queries.cardioSignals.queryKey, null);
+  expect(render(client, <PageView id="cardio" report={() => {}} />)).not.toContain('Body signals');
+});
+
 test('the Cardio page shows its personal bests under the pair, in the units of the settings', () => {
   const client = createQueryClient();
   const best = { key: 'running', label: 'Running', length: { by: 'km' as const, value: 5, label: '5 km' }, measure: 'pace' as const, value: 0.3, id: 'oura:r1', name: 'Morning run', day: '2026-12-20', opens: true };
   client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), bests: [best] });
   client.setQueryData(queries.cardioEffort.queryKey, null);
+  client.setQueryData(queries.cardioSignals.queryKey, null);
   client.setQueryData(queries.settings.queryKey, { ...settings, units: 'lb' });
   const html = render(client, <PageView id="cardio" report={() => {}} />);
   expect(html).toMatch(/<\/div><section class="card cardio" aria-label="Personal bests">/);

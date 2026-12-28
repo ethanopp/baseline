@@ -5,9 +5,20 @@ import { SOURCES, type SourceId } from '../sources';
 import { displayName, kindLabel } from '../workout-types';
 import { type MaxHeartRate, readSettings } from '../settings';
 import { heartRateEffort } from './cardio-zones';
+import {
+  type ChangeTone,
+  type DailyMeasureId,
+  type DailyValue,
+  MEASURES,
+  overridesIn,
+  reportingSources,
+  resolvedDailyValues,
+  toneOf,
+} from './measures';
 import { maxHrOn } from './muscles';
 import { percentChange } from './overview';
 import { RANGES, type Range, rangeSince } from './ranges';
+import { changeOver } from './strength';
 import { countedWorkouts, workoutKinds } from './workout-records';
 import { opensSheet } from './workouts';
 
@@ -430,4 +441,123 @@ export function cardioPage(db: Database, connected: readonly SourceId[], now: Da
     ...cardioFigures(rows, labels, localDate(now)),
     bests: personalBests(rows, labels).map((b) => ({ ...b, opens: opens(b.id) })),
   };
+}
+
+/** Calendar days in a body signal's trailing mean, the day itself included. A draft, to tune on real data. */
+export const SIGNAL_SMOOTHING_DAYS = 28;
+
+/** The body signals the Cardio page charts, in display order, with their unit. */
+export const SIGNALS = [
+  { measure: 'restingHeartRate', unit: 'bpm' },
+  { measure: 'hrv', unit: 'ms' },
+] as const satisfies readonly { measure: DailyMeasureId; unit: string }[];
+
+type DayValue = { day: string; value: number };
+
+/**
+ * Each reading's trailing mean: the mean of the readings from `days` − 1 days before it through
+ * its own day. Points fall only on days with a reading; a missed day is skipped, never 0. Oldest first.
+ */
+export function rollingMean(points: readonly DayValue[], days: number): DayValue[] {
+  let start = 0;
+  let sum = 0;
+  return points.map((p, i) => {
+    sum += p.value;
+    const from = addDays(p.day, -(days - 1));
+    for (; (points[start]?.day ?? p.day) < from; start++) sum -= points[start]?.value ?? 0;
+    return { day: p.day, value: sum / (i - start + 1) };
+  });
+}
+
+type SignalSource = { id: SourceId; label: string } | null;
+
+export type CardioSignal = {
+  id: DailyMeasureId;
+  label: string;
+  unit: (typeof SIGNALS)[number]['unit'];
+  /** The newest value's source, named only when two or more connected sources report it. */
+  source: SignalSource;
+  /** The last smoothed value. */
+  latest: number;
+  /** The SIGNAL_SMOOTHING_DAYS trailing mean, from the longest range's first day, oldest first. */
+  points: DayValue[];
+  /** Whole percent of the smoothed line per range (see changeOver); null when there is nothing to compare. */
+  change: Record<CardioRangeId, number | null>;
+  tone: ChangeTone;
+};
+
+export type Vo2Figure = {
+  /** The newest reading, as sent. */
+  latest: DayValue;
+  /** Whole percent of the readings per range (see changeOver). */
+  change: Record<CardioRangeId, number | null>;
+  source: SignalSource;
+};
+
+export type CardioSignals = {
+  ranges: CardioPage['ranges'];
+  /** One per SIGNALS measure a connected source reports. */
+  signals: CardioSignal[];
+  /** Null unless a connected source has sent VO2 max. */
+  vo2Max: Vo2Figure | null;
+};
+
+/** A measure's resolved values and the connected sources reporting it, best first; null when none does. */
+export type SignalSeries = { values: DailyValue[]; sources: SourceId[] } | null;
+
+const signalSource = (series: NonNullable<SignalSeries>): SignalSource => {
+  const winner = series.values.at(-1)?.source;
+  return winner && series.sources.length >= 2 ? { id: winner, label: sourceLabel(winner) } : null;
+};
+
+/** The body signals figures from each measure's resolved history; smoothing and change run on the whole history. */
+export function cardioSignalFigures(
+  series: Record<(typeof SIGNALS)[number]['measure'] | 'vo2Max', SignalSeries>,
+  today: string,
+): CardioSignals {
+  const ranges = CARDIO_RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) ?? today }));
+  const shownFrom = ranges.reduce((first, r) => (r.since < first ? r.since : first), today);
+  const changes = (points: readonly DayValue[]) =>
+    Object.fromEntries(ranges.map((r) => [r.id, changeOver(points, r.since)])) as Record<CardioRangeId, number | null>;
+  const signals = SIGNALS.flatMap(({ measure, unit }): CardioSignal[] => {
+    const s = series[measure];
+    const smoothed = s ? rollingMean(s.values, SIGNAL_SMOOTHING_DAYS) : [];
+    const latest = smoothed.at(-1);
+    if (!s || !latest) return [];
+    return [
+      {
+        id: measure,
+        label: MEASURES.find((m) => m.id === measure)?.label ?? measure,
+        unit,
+        source: signalSource(s),
+        latest: latest.value,
+        points: smoothed.filter((p) => p.day >= shownFrom),
+        change: changes(smoothed),
+        tone: toneOf(measure),
+      },
+    ];
+  });
+  const vo2 = series.vo2Max;
+  const newest = vo2?.values.at(-1);
+  const vo2Max =
+    vo2 && newest
+      ? { latest: { day: newest.day, value: newest.value }, change: changes(vo2.values), source: signalSource(vo2) }
+      : null;
+  return { ranges, signals, vo2Max };
+}
+
+/**
+ * The Cardio page's body signals: resting heart rate and HRV smoothed, and VO2 max, each resolved
+ * per day through the measure ranking from the connected sources that report it. Null, and the
+ * section absent, when no connected source reports any of them.
+ */
+export function cardioSignals(db: Database, connected: readonly SourceId[], now: Date): CardioSignals | null {
+  const overrides = overridesIn(db);
+  const seriesOf = (id: DailyMeasureId): SignalSeries => {
+    const order = reportingSources(db, id, connected, overrides);
+    return order.length === 0 ? null : { values: resolvedDailyValues(db, id, order), sources: order };
+  };
+  const series = { restingHeartRate: seriesOf('restingHeartRate'), hrv: seriesOf('hrv'), vo2Max: seriesOf('vo2Max') };
+  if (Object.values(series).every((s) => s === null)) return null;
+  return cardioSignalFigures(series, localDate(now));
 }

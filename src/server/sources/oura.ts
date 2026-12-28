@@ -320,7 +320,11 @@ class Run {
   }
 }
 
-/** Rebuild Oura's daily scores and steps and its workout summaries from its raw records; idempotent. */
+/**
+ * Rebuild Oura's daily scores, steps, resting heart rate, HRV and VO2 max and its workout
+ * summaries from its raw records; idempotent. A night's resting heart rate and HRV come from its
+ * `long_sleep` period (the longest when a day has several): a nap's lowest heart rate is not resting.
+ */
 function normalize(db: Database): void {
   const raw = (kind: string) =>
     db
@@ -339,6 +343,18 @@ function normalize(db: Database): void {
     }
     for (const doc of raw('daily_activity')) {
       if (typeof doc.day === 'string') upsertDailyScores(db, { source: SOURCE, day: doc.day, steps: num(doc.steps) });
+    }
+    const nights = new Map<string, Item>();
+    for (const doc of raw('sleep')) {
+      if (doc.type !== 'long_sleep' || typeof doc.day !== 'string') continue;
+      const kept = nights.get(doc.day);
+      if (!kept || (num(doc.total_sleep_duration) ?? -1) > (num(kept.total_sleep_duration) ?? -1)) nights.set(doc.day, doc);
+    }
+    for (const [day, doc] of nights) {
+      upsertDailyScores(db, { source: SOURCE, day, restingHr: num(doc.lowest_heart_rate), hrv: num(doc.average_hrv) });
+    }
+    for (const doc of raw('vO2_max')) {
+      if (typeof doc.day === 'string') upsertDailyScores(db, { source: SOURCE, day: doc.day, vo2Max: num(doc.vo2_max) });
     }
     for (const w of raw('workout')) {
       const start = Date.parse(String(w.start_datetime));

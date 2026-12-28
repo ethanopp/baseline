@@ -3,7 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addDays, openDb, upsertWorkoutSummary } from '../db';
+import { addDays, openDb, upsertDailyScores, upsertWorkoutSummary } from '../db';
 import { type MaxHeartRate, writeSettings } from '../settings';
 import { CARDIO_ZONES } from './cardio-zones';
 import { workoutHistory } from './workouts';
@@ -17,11 +17,16 @@ import {
   FITNESS_MIN_WORKOUTS,
   type FitnessMetricId,
   PERSONAL_BESTS,
+  SIGNAL_SMOOTHING_DAYS,
+  type SignalSeries,
   cardioEffort,
   cardioFigures,
   cardioPage,
   cardioScore,
   personalBests,
+  cardioSignalFigures,
+  cardioSignals,
+  rollingMean,
   statusOf,
   usualRange,
   weeklyEffort,
@@ -718,5 +723,106 @@ describe('cardioPage', () => {
     const p = cardioPage(fixture(), [], NOW);
     expect(p.types).toEqual([]);
     expect(Object.values(p.lines).flatMap((ms) => Object.values(ms).flat())).toEqual([]);
+  });
+});
+
+describe('rollingMean', () => {
+  test('each day averages the readings of the trailing window only; missed days are skipped, not 0', () => {
+    expect(SIGNAL_SMOOTHING_DAYS).toBe(28);
+    const points = [
+      { day: addDays(TODAY, -28), value: 100 },
+      { day: addDays(TODAY, -27), value: 50 },
+      { day: TODAY, value: 20 },
+    ];
+    // 28 days back is out of today's window, 27 days back is in; the 26 days between have no reading.
+    expect(rollingMean(points, 28)).toEqual([
+      { day: addDays(TODAY, -28), value: 100 },
+      { day: addDays(TODAY, -27), value: 75 },
+      { day: TODAY, value: 35 },
+    ]);
+    expect(rollingMean([], 28)).toEqual([]);
+  });
+});
+
+describe('cardioSignalFigures', () => {
+  /** A reading every day for 200 days up to today, `at(i)` on day i (0 the oldest). */
+  const daily = (at: (i: number) => number, source: SourceId = 'oura'): NonNullable<SignalSeries> => ({
+    values: Array.from({ length: 200 }, (_, i) => ({ day: addDays(TODAY, i - 199), source, value: at(i) })),
+    sources: [source],
+  });
+  const restingHr = daily((i) => 60 - i * 0.05);
+  const hrv = daily((i) => 40 + i * 0.1);
+
+  test('resting heart rate falling reads as better (inverted), HRV rising as better (normal)', () => {
+    const f = cardioSignalFigures({ restingHeartRate: restingHr, hrv, vo2Max: null }, TODAY);
+    const [rhr, h] = f.signals;
+    expect(rhr).toMatchObject({ id: 'restingHeartRate', label: 'Resting heart rate', unit: 'bpm', tone: 'inverted', source: null });
+    expect(h).toMatchObject({ id: 'hrv', label: 'HRV', unit: 'ms', tone: 'normal' });
+    expect(rhr?.change['90d']).toBeLessThan(0);
+    expect(h?.change['90d']).toBeGreaterThan(0);
+    // The last smoothed value: the mean of the last 28 days' readings (days 172..199).
+    expect(rhr?.latest).toBeCloseTo(60 - 0.05 * 185.5, 6);
+  });
+
+  test("a range's first point already averages the 27 days before the range", () => {
+    const f = cardioSignalFigures({ restingHeartRate: restingHr, hrv: null, vo2Max: null }, TODAY);
+    const since = f.ranges.find((r) => r.id === '90d')?.since ?? '';
+    expect(since).toBe(addDays(TODAY, -89));
+    const first = f.signals[0]?.points.find((p) => p.day >= since);
+    // Day 110 is the range's first day; its mean covers days 83..110.
+    expect(first).toEqual({ day: since, value: expect.closeTo(60 - 0.05 * 96.5, 6) });
+    // The chart holds the longest range: here the whole history, which is shorter.
+    expect(f.signals[0]?.points).toHaveLength(200);
+  });
+
+  test('VO2 max present: its newest reading as sent and its change; absent: null, the signals still there', () => {
+    const vo2Max: NonNullable<SignalSeries> = {
+      values: [
+        { day: addDays(TODAY, -120), source: 'oura', value: 40 },
+        { day: addDays(TODAY, -10), source: 'oura', value: 44 },
+      ],
+      sources: ['oura'],
+    };
+    const present = cardioSignalFigures({ restingHeartRate: restingHr, hrv, vo2Max }, TODAY);
+    expect(present.vo2Max).toEqual({
+      latest: { day: addDays(TODAY, -10), value: 44 },
+      change: { '30d': 10, '90d': 10, '1y': 10 },
+      source: null,
+    });
+    const absent = cardioSignalFigures({ restingHeartRate: restingHr, hrv, vo2Max: null }, TODAY);
+    expect(absent.vo2Max).toBeNull();
+    expect(absent.signals.map((s) => s.id)).toEqual(['restingHeartRate', 'hrv']);
+  });
+});
+
+describe('cardioSignals', () => {
+  test.each([
+    [[], false],
+    [['withings'], false],
+    [['oura'], true],
+    [['oura', 'withings'], true],
+  ] as [SourceId[], boolean][])('Oura rows only, connected %j: present is %p, never an error', (connected, present) => {
+    const db = tempDb();
+    upsertDailyScores(db, { source: 'oura', day: addDays(TODAY, -1), restingHr: 54, hrv: 42 });
+    upsertDailyScores(db, { source: 'oura', day: TODAY, restingHr: 52, hrv: 44 });
+    const s = cardioSignals(db, connected, NOW);
+    expect(s !== null).toBe(present);
+    if (s) {
+      expect(s.signals.map((x) => [x.id, x.latest])).toEqual([
+        ['restingHeartRate', 53],
+        ['hrv', 43],
+      ]);
+      expect(s.vo2Max).toBeNull();
+    }
+  });
+
+  test("Settings' measure order decides which source counts, and the source is named", () => {
+    const db = tempDb();
+    upsertDailyScores(db, { source: 'oura', day: TODAY, restingHr: 52 });
+    upsertDailyScores(db, { source: 'withings', day: TODAY, restingHr: 58 });
+    const connected: SourceId[] = ['oura', 'withings'];
+    expect(cardioSignals(db, connected, NOW)?.signals[0]).toMatchObject({ latest: 52, source: { id: 'oura' } });
+    writeSettings(db, { measureSources: { restingHeartRate: ['withings', 'oura'] } });
+    expect(cardioSignals(db, connected, NOW)?.signals[0]).toMatchObject({ latest: 58, source: { id: 'withings', label: 'Withings' } });
   });
 });

@@ -16,6 +16,7 @@ import { Body } from './Body';
 import { Cardio } from './Cardio';
 import { PersonalBestsCard } from './CardioBests';
 import { CardioEffortCard } from './CardioEffort';
+import { CardioSignalsCard } from './CardioSignals';
 import { Loaded, type Read } from './Loaded';
 import { MovementsPage } from './Movements';
 import { MuscleMapCard } from './MuscleMap';
@@ -118,11 +119,13 @@ function StrengthPageView() {
 
 /**
  * The fitness trend beside the Overview's weekly effort card, from the same cached read, then the
- * personal bests, whose names open a workout's sheet; absent when no workout qualifies.
+ * body signals, then the personal bests, whose names open a workout's sheet; each absent when it
+ * has nothing to show.
  */
 function CardioView({ report }: { report: Report }) {
   const cardio = useQuery(queries.cardio);
   const effort = useQuery(queries.cardioEffort);
+  const signals = useQuery(queries.cardioSignals);
   const settings = useQuery(queries.settings);
   const workout = useWorkoutSheet(report);
   return (
@@ -137,6 +140,11 @@ function CardioView({ report }: { report: Report }) {
           </Loaded>
         )}
       </div>
+      {signals.data !== null && (
+        <Loaded label="Body signals" results={[signals]}>
+          {(s) => s && <CardioSignalsCard data={s} />}
+        </Loaded>
+      )}
       {cardio.data?.bests.length !== 0 && (
         <Loaded label="Personal bests" results={[cardio, settings]}>
           {(c, s) => (

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { serveStatic } from 'hono/serve-static';
 import { EVENT_TYPES, recordEvent } from './db';
-import { cardioEffort, cardioPage } from './analytics/cardio';
+import { cardioEffort, cardioPage, cardioSignals } from './analytics/cardio';
 import { activity } from './analytics/activity';
 import { bodyPage } from './analytics/body';
 import { muscleMap, muscleNames } from './analytics/muscles';
@@ -125,6 +125,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   // The Overview's cardio effort chart; JSON null when no connected source reports effort.
   app.get('/api/cardio-effort', (c) => c.json(cardioEffort(db, connectedIds(), ctx.now())));
   app.get('/api/cardio', (c) => c.json(cardioPage(db, connectedIds(), ctx.now())));
+  // The Cardio page's body signals; JSON null when no connected source reports any of them.
+  app.get('/api/cardio-signals', (c) => c.json(cardioSignals(db, connectedIds(), ctx.now())));
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
   // The Strength page: every range's figures at once, from stored data only.
   app.get('/api/strength', (c) => c.json(strengthPage(db, connectedIds(), ctx.now())));
