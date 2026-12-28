@@ -1,16 +1,23 @@
-// `bun run fit`: whether the Cardio page fits one screen, measured offline in headless Chromium.
-// Builds the UI, seeds the fit fixture (src/server/analytics/cardio.fixture.ts) into a scratch
-// database, serves both on a free local port with every vendor call refused, and drives the
-// system's Chromium ($CHROMIUM, else chromium, chromium-browser or google-chrome) over the DevTools
-// protocol. Fails when the page scrolls down at 1440x900, for All or for one type, or sideways on a
-// 390 px phone. `--shots=DIR` also saves a screenshot of each view there.
+// `bun run fit`: whether the Cardio page and the Overview fit the screen and every chart fills its
+// box and shows its values, measured offline in headless Chromium. Builds the UI, seeds the fit
+// fixtures (src/server/analytics/cardio.fixture.ts, and charts.fixture.ts for the Movements chart
+// and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
+// call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
+// google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
+// for All or for one type; when the Overview scrolls down at 1440x900 or 2000x1650, or at 2000x1650
+// is narrower than the window or leaves its bottom empty; when a page scrolls sideways on a 390 px
+// phone; when any chart's drawing is not as wide as the chart; when hovering the Overview's cardio
+// chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
+// chart, or tapping one shows no values (or the wrong ones); or when the heatmap has no January
+// label. `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CONNECTED, NOW, seedCardio } from '../src/server/analytics/cardio.fixture';
+import { RIDE, seedCharts } from '../src/server/analytics/charts.fixture';
 import { createApp } from '../src/server/app';
 import { openDb } from '../src/server/db';
-import { ONE_SCREEN } from '../src/web/layout';
+import { LARGE_SCREEN, ONE_SCREEN } from '../src/web/layout';
 
 const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice('--shots='.length) ?? null;
 const scratch = mkdtempSync(join(tmpdir(), 'baseline-fit-'));
@@ -59,22 +66,56 @@ async function until(page: Page, what: string, expression: string) {
   throw new Error(`Timed out waiting for ${what}`);
 }
 
-/** The page has every card loaded: the strip shown and nothing still loading. */
-const LOADED = `!!document.querySelector('.cardio-strip') && !document.querySelector('[aria-busy="true"]')`;
+/** When each page has every card loaded: its own cards shown and nothing still loading. */
+const NOT_BUSY = `!document.querySelector('[aria-busy="true"]')`;
+const LOADED = {
+  cardio: `!!document.querySelector('.cardio-strip') && ${NOT_BUSY}`,
+  overview: `!!document.querySelector('.heatmap') && !!document.querySelector('.cardio-chart') && ${NOT_BUSY}`,
+  movements: `!!document.querySelector('.movement-row') && ${NOT_BUSY}`,
+  workouts: `!!document.querySelector('.workout-open') && ${NOT_BUSY}`,
+} as const;
 
-type Measure = { width: number; height: number; scrollWidth: number; scrollHeight: number; rows: Record<string, number> };
+/** Rows measured on each page, by selector, for the report. */
+const ROWS: Record<keyof typeof LOADED, Record<string, string>> = {
+  cardio: { filter: '.cardio-filter', strip: '.cardio-strip', middle: '.cardio-middle', bottom: '.cardio-bottom' },
+  overview: { kpis: '.kpis', activity: '.heatmap', pair: '.overview > .card-pair' },
+  movements: {},
+  workouts: {},
+};
 
-async function measure(page: Page, name: string): Promise<Measure> {
+type Measure = {
+  width: number;
+  height: number;
+  scrollWidth: number;
+  scrollHeight: number;
+  rows: Record<string, number>;
+  mainWidth: number;
+  /** The bottom of the Overview's last row, in px from the top of the page. */
+  pairBottom: number;
+  /** Charts whose drawing (viewBox) is not as wide as the chart is drawn, by more than 1 px. */
+  letterboxed: string[];
+};
+
+async function measure(page: Page, name: string, rows: Record<string, string>): Promise<Measure> {
   // A moment for the charts to take their measured width.
   await Bun.sleep(400);
   const m = await page.evaluate<Measure>(`(() => {
     const h = (sel) => Math.round(document.querySelector(sel)?.getBoundingClientRect().height ?? 0);
+    const rows = ${JSON.stringify(rows)};
     return {
       width: innerWidth,
       height: innerHeight,
       scrollWidth: document.documentElement.scrollWidth,
       scrollHeight: document.documentElement.scrollHeight,
-      rows: { page: h('main'), header: h('.topbar') + h('nav'), filter: h('.cardio-filter'), strip: h('.cardio-strip'), middle: h('.cardio-middle'), bottom: h('.cardio-bottom') },
+      rows: { page: h('main'), header: h('.topbar') + h('nav'), ...Object.fromEntries(Object.entries(rows).map(([k, sel]) => [k, h(sel)])) },
+      mainWidth: Math.round(document.querySelector('main').getBoundingClientRect().width),
+      pairBottom: Math.round((document.querySelector('.overview > .card-pair')?.getBoundingClientRect().bottom ?? 0) + scrollY),
+      letterboxed: [...document.querySelectorAll('.chart-box > svg')].flatMap((svg) => {
+        const drawn = svg.getBoundingClientRect().width;
+        const box = svg.viewBox.baseVal.width;
+        const name = svg.getAttribute('class') ?? svg.getAttribute('aria-label');
+        return Math.abs(drawn - box) > 1 ? [name + ' ' + Math.round(box) + ' in ' + Math.round(drawn)] : [];
+      }),
     };
   })()`);
   if (shots) {
@@ -91,15 +132,21 @@ async function main(): Promise<number> {
   });
   if ((await build.exited) !== 0) throw new Error('vite build failed');
 
-  const db = openDb(join(scratch, 'data'));
-  cleanups.push(() => db.close());
-  seedCardio(db);
   const refuse = (async () => {
     throw new Error('the fit check makes no network calls');
   }) as unknown as typeof fetch;
-  const app = createApp({ db, env: {}, fetch: refuse, now: () => NOW, sleep: async () => {} }, { staticDir: outDir });
-  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
-  cleanups.push(() => server.stop(true));
+  // One scratch database and server per fixture: the Cardio fixture, and the charts it never draws.
+  const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void) => {
+    const db = openDb(join(scratch, name));
+    cleanups.push(() => db.close());
+    seed(db);
+    const app = createApp({ db, env: {}, fetch: refuse, now: () => NOW, sleep: async () => {} }, { staticDir: outDir });
+    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
+    cleanups.push(() => server.stop(true));
+    return server.url;
+  };
+  const cardioUrl = serve('data', seedCardio);
+  const chartsUrl = serve('charts', seedCharts);
 
   const browser = Bun.spawn(
     [
@@ -132,41 +179,148 @@ async function main(): Promise<number> {
   if (!target) throw new Error('Chromium has no page');
   const page = await devtools(target.webSocketDebuggerUrl);
   cleanups.push(() => page.close());
+  // A headless page has no window focus, so focus events never fire; the probes below focus charts.
+  await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
-  const open = async (width: number, height: number, mobile: boolean) => {
+  let current: keyof typeof LOADED = 'cardio';
+  const open = async (view: keyof typeof LOADED, width: number, height: number, mobile: boolean, base = cardioUrl) => {
+    current = view;
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
-    await page.send('Page.navigate', { url: `${server.url}#cardio` });
-    await until(page, 'the Cardio page', LOADED);
+    await page.send('Page.navigate', { url: `${base}#${view}` });
+    await until(page, `the ${view} page`, LOADED[view]);
   };
+  /** The text of the tip beside the element `selector` finds, or '' when it shows none. */
+  const tipBy = (selector: string) =>
+    page.evaluate<string>(`(() => {
+      const box = document.querySelector(${JSON.stringify(selector)})?.closest('.chart-box, .heatmap-body');
+      const tip = box?.querySelector(':scope > .chart-tip');
+      return tip && !tip.hidden && tip.getBoundingClientRect().width > 0 ? tip.textContent : '';
+    })()`);
+  const focus = async (selector: string) => {
+    await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+    await Bun.sleep(100);
+  };
+  const press = async (key: string, code: number) => {
+    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code });
+    await Bun.sleep(100);
+  };
+  const shot = (name: string) => measure(page, `${current}-${name}`, ROWS[current]);
 
-  console.log(`Cardio page on the fit fixture (${CONNECTED.join(', ')}), server time ${NOW.toISOString()}`);
+  console.log(`Cardio page and Overview on the fit fixture (${CONNECTED.join(', ')}), server time ${NOW.toISOString()}`);
   const lines: string[] = [];
   const failures: string[] = [];
   const report = (name: string, m: Measure, check: 'height' | 'width' | null) => {
     const rows = Object.entries(m.rows).map(([k, v]) => `${k} ${v}`).join(', ');
-    lines.push(`${name.padEnd(22)} viewport ${m.width}x${m.height}  scroll ${m.scrollWidth}x${m.scrollHeight}  (${rows})`);
+    lines.push(`${name.padEnd(30)} viewport ${m.width}x${m.height}  scroll ${m.scrollWidth}x${m.scrollHeight}  (${rows})`);
     if (check === 'height' && m.scrollHeight > m.height) failures.push(`${name}: scrolls down by ${m.scrollHeight - m.height} px`);
     if (m.scrollWidth > m.width) failures.push(`${name}: scrolls sideways by ${m.scrollWidth - m.width} px`);
+    for (const chart of m.letterboxed) failures.push(`${name}: chart drawn narrower or wider than its box (${chart})`);
   };
 
-  await open(ONE_SCREEN.width, ONE_SCREEN.height, false);
-  report('1440x900 All', await measure(page, '1440x900-all'), 'height');
+  await open('cardio', ONE_SCREEN.width, ONE_SCREEN.height, false);
+  report('Cardio 1440x900 All', await shot('1440x900-all'), 'height');
   const type = await page.evaluate<string>(`(() => {
     const b = document.querySelectorAll('.cardio-filter button')[1];
     b.click();
     return b.textContent;
   })()`);
-  await until(page, `the ${type} filter`, `${LOADED} && document.querySelectorAll('.cardio-filter button')[1].getAttribute('aria-pressed') === 'true'`);
-  report(`1440x900 ${type}`, await measure(page, `1440x900-${type}`), 'height');
+  await until(page, `the ${type} filter`, `${LOADED.cardio} && document.querySelectorAll('.cardio-filter button')[1].getAttribute('aria-pressed') === 'true'`);
+  report(`Cardio 1440x900 ${type}`, await shot(`1440x900-${type}`), 'height');
 
-  await open(390, 844, true);
-  report('390x844 phone', await measure(page, '390x844-phone'), 'width');
+  // The keyboard: a focused trend chart shows its newest day and the arrow keys move along it; a
+  // focused week of the effort chart shows that week.
+  await focus('svg.trend-chart');
+  const newest = await tipBy('svg.trend-chart');
+  await press('ArrowLeft', 37);
+  const before = await tipBy('svg.trend-chart');
+  lines.push(`Cardio keyboard on the fitness trend: "${newest}", then ArrowLeft "${before}"`);
+  if (!newest) failures.push('Cardio: focusing the fitness trend shows no values');
+  if (!before || before === newest) failures.push('Cardio: ArrowLeft on the fitness trend does not move to another day');
+  await focus('.week-target');
+  const week = await tipBy('.week-target');
+  lines.push(`Cardio keyboard on a week of the effort chart: ${week ? `"${week}"` : 'no tip'}`);
+  if (!week) failures.push('Cardio: focusing a week of the effort chart shows no values');
+
+  await open('cardio', 390, 844, true);
+  report('Cardio 390x844 phone', await shot('390x844-phone'), 'width');
+
+  // A tap: on a phone, a tap near the start of the fitness trend shows that day, not the newest
+  // (which focus alone would show), and the tip stays once the finger lifts.
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  const at = await page.evaluate<{ x: number; y: number }>(`(() => {
+    const svg = document.querySelector('svg.trend-chart');
+    svg.scrollIntoView({ block: 'center' });
+    const r = svg.getBoundingClientRect();
+    return { x: r.left + r.width * 0.1, y: r.top + r.height / 2 };
+  })()`);
+  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await Bun.sleep(300);
+  const tapped = await tipBy('svg.trend-chart');
+  await press('End', 35);
+  const last = await tipBy('svg.trend-chart');
+  lines.push(`Cardio tap on the fitness trend: ${tapped ? `"${tapped}"` : 'no tip'} (newest "${last}")`);
+  if (!tapped) failures.push('Cardio: tapping the fitness trend shows no values once the finger lifts');
+  else if (tapped === last) failures.push('Cardio: tapping the start of the fitness trend shows the newest day, not the tapped one');
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 
   // For the record, not checked: a smaller computer screen scrolls down, a bigger one grows.
-  await open(1280, 720, false);
-  report('1280x720 (info)', await measure(page, '1280x720'), null);
-  await open(1920, 1080, false);
-  report('1920x1080 (info)', await measure(page, '1920x1080'), null);
+  await open('cardio', 1280, 720, false);
+  report('Cardio 1280x720 (info)', await shot('1280x720'), null);
+  await open('cardio', 1920, 1080, false);
+  report('Cardio 1920x1080 (info)', await shot('1920x1080'), null);
+
+  await open('overview', ONE_SCREEN.width, ONE_SCREEN.height, false);
+  report('Overview 1440x900', await shot('1440x900'), 'height');
+  const months = await page.evaluate<string[]>(`[...document.querySelectorAll('.heatmap-month')].map((m) => m.textContent)`);
+  if (!months.includes('Jan')) failures.push(`Overview: the heatmap's months have no Jan (${months.filter(Boolean).join(' ')})`);
+  await focus('button.day[tabindex="0"]');
+  const day = await tipBy('button.day[tabindex="0"]');
+  lines.push(`Overview keyboard on a heatmap day: ${day ? `"${day}"` : 'no tip'}`);
+  if (!day) failures.push('Overview: focusing a heatmap day shows no values');
+  await page.evaluate('document.activeElement.blur()');
+
+  // Hovering the cardio chart shows the values of the week under the pointer.
+  const centre = await page.evaluate<{ x: number; y: number }>(`(() => {
+    const r = document.querySelector('svg.cardio-chart').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...centre });
+  await Bun.sleep(100);
+  const tip = await page.evaluate<string>(`(() => {
+    const tip = document.querySelector('.cardio .chart-tip');
+    return tip && !tip.hidden && tip.getBoundingClientRect().width > 0 ? tip.textContent : '';
+  })()`);
+  lines.push(`Overview hover on the cardio chart: ${tip ? `"${tip}"` : 'no tip'}`);
+  if (!tip) failures.push('Overview: hovering the cardio chart shows no values');
+  if (shots) {
+    // The viewport only: a full-page capture resizes the page, and the pointer leaves the chart.
+    const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(shots, 'overview-1440x900-hover.png'), Buffer.from(data, 'base64'));
+  }
+
+  await open('overview', LARGE_SCREEN.width, LARGE_SCREEN.height, false);
+  const large = await shot(`${LARGE_SCREEN.width}x${LARGE_SCREEN.height}`);
+  report(`Overview ${LARGE_SCREEN.width}x${LARGE_SCREEN.height}`, large, 'height');
+  if (large.mainWidth !== large.width) failures.push(`Overview at ${large.width}x${large.height}: the page is ${large.mainWidth} px wide`);
+  if (large.height - large.pairBottom > 40)
+    failures.push(`Overview at ${large.width}x${large.height}: ${large.height - large.pairBottom} px empty under the last row`);
+
+  await open('overview', 390, 844, true);
+  report('Overview 390x844 phone', await shot('390x844-phone'), 'width');
+
+  // The charts the Cardio fixture never draws: a movement's progression and a ride's performance.
+  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [390, 844, true]] as const) {
+    const size = `${width}x${height}`;
+    await open('movements', width, height, mobile, chartsUrl);
+    await page.evaluate(`document.querySelector('.movement-row').click()`);
+    await until(page, 'the progression chart', `!!document.querySelector('svg.movement-chart') && ${NOT_BUSY}`);
+    report(`Movements ${size}`, await shot(size), null);
+    await open('workouts', width, height, mobile, chartsUrl);
+    await page.evaluate(`[...document.querySelectorAll('.workout-open')].find((b) => b.textContent.includes('Ride')).click()`);
+    await until(page, `the sheet of ${RIDE}`, `document.querySelectorAll('.sheet-chart svg').length === 2 && ${NOT_BUSY}`);
+    report(`Peloton sheet ${size}`, await shot(`${size}-sheet`), null);
+  }
 
   for (const l of lines) console.log(l);
   for (const f of failures) console.log(`FAIL ${f}`);

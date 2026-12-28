@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
 import type { CardioEffort, EffortWeek } from '../server/analytics/cardio';
-import { CardioEffortCard } from './CardioEffort';
+import { CardioEffortCard, weekTip } from './CardioEffort';
+import { tipLabel } from './ChartTip';
 
 /** Server-local date `n` days after 2026-01-04 (a Sunday). */
 const day = (n: number) => {
@@ -75,6 +76,15 @@ describe('the cardio effort card', () => {
     expect(targets).toHaveLength(4);
     for (const t of targets) expect(t).toMatch(/tabindex="0".*role="button".*aria-pressed/);
     expect(targets.filter((t) => t.includes('aria-pressed="true"'))).toHaveLength(1);
+  });
+
+  test("each week's target is labelled with the text its tip shows: dates, effort and usual range", () => {
+    const latest = data().weeks[25] as EffortWeek;
+    expect(weekTip(latest)).toEqual({ title: 'Jun 28 – Jul 4', lines: ['Effort 412', 'Usual 210–340'] });
+    const targets = [...html.matchAll(/class="week-target"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1]);
+    expect(targets.at(-1)).toBe(tipLabel(weekTip(latest)));
+    // Before 12 weeks a week has no usual range to show.
+    expect(weekTip(weeks(1)[0] as EffortWeek).lines).toEqual(['Effort 100']);
   });
 
   test("a chosen week's workouts: icon, duration, heart rate, effort; another source's has none", () => {

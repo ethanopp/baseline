@@ -31,6 +31,7 @@ function SignalBlock({ s, range }: { s: CardioSignal; range: Range }) {
         lines={[{ key: s.id, label: s.label, tone: seriesTone(0), points: s.points.filter((p) => p.day >= range.since) }]}
         label={`${s.label} 4-week average ${over(range)}`}
         format={whole}
+        valueText={(n) => `${whole(n)} ${s.unit}`}
         height={CHART_HEIGHT}
       />
     </section>

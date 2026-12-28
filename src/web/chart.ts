@@ -1,4 +1,5 @@
 /** Helpers shared by the plain-SVG charts. */
+import { useCallback, useState } from 'react';
 
 /** A round step near `raw`: 1, 2 or 5 times a power of ten. */
 export function niceStep(raw: number): number {
@@ -42,4 +43,40 @@ export const SERIES_TONES = 6;
  */
 export function seriesTone(i: number): string {
   return `tone-${(i % SERIES_TONES) + 1}`;
+}
+
+/** A chart's drawing size in CSS px; its viewBox is the same, so one unit is one pixel. */
+export type ChartSize = { width: number; height: number };
+
+/**
+ * The rendered size of the element the returned ref is put on, kept up to date as it resizes, and
+ * `fallback` before it is measured (server rendering, tests). The ref runs as the element mounts,
+ * before paint, so the first size a person sees is the real one. A chart draws at this size, so its
+ * drawing fills its box instead of being scaled into it.
+ */
+export function useChartSize<E extends Element>(fallback: ChartSize): [ChartSize, (el: E | null) => (() => void) | undefined] {
+  const [size, setSize] = useState(fallback);
+  const ref = useCallback((el: E | null) => {
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      const width = Math.round(r.width);
+      const height = Math.round(r.height);
+      if (width > 0 && height > 0) setSize((s) => (s.width === width && s.height === height ? s : { width, height }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [size, ref];
+}
+
+/** The index of the x closest to `px` (the first of a tie), or -1 when there are none. */
+export function nearestIndex(xs: readonly number[], px: number): number {
+  let best = -1;
+  xs.forEach((x, i) => {
+    if (best === -1 || Math.abs(x - px) < Math.abs((xs[best] ?? 0) - px)) best = i;
+  });
+  return best;
 }

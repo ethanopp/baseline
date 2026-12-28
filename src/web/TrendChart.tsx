@@ -1,5 +1,7 @@
-import { useCallback, useId, useState } from 'react';
-import { niceStep, smoothPath } from './chart';
+import { useId } from 'react';
+import { ChartGuide, ChartTip, type TipPoint, useChartTip } from './ChartTip';
+import { niceStep, smoothPath, useChartSize } from './chart';
+import { formatDay } from './units';
 
 const whole = (n: number) => String(Math.round(n));
 
@@ -9,27 +11,30 @@ const MIN_TICK_GAP = 18;
 /** One line of a trend chart: its readings, oldest first, and its colour (a `seriesTone` class). */
 export type ChartLine = { key: string; label: string; tone: string; points: { day: string; value: number }[] };
 
-/** The width the chart is drawn at before it is measured (server rendering, tests). */
-const FALLBACK_WIDTH = 320;
+/** The size the chart is drawn at before it is measured (server rendering, tests); only its width is measured. */
+const FALLBACK = { width: 320, height: 0 };
 
 /**
- * The rendered width of the element the returned ref is put on, kept up to date as it resizes. The
- * ref runs as the element mounts, before paint, so the first width a person sees is the real one.
+ * A trend chart's tip points: one per day any shown line has a reading, oldest first, at that day's
+ * highest point. Each says the day, then each line's value that day (`valueText`), named by its line
+ * when there are several.
  */
-function useWidth(): [number, (el: SVGSVGElement | null) => (() => void) | undefined] {
-  const [width, setWidth] = useState(FALLBACK_WIDTH);
-  const ref = useCallback((el: SVGSVGElement | null) => {
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const measure = () => {
-      const w = Math.round(el.getBoundingClientRect().width);
-      if (w > 0) setWidth(w);
+export function trendTips(
+  lines: readonly ChartLine[],
+  x: (day: string) => number,
+  y: (value: number) => number,
+  valueText: (n: number) => string,
+): TipPoint[] {
+  const days = [...new Set(lines.flatMap((l) => l.points.map((p) => p.day)))].sort();
+  return days.map((day) => {
+    const on = lines.flatMap((l) => l.points.filter((p) => p.day === day).map((p) => ({ label: l.label, value: p.value })));
+    return {
+      x: x(day),
+      y: Math.min(...on.map((p) => y(p.value))),
+      title: formatDay(day),
+      lines: on.map((p) => (lines.length > 1 ? `${p.label} ${valueText(p.value)}` : valueText(p.value))),
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return [width, ref];
+  });
 }
 
 /**
@@ -37,32 +42,42 @@ function useWidth(): [number, (el: SVGSVGElement | null) => (() => void) | undef
  * card at `height` px, so its axis text keeps its size on a phone and a computer. Each line draws in
  * its tone with a dot on its newest reading; a lone line also gets a soft fill below it. `format`
  * writes the axis ticks; `minStep` is the smallest gap between them, so a series that barely moves
- * still shows its movement. `marks` ring points already on the line (a best), each named by its
- * title, in the first line's tone; they never change the axis. With no lines (every one hidden) it says so.
+ * still shows its movement. Hover, a tap or focus shows a day's values, written by `valueText` (by
+ * default `format`; give it the unit when the ticks have none). `marks` ring points already on the
+ * line (a best), each named by its title, in the first line's tone; they never change the axis. With no lines (every one hidden) it says so.
  */
-export function TrendChart({
-  lines,
-  label,
-  format = whole,
-  minStep = 1,
-  height = 160,
-  marks = [],
-}: {
+export function TrendChart(props: TrendChartProps) {
+  if (props.lines.length === 0) return <p className="note">Every line is hidden</p>;
+  if (props.lines.every((l) => l.points.length === 0)) return <p className="note">No readings in this range</p>;
+  return <TrendDrawing {...props} />;
+}
+
+type TrendChartProps = {
   lines: ChartLine[];
   label: string;
   format?: (n: number) => string;
+  valueText?: (n: number) => string;
   minStep?: number;
   height?: number;
   marks?: { day: string; value: number; label: string }[];
-}) {
+};
+
+/** The chart itself, once there is a reading to draw. */
+function TrendDrawing({
+  lines,
+  label,
+  format = whole,
+  valueText = format,
+  minStep = 1,
+  height = 160,
+  marks = [],
+}: TrendChartProps) {
   // React's ids carry characters a url(#…) reference may not survive.
   const fillId = `trend-fill-${useId().replace(/[^\w-]/g, '')}`;
-  const [W, ref] = useWidth();
+  const [{ width: W }, ref] = useChartSize<HTMLDivElement>(FALLBACK);
   const H = height;
   const PAD = { left: 8, right: 36, top: 10, bottom: 10 };
-  if (lines.length === 0) return <p className="note">Every line is hidden</p>;
   const all = lines.flatMap((l) => l.points);
-  if (all.length === 0) return <p className="note">No readings in this range</p>;
   const values = all.map((p) => p.value);
   const lo = Math.min(...values);
   const hi = Math.max(...values);
@@ -76,53 +91,59 @@ export function TrendChart({
   const times = all.map((p) => Date.parse(p.day));
   const t0 = Math.min(...times);
   const span = Math.max(...times) - t0;
-  const x = (t: number) => PAD.left + (span > 0 ? ((t - t0) / span) * (W - PAD.left - PAD.right) : (W - PAD.left - PAD.right) / 2);
+  const x = (t: number) =>
+    PAD.left + (span > 0 ? ((t - t0) / span) * (W - PAD.left - PAD.right) : (W - PAD.left - PAD.right) / 2);
   const y = (v: number) => PAD.top + (H - PAD.top - PAD.bottom) * (1 - (v - yMin) / (yMax - yMin));
   const bottom = H - PAD.bottom;
   const filled = lines.length === 1;
+  const { active, svgProps } = useChartTip(trendTips(lines, (day) => x(Date.parse(day)), y, valueText));
   return (
-    <svg ref={ref} className="trend-chart" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label}>
-      {ticks.map((t) => (
-        <g key={t}>
-          <line className="grid" x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} />
-          <text className="axis" x={W - PAD.right + 6} y={y(t)} dominantBaseline="middle">
-            {format(t)}
-          </text>
-        </g>
-      ))}
-      {lines.map((l) => {
-        const pts = l.points.map((p): [number, number] => [x(Date.parse(p.day)), y(p.value)]);
-        const path = smoothPath(pts);
-        const [first, last] = [pts[0], pts.at(-1)];
-        if (!first || !last) return null;
-        return (
-          // The gradient sits inside the line's group so its stops take the line's colour.
-          <g key={l.key} className={l.tone}>
-            {filled && path && (
-              <>
-                <defs>
-                  <linearGradient id={fillId} x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0" stopOpacity="0.35" />
-                    <stop offset="1" stopOpacity="0" />
-                  </linearGradient>
-                </defs>
-                <path className="area" fill={`url(#${fillId})`} d={`${path} L${last[0]},${bottom} L${first[0]},${bottom} Z`} />
-              </>
-            )}
-            {path && <path className="line" d={path} />}
-            <circle className="dot" cx={last[0]} cy={last[1]} r={3.5} />
+    <div ref={ref} className="chart-box">
+      <svg className="trend-chart" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label} {...svgProps}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line className="grid" x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} />
+            <text className="axis" x={W - PAD.right + 6} y={y(t)} dominantBaseline="middle">
+              {format(t)}
+            </text>
           </g>
-        );
-      })}
-      {marks.length > 0 && (
-        <g className={lines[0]?.tone}>
-          {marks.map((m) => (
-            <circle key={`${m.day} ${m.value}`} className="mark" cx={x(Date.parse(m.day))} cy={y(m.value)} r={5}>
-              <title>{m.label}</title>
-            </circle>
-          ))}
-        </g>
-      )}
-    </svg>
+        ))}
+        {lines.map((l) => {
+          const pts = l.points.map((p): [number, number] => [x(Date.parse(p.day)), y(p.value)]);
+          const path = smoothPath(pts);
+          const [first, last] = [pts[0], pts.at(-1)];
+          if (!first || !last) return null;
+          return (
+            // The gradient sits inside the line's group so its stops take the line's colour.
+            <g key={l.key} className={l.tone}>
+              {filled && path && (
+                <>
+                  <defs>
+                    <linearGradient id={fillId} x1="0" x2="0" y1="0" y2="1">
+                      <stop offset="0" stopOpacity="0.35" />
+                      <stop offset="1" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <path className="area" fill={`url(#${fillId})`} d={`${path} L${last[0]},${bottom} L${first[0]},${bottom} Z`} />
+                </>
+              )}
+              {path && <path className="line" d={path} />}
+              <circle className="dot" cx={last[0]} cy={last[1]} r={3.5} />
+            </g>
+          );
+        })}
+        {marks.length > 0 && (
+          <g className={lines[0]?.tone}>
+            {marks.map((m) => (
+              <circle key={`${m.day} ${m.value}`} className="mark" cx={x(Date.parse(m.day))} cy={y(m.value)} r={5}>
+                <title>{m.label}</title>
+              </circle>
+            ))}
+          </g>
+        )}
+        <ChartGuide point={active} height={H} />
+      </svg>
+      <ChartTip point={active} width={W} />
+    </div>
   );
 }

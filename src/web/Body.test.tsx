@@ -151,3 +151,21 @@ test('at 390 px wide: cards shrink to the screen, the head wraps and the charts 
   expect(html).toContain('width="100%"');
   expect(html).not.toContain('style=');
 });
+
+test('two measure cards to a row from 600 px, one on a phone, and a lone card fills its row', async () => {
+  const { join } = await import('node:path');
+  const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
+  const { html } = render(COMPOSITION, 'kg');
+  // The header card stays above the grid; every measure card is in it, in the server's order.
+  const grid = html.slice(html.indexOf('<div class="body-grid">'));
+  expect(html.indexOf('aria-label="Body composition"')).toBeLessThan(html.indexOf('<div class="body-grid">'));
+  expect([...grid.matchAll(/<section class="card body-card" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual([
+    'Body fat',
+    'Muscle mass',
+    'Bone mass',
+  ]);
+  expect(css).toMatch(/\n\.body-grid \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  expect(css).toMatch(/@media \(min-width: 600px\) \{\s*\.body-grid \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+  expect(css).toMatch(/\.body-grid > :only-child \{\s*grid-column: 1 \/ -1;/);
+  expect(render({ ranges: RANGES, measures: [] }, 'kg').html).not.toContain('body-grid');
+});
