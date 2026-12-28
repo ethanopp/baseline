@@ -34,7 +34,8 @@ function useWidth(): [number, (el: SVGSVGElement | null) => (() => void) | undef
  * card at `height` px, so its axis text keeps its size on a phone and a computer. Each line draws in
  * its tone with a dot on its newest reading; a lone line also gets a soft fill below it. `format`
  * writes the axis ticks; `minStep` is the smallest gap between them, so a series that barely moves
- * still shows its movement. With no lines (every one hidden) it says so.
+ * still shows its movement. `marks` ring points already on the line (a best), each named by its
+ * title, in the first line's tone; they never change the axis. With no lines (every one hidden) it says so.
  */
 export function TrendChart({
   lines,
@@ -42,12 +43,14 @@ export function TrendChart({
   format = whole,
   minStep = 1,
   height = 160,
+  marks = [],
 }: {
   lines: ChartLine[];
   label: string;
   format?: (n: number) => string;
   minStep?: number;
   height?: number;
+  marks?: { day: string; value: number; label: string }[];
 }) {
   // React's ids carry characters a url(#…) reference may not survive.
   const fillId = `trend-fill-${useId().replace(/[^\w-]/g, '')}`;
@@ -105,6 +108,15 @@ export function TrendChart({
           </g>
         );
       })}
+      {marks.length > 0 && (
+        <g className={lines[0]?.tone}>
+          {marks.map((m) => (
+            <circle key={`${m.day} ${m.value}`} className="mark" cx={x(Date.parse(m.day))} cy={y(m.value)} r={5}>
+              <title>{m.label}</title>
+            </circle>
+          ))}
+        </g>
+      )}
     </svg>
   );
 }

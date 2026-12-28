@@ -585,40 +585,75 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-/* Personal bests: type and length, value, then the workout's name and date; wraps on a phone. */
-.cardio-bests {
+/* Your workouts: a row button of what and how often, then its figures; wraps to two lines on a phone. */
+.your-workouts {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.cardio-bests li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  padding: 10px 0;
+.your-workouts li {
   border-top: 1px solid var(--border);
 }
 
-.cardio-best-what {
-  flex: 1 1 10em;
-  min-width: 0;
-  font-weight: 600;
+.your-workouts-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.cardio-best-value {
+.your-workouts-what {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.your-workouts-times {
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
-.cardio-best-when {
+.your-workouts-figures {
   display: flex;
-  flex: 1 1 12em;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px 8px;
+  grid-column: 1 / -1;
+  gap: 4px 16px;
   min-width: 0;
-  overflow-wrap: anywhere;
+}
+
+.your-workouts-figure {
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+
+.your-workouts-figure .note {
+  font-size: 0.75rem;
+}
+
+.your-workouts-trend.better {
+  color: var(--increase);
+}
+
+.your-workouts-trend.worse {
+  color: var(--decrease);
+}
+
+.your-workouts-open {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 12px;
+  min-width: 0;
 }
 
 .chip {
@@ -1724,6 +1759,12 @@ button:disabled {
 
 .trend-chart .dot {
   fill: currentColor;
+}
+
+.trend-chart .mark {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
 }
 
 .strength-lists {

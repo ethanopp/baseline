@@ -9,8 +9,8 @@ import { type CardioRow, cardioFigures, cardioPage, type FitnessMetricId } from 
 import { addDays, openDb, upsertWorkoutSummary } from '../server/db';
 import { SOURCES, type SourceId } from '../server/sources';
 import { CardioView, type CardioViewProps } from './Cardio';
-import { PersonalBestsCard } from './CardioBests';
 import { VISIBLE_ROWS } from './layout';
+import { YourWorkoutsCard } from './YourWorkouts';
 import { SeriesPills } from './SeriesPills';
 
 const dirs: string[] = [];
@@ -204,7 +204,7 @@ const IDS: SourceId[] = SOURCES.map((s) => s.id);
 const COMBOS: SourceId[][] = IDS.reduce<SourceId[][]>((acc, id) => [...acc, ...acc.map((c) => [...c, id])], [[]]);
 
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected: %s', (_, connected) => {
-  test('renders, with a line and personal bests only for the connected sources', () => {
+  test('renders, with a line and a repeated workout only for the connected sources', () => {
     const db = tempDb();
     for (const [i, source] of IDS.entries()) {
       // Each source's own kind, three days running, an hour apart from the others, so no two are one session.
@@ -214,7 +214,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
           source,
           vendorId: `${source}-${day}`,
           startedAt: new Date(start).toISOString(),
-          // 20 minutes: a personal bests length.
+          // 20 minutes: a Your workouts length.
           endedAt: new Date(start + 1_200_000).toISOString(),
           kind: source,
           workoutType: 'cardio',
@@ -242,9 +242,11 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     );
     expect(pills(html)).toHaveLength(connected.length);
     if (connected.length === 0) expect(text(html)).toContain('Not enough cardio workouts');
-    // Each source's best 20 minutes: its highest output, three days ago.
-    expect(data.bests.map((b) => [b.key, b.length.label, b.value]).sort()).toEqual([...connected].sort().map((k) => [k, '20 min', 103]));
-    const bests = renderToString(<PersonalBestsCard bests={data.bests} units="kg" onOpen={() => {}} />);
-    expect(bests.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, VISIBLE_ROWS));
+    // Each source's 20 minutes, done three times: its best the highest output, three days ago.
+    expect(data.workouts.map((w) => [w.type, w.lengthLabel, w.times, w.best?.value]).sort()).toEqual(
+      [...connected].sort().map((k) => [k, '20 min', 3, 103]),
+    );
+    const workouts = renderToString(<YourWorkoutsCard workouts={data.workouts} units="kg" onOpen={() => {}} />);
+    expect(workouts.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, VISIBLE_ROWS));
   });
 });
