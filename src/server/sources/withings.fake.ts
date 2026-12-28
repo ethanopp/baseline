@@ -23,19 +23,30 @@ export type FakeWithingsOptions = {
 };
 
 type Item = Record<string, unknown>;
+export type FakeKind = 'measure' | 'activity' | 'workout' | 'sleep' | 'heart';
+const LISTS = {
+  measure: 'measuregrps',
+  activity: 'activities',
+  workout: 'workouts',
+  sleep: 'sleepSummaries',
+  heart: 'heart',
+} as const;
 export type FakeCall = { path: string; action: string; params: Record<string, string> };
 
 export function fakeWithings(opts: FakeWithingsOptions = {}) {
   const now = opts.now ?? (() => new Date());
   const nowS = () => Math.floor(now().getTime() / 1000);
-  const pageSize = opts.pageSize ?? 10;
   const dateOf = (s: number) => new Date(s * 1000).toISOString().slice(0, 10);
 
   let issued = 0;
   const state = {
     calls: [] as FakeCall[],
     dataCalls: 0,
+    /** Items per page on paged endpoints; a test may change it between runs. */
+    pageSize: opts.pageSize ?? 10,
     rateLimitAfter: opts.rateLimitAfter,
+    /** Data calls this matches fail with status 503, as a Withings outage would answer. */
+    failWhen: undefined as ((call: FakeCall) => boolean) | undefined,
     rejectTokens: opts.rejectTokens ?? false,
     accessToken: '',
     refreshToken: '',
@@ -132,31 +143,38 @@ export function fakeWithings(opts: FakeWithingsOptions = {}) {
 
   const page = (items: Item[], key: string, params: Record<string, string>) => {
     const offset = Number(params.offset ?? 0);
+    const { pageSize } = state;
     const slice = items.slice(offset, offset + pageSize);
     const more = offset + pageSize < items.length;
     return { [key]: slice, more, offset: more ? offset + pageSize : 0 };
   };
+  // A request with `lastupdate` lists what changed since; one with dates lists what is dated in them
+  // (`startdate`/`enddate` in unix seconds, `startdateymd`/`enddateymd` inclusive). Deleted items are in neither.
   const modifiedAfter = (items: Item[], params: Record<string, string>) =>
-    items.filter((i) => Number(i.modified) > Number(params.lastupdate ?? 0));
+    items.filter((i) => params.lastupdate === undefined || Number(i.modified) > Number(params.lastupdate));
+  const inUnixRange = (items: Item[], p: Record<string, string>, at: string) =>
+    p.startdate === undefined
+      ? items
+      : items.filter((i) => Number(i[at]) >= Number(p.startdate) && Number(i[at]) <= Number(p.enddate));
+  const inYmdRange = (items: Item[], p: Record<string, string>) =>
+    p.startdateymd === undefined
+      ? items
+      : items.filter((i) => String(i.date) >= String(p.startdateymd) && String(i.date) <= String(p.enddateymd));
+  const listed = (items: Item[], p: Record<string, string>) => inYmdRange(modifiedAfter(items, p), p);
   const daysWith = (items: Item[]) => new Set(items.map((i) => String(i.date)));
 
   const data: Record<string, (p: Record<string, string>) => unknown> = {
-    '/measure getmeas': (p) => page(narrowMeasures(modifiedAfter(state.measuregrps, p), p), 'measuregrps', p),
+    '/measure getmeas': (p) =>
+      page(narrowMeasures(inUnixRange(modifiedAfter(state.measuregrps, p), p, 'date'), p), 'measuregrps', p),
     '/v2/measure getactivity': (p) =>
       page(
-        modifiedAfter(state.activities, p).map((a) => onlyFields(a, p, ACTIVITY_FIELDS)),
+        listed(state.activities, p).map((a) => onlyFields(a, p, ACTIVITY_FIELDS)),
         'activities',
         p,
       ),
-    '/v2/measure getworkouts': (p) => page(modifiedAfter(state.workouts, p).map((w) => withDataFields(w, p)), 'series', p),
-    '/v2/sleep getsummary': (p) =>
-      page(modifiedAfter(state.sleepSummaries, p).map((s) => withDataFields(s, p)), 'series', p),
-    '/v2/heart list': (p) =>
-      page(
-        state.heart.filter((h) => Number(h.timestamp) >= Number(p.startdate) && Number(h.timestamp) <= Number(p.enddate)),
-        'series',
-        p,
-      ),
+    '/v2/measure getworkouts': (p) => page(listed(state.workouts, p).map((w) => withDataFields(w, p)), 'series', p),
+    '/v2/sleep getsummary': (p) => page(listed(state.sleepSummaries, p).map((s) => withDataFields(s, p)), 'series', p),
+    '/v2/heart list': (p) => page(inUnixRange(state.heart, p, 'timestamp'), 'series', p),
     '/v2/heart get': (p) => state.signals[p.signalid ?? ''] ?? {},
     '/v2/user getdevice': () => ({ devices: state.devices }),
     '/v2/measure getintradayactivity': (p) => {
@@ -240,6 +258,7 @@ export function fakeWithings(opts: FakeWithingsOptions = {}) {
     if (state.rateLimitAfter !== undefined && state.dataCalls > state.rateLimitAfter) {
       return reply(601, {}, 'too many requests');
     }
+    if (state.failWhen?.({ path, action, params })) return reply(503, {}, 'fake failure');
     return reply(0, handler(params));
   };
 
@@ -260,6 +279,17 @@ export function fakeWithings(opts: FakeWithingsOptions = {}) {
       if (!g) throw new Error(`fake Withings: no group ${grpid}`);
       g.measures = measures;
       g.modified = nowS();
+    },
+    /** Delete the first record `match` accepts in Withings: no read lists it any more. Returns it, for `restore`. */
+    remove(kind: FakeKind, match: (item: Item) => boolean): Item {
+      const list = state[LISTS[kind]];
+      const i = list.findIndex(match);
+      if (i < 0) throw new Error(`fake Withings: no such ${kind}`);
+      return list.splice(i, 1)[0] as Item;
+    },
+    /** Put a removed record back, with its `modified` unchanged, so only a range read lists it again. */
+    restore(kind: FakeKind, item: Item): void {
+      state[LISTS[kind]].push(item);
     },
     /** Withings stops accepting the current access token early; the refresh token still works. */
     expireAccessToken(): void {

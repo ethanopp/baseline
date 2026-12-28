@@ -1,6 +1,6 @@
 # Withings field note
 
-What Baseline's Withings sync asks for, where each kind of data is kept, and what a real account returned. Every scope (`user.info,user.metrics,user.activity,user.sleepevents`) is requested when connecting, and every kind below is fetched for the full history Withings allows and stored as received in `raw_records` (one row per record, keyed by `source`, `kind` and Withings' own id). Weights and the other body measures are also copied, value and unit unchanged, into `body_measures`. At the end of every sync, even one a rate limit stopped, the daily sleep score and steps are rebuilt from the raw records into `daily_scores`: a night with several sleep summaries keeps the longest sleep's score, and a day with several devices keeps the most steps, never their sum. The screen shows only the 30 latest weights.
+What Baseline's Withings sync asks for, where each kind of data is kept, and what a real account returned. Every scope (`user.info,user.metrics,user.activity,user.sleepevents`) is requested when connecting, and every kind below is fetched for the full history Withings allows and stored as received in `raw_records` (one row per record, keyed by `source`, `kind` and Withings' own id). At the end of every sync, even one a rate limit stopped, and at startup, weights and the other body measures are rebuilt, value and unit unchanged, into `body_measures`, and the daily sleep score and steps into `daily_scores`, from the raw records not marked gone at the source (below): a night with several sleep summaries keeps the longest sleep's score, and a day with several devices keeps the most steps, never their sum. The screen shows only the 30 latest weights.
 
 | Data type | Withings endpoint | `raw_records.kind` | Stored | Account had it |
 | --- | --- | --- | --- | --- |
@@ -23,6 +23,26 @@ SELECT finished_at, message FROM sync_runs WHERE source='withings' ORDER BY id D
 ```
 
 A message `history backfill: <n> days left` means it is still filling in; an empty message means the history is complete.
+
+## Records deleted in Withings
+
+Withings' lists are read by what changed since the last sync (`lastupdate`), and a deleted record is simply not in that answer, so it would stay. Once a day (about every 20 hours) each list is therefore also read by date range, and a stored record filed inside the range that the read did not list is marked gone at the source (`gone_at_source`). It is kept, stops showing and counting, and comes back if a later range read lists it again. A failed, rate-limited or unfinished read, or one that listed nothing at all, hides nothing.
+
+| Kind | Read by | Reflected in |
+| --- | --- | --- |
+| Measure groups (`measure_group`) | `getmeas` `startdate`/`enddate` | body measure charts, weight list, Overview body tiles |
+| Daily activity (`activity_day`) | `getactivity` `startdateymd`/`enddateymd` | steps in `daily_scores` |
+| Sleep summaries (`sleep_summary`) | `getsummary` `startdateymd`/`enddateymd` | sleep score in `daily_scores` |
+| Workouts (`workout`) | `getworkouts` `startdateymd`/`enddateymd` | marked only: Withings workouts are not counted anywhere yet |
+| Heart records (`heart_record`) | `list` `startdate`/`enddate` | marked only: nothing is built from them yet |
+
+Each daily pass reads the last 30 days (`RECONCILE_RECENT_DAYS`) and one older 365-day window (`RECONCILE_SWEEP_DAYS`), which moves back a pass at a time to the earliest stored record and then starts again, so a deletion in the last month shows within about a day and an older one within one sweep. Each request asks one day more at each end; only records dated inside the range can be marked. A pass stops when 10 requests (`RECONCILE_KEEP_BUDGET`) are left for the rest of the sync, and carries on next time. Intraday activity, sleep series, ECG signals and devices are not reconciled.
+
+Not yet confirmed against the real API: that a range read leaves out a deleted measure group (the case the fake models), workout, sleep summary, activity day or heart record, and that `startdateymd`/`enddateymd` select activity, workouts and sleep summaries by their `date`. Check with a real account by deleting a test weigh-in in the app and, a day later:
+
+```sql
+SELECT kind, vendor_id, gone_at FROM gone_at_source WHERE source='withings';
+```
 
 ## Filling in the last column
 

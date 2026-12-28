@@ -240,21 +240,35 @@ export function liveRaw(db: Database, source: string, kind: string): unknown[] {
 
 /**
  * The only writer of gone_at_source, given the ids of one complete read of a vendor's list: every
- * stored record of raw kind `stream` that was not listed is marked gone (keeping the first
- * `gone_at`), and every listed one is unmarked. Runs in the caller's transaction.
+ * stored record of raw kind `stream` that the read covered and did not list is marked gone (keeping
+ * the first `gone_at`), and every listed one is unmarked. The read covers the whole list, or, when
+ * `within` is given, the stored records whose payload it accepts (a read of one date range). Runs
+ * in the caller's transaction.
  */
 export function reconcileGone(
   db: Database,
-  read: { source: string; kind: GoneKind; stream: string; listed: ReadonlySet<string>; at: Date },
+  read: {
+    source: string;
+    kind: GoneKind;
+    stream: string;
+    listed: ReadonlySet<string>;
+    at: Date;
+    within?: (payload: unknown) => boolean;
+  },
 ): void {
-  const { source, kind, stream, listed } = read;
+  const { source, kind, stream, listed, within } = read;
   const stored = db
-    .query<{ id: string }, [string, string]>('SELECT vendor_id AS id FROM raw_records WHERE source = ? AND kind = ?')
+    .query<{ id: string; payload: string }, [string, string]>(
+      'SELECT vendor_id AS id, payload FROM raw_records WHERE source = ? AND kind = ?',
+    )
     .all(source, stream);
   const mark = db.query(
     'INSERT INTO gone_at_source (source, kind, vendor_id, gone_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
   );
-  for (const { id } of stored) if (!listed.has(id)) mark.run(source, kind, id, read.at.toISOString());
+  for (const { id, payload } of stored) {
+    if (listed.has(id) || (within && !within(JSON.parse(payload)))) continue;
+    mark.run(source, kind, id, read.at.toISOString());
+  }
   const unmark = db.query('DELETE FROM gone_at_source WHERE source = ? AND kind = ? AND vendor_id = ?');
   for (const id of listed) unmark.run(source, kind, id);
 }

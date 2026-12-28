@@ -237,6 +237,16 @@ describe('gone at the source', () => {
     expect(liveRaw(db, 'tonal', 'doc')).toEqual([{ id: 'b' }]);
   });
 
+  test('a read limited by `within` marks only the unlisted records it covers', () => {
+    const db = openDb(tempDir());
+    for (const [id, day] of [['old', '2026-01-01'], ['in', '2026-06-10'], ['kept', '2026-06-11']] as const) {
+      upsertRaw(db, { source: 'withings', kind: 'doc', vendorId: id, payload: { day }, fetchedAt: now });
+    }
+    const within = (p: unknown) => (p as { day: string }).day >= '2026-06-01';
+    reconcileGone(db, { source: 'withings', kind: 'record', stream: 'doc', listed: new Set(['kept']), at: now, within });
+    expect(db.query('SELECT vendor_id FROM gone_at_source').all()).toEqual([{ vendor_id: 'in' }]);
+  });
+
   test("a source's daily scores are replaced whole, leaving other sources' rows alone", () => {
     const db = openDb(tempDir());
     upsertDailyScores(db, { source: 'oura', day: '2026-06-13', sleep: 70, steps: 900 });
