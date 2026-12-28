@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { activity } from '../analytics/activity';
 import { movementList } from '../analytics/movements';
+import { countedWorkouts } from '../analytics/workout-records';
 import { workoutHistory } from '../analytics/workouts';
 import { createApp } from '../app';
 import { openDb, readCursor, upsertMovement, upsertRaw, writeCursor } from '../db';
@@ -174,7 +175,7 @@ describe('sync', () => {
     await tonalAdapter.sync(ctx);
     expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['0', '100', '200']);
     expect(rawCount(ctx, 'workout_activity')).toBe(205);
-    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 205, complete: true });
+    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 205, complete: true, reconciledAt: NOW.toISOString() });
     const first = everything(ctx);
 
     fake.state.calls.length = 0;
@@ -207,7 +208,7 @@ describe('sync', () => {
     fake.addWorkout();
     await tonalAdapter.sync(ctx);
     expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 7);
-    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: PAGE_SIZE + 7, complete: true });
+    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: PAGE_SIZE + 7, complete: true, reconciledAt: NOW.toISOString() });
   });
 
   test('a new workout arrives when a few old ones were deleted since the last sync', async () => {
@@ -314,6 +315,99 @@ describe('muscle readiness', () => {
     ctx.db.run('DELETE FROM muscle_readiness');
     rebuildFromRaw(ctx.db);
     expect(readiness(ctx)).toEqual(expected);
+  });
+});
+
+describe('workouts deleted on Tonal', () => {
+  /** A Tonal set up with a clock that can be moved forward. */
+  async function clocked(opts: FakeTonalOptions) {
+    const s = await connected(opts);
+    let now = NOW;
+    s.ctx.now = () => now;
+    return { ...s, later: (hours: number) => void (now = new Date(now.getTime() + hours * 3_600_000)) };
+  }
+  const counted = (ctx: SourceContext) => {
+    const w = countedWorkouts(ctx.db, ['tonal']);
+    return (ctx.db.query(`SELECT count(*) AS n FROM ${w.sql} w`).get(...w.params) as { n: number }).n;
+  };
+  const shown = (ctx: SourceContext) =>
+    workoutHistory(ctx.db, ['tonal'], NOW, { type: null, source: null, limit: 1000 }).workouts.map((w) => w.id);
+  const offsets = (fake: ReturnType<typeof fakeTonal>) => fake.activityCalls().map((c) => c.headers['pg-offset']);
+
+  test('a day after deleting 3 and adding 1 of 250, 248 count and the deleted ones are not shown, for 3 list requests', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: 250 });
+    await tonalAdapter.sync(ctx);
+    expect(counted(ctx)).toBe(250);
+    const deleted = fake.deleteWorkouts(3);
+    fake.addWorkout();
+    later(21);
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(offsets(fake)).toEqual(['0', '100', '200']);
+    expect(counted(ctx)).toBe(248);
+    expect(shown(ctx)).toHaveLength(248);
+    for (const id of deleted) expect(shown(ctx)).not.toContain(`tonal:${id}`);
+    // Nothing stored is deleted.
+    expect(rawCount(ctx, 'workout_activity')).toBe(251);
+  }, 30_000);
+
+  test('before a day has passed the walk reads only the tail, and deletions still count', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: 250 });
+    await tonalAdapter.sync(ctx);
+    fake.deleteWorkouts(3);
+    fake.addWorkout();
+    later(19);
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(offsets(fake)).toEqual(['230']);
+    expect(counted(ctx)).toBe(251);
+  }, 30_000);
+
+  test('one deleted from the middle is hidden, and shows and counts again, unchanged, once Tonal lists it again', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    const summary = () => ctx.db.query("SELECT * FROM workout_summaries WHERE vendor_id = 'act-0050'").get();
+    const before = summary();
+    fake.deleteWorkout('act-0050');
+    later(21);
+    await tonalAdapter.sync(ctx);
+    expect(counted(ctx)).toBe(PAGE_SIZE + 4);
+    expect(shown(ctx)).not.toContain('tonal:act-0050');
+
+    fake.relist('act-0050');
+    later(21);
+    await tonalAdapter.sync(ctx);
+    expect(counted(ctx)).toBe(PAGE_SIZE + 5);
+    expect(shown(ctx)).toContain('tonal:act-0050');
+    expect(summary()).toEqual(before);
+  });
+
+  test('a rate limit part way through the daily read hides nothing; the next run reads it whole and hides', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE * 2 + 5 });
+    await tonalAdapter.sync(ctx);
+    fake.deleteWorkout('act-0050');
+    later(21);
+    // userinfo, profile and the first page, then 429.
+    fake.state.rateLimitAfter = fake.state.dataCalls + 3;
+    await syncSource(ctx, 'tonal');
+    expect(lastRun(ctx)).toEqual({ ok: 0, message: 'Tonal rate limit reached; the sync resumes where it stopped next time' });
+    expect(counted(ctx)).toBe(PAGE_SIZE * 2 + 5);
+
+    fake.state.rateLimitAfter = undefined;
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(offsets(fake)).toEqual(['0', '100', '200']);
+    expect(counted(ctx)).toBe(PAGE_SIZE * 2 + 4);
+  });
+
+  test('a workout that arrived late, where the tail never reaches, is stored by the daily read', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    const late = fake.insertWorkoutAt(10);
+    later(21);
+    await tonalAdapter.sync(ctx);
+    expect(raw(ctx, 'workout_activity', late)).toMatchObject({ id: late });
+    expect(counted(ctx)).toBe(PAGE_SIZE + 6);
   });
 });
 

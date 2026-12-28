@@ -261,6 +261,7 @@ class Run {
     await walkList(this.db, {
       source: SOURCE,
       stream: 'workout',
+      gone: 'workout',
       order: 'newest-first',
       fetchPage: async (offset) => {
         const body = (await this.api.json(PATHS.workouts, vars, {
@@ -275,7 +276,7 @@ class Run {
       store: (page) => {
         for (const w of page) this.store('workout', w, String(w.id));
       },
-    });
+    }, this.ctx.now());
     await this.eachMissing('workout_detail', WORKOUT_ID, (workoutId) =>
       this.api.json(PATHS.workout, { workoutId }, { joins: JOINS }),
     );

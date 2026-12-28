@@ -2,6 +2,8 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { countedWorkouts } from '../analytics/workout-records';
+import { workoutHistory } from '../analytics/workouts';
 import { createApp } from '../app';
 import { openDb, readCursor } from '../db';
 import { syncSource } from '../sync';
@@ -145,7 +147,7 @@ describe('sync', () => {
     await pelotonAdapter.sync(ctx);
     expect(fake.listCalls().map((c) => c.query.page)).toEqual(['0', '1', '2']);
     expect(rawCount(ctx, 'workout')).toBe(205);
-    expect(readCursor(ctx.db, 'peloton', 'workout')).toEqual({ offset: 0, complete: true });
+    expect(readCursor(ctx.db, 'peloton', 'workout')).toEqual({ offset: 0, complete: true, reconciledAt: NOW.toISOString() });
     const first = everything(ctx);
 
     fake.state.calls.length = 0;
@@ -226,6 +228,56 @@ describe('sync', () => {
     expect(fake.state.dataCalls).toBe(22);
     expect(sleeps).toEqual(Array(21).fill(PAUSE_MS));
   });
+});
+
+describe('workouts deleted on Peloton', () => {
+  /** A Peloton set up with a clock that can be moved forward. */
+  async function clocked(opts: FakePelotonOptions) {
+    const s = await connected(opts);
+    let now = NOW;
+    s.ctx.now = () => now;
+    return { ...s, later: (hours: number) => void (now = new Date(now.getTime() + hours * 3_600_000)) };
+  }
+  const counted = (ctx: SourceContext) => {
+    const w = countedWorkouts(ctx.db, ['peloton']);
+    return ctx.db
+      .query<{ id: string }, string[]>(`SELECT id FROM ${w.sql} w`)
+      .all(...w.params)
+      .map((r) => r.id);
+  };
+  const shown = (ctx: SourceContext) =>
+    workoutHistory(ctx.db, ['peloton'], NOW, { type: null, source: null, limit: 1000 }).workouts.map((w) => w.id);
+
+  test('a day after deleting 2 and adding 1, the deleted ones neither count nor show', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE + 5 });
+    await pelotonAdapter.sync(ctx);
+    const before = counted(ctx);
+    const deleted = ['wo-0010', 'wo-0103'];
+    for (const id of deleted) expect(before).toContain(`peloton:${id}`);
+    fake.deleteWorkouts(deleted);
+    fake.addWorkout();
+    later(21);
+    fake.state.calls.length = 0;
+    await pelotonAdapter.sync(ctx);
+    expect(fake.listCalls().map((c) => c.query.page)).toEqual(['0', '1']);
+    expect(counted(ctx)).toHaveLength(before.length - 2 + 1);
+    for (const id of deleted) {
+      expect(counted(ctx)).not.toContain(`peloton:${id}`);
+      expect(shown(ctx)).not.toContain(`peloton:${id}`);
+    }
+  }, LONG);
+
+  test('a daily read that fails part way hides nothing', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE + 5 });
+    await pelotonAdapter.sync(ctx);
+    const before = counted(ctx);
+    fake.deleteWorkouts(['wo-0010']);
+    later(21);
+    // me, settings, overview and the first page, then Peloton fails.
+    fake.state.failAfter = fake.state.dataCalls + 4;
+    await expect(pelotonAdapter.sync(ctx)).rejects.toThrow('Peloton: HTTP 500 (/api/user/{userId}/workouts)');
+    expect(counted(ctx)).toEqual(before);
+  }, LONG);
 });
 
 describe('tokens', () => {

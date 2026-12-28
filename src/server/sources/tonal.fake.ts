@@ -147,6 +147,9 @@ export function fakeTonal(opts: FakeTonalOptions = {}) {
     errorsEverything: opts.errorsEverything ?? false,
   };
 
+  /** Workouts `deleteWorkout` removed, with where they were, so `relist` can put them back. */
+  const deleted = new Map<string, { at: number; item: Item }>();
+
   const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
@@ -268,9 +271,26 @@ export function fakeTonal(opts: FakeTonalOptions = {}) {
     addWorkout(): void {
       state.activities.push({ ...activityAt(-1), id: `act-new-${state.activities.length}`, workoutId: FAKE_TONAL_NEW_WORKOUT_ID });
     },
-    /** The `n` oldest workouts are deleted, so every later one moves `n` places nearer the start. */
-    deleteWorkouts(n: number): void {
-      state.activities.splice(0, n);
+    /** The `n` oldest workouts are deleted, so every later one moves `n` places nearer the start. Returns their ids. */
+    deleteWorkouts(n: number): string[] {
+      return state.activities.splice(0, n).map((a) => String(a.id));
+    },
+    /** One workout is deleted wherever it is in the list; `relist` puts it back. */
+    deleteWorkout(id: string): void {
+      const at = state.activities.findIndex((a) => a.id === id);
+      if (at >= 0) deleted.set(id, { at, item: state.activities.splice(at, 1)[0] as Item });
+    },
+    /** A workout `deleteWorkout` removed is listed again, unchanged, where it was. */
+    relist(id: string): void {
+      const gone = deleted.get(id);
+      if (gone) state.activities.splice(gone.at, 0, gone.item);
+      deleted.delete(id);
+    },
+    /** A workout that arrived late, listed at `index`, where a walk of the tail never reaches. Returns its id. */
+    insertWorkoutAt(index: number): string {
+      const id = `act-late-${state.activities.length}`;
+      state.activities.splice(index, 0, { ...activityAt(-1), id });
+      return id;
     },
   };
 }
