@@ -98,6 +98,12 @@ docker exec baseline bun scripts/peloton-scan.ts > docs/peloton-strength-note.md
 
 With Peloton connected, this scans Peloton's strength class library (about two minutes, throttled, no retries) and prints the note on its class titles and muscle data; see `docs/peloton-strength-note.md`.
 
+```sh
+docker exec baseline bun run readiness
+```
+
+With Tonal connected, this prints the muscle readiness Tonal gave on its last sync (0 to 100 per muscle, 100 recovered), each with its level and when it was read, so you can compare it with the Tonal app. It changes nothing; see `docs/tonal-field-note.md`.
+
 ## Develop
 
 ```sh

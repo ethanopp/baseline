@@ -31,7 +31,11 @@ export type SourceContext = {
   sleep: (ms: number) => Promise<void>;
 };
 
-export type SyncOutcome = { message: string | null };
+export type SyncOutcome = {
+  message: string | null;
+  /** A part of the sync that failed while the rest was stored; the run still counts as successful. */
+  error?: string | null;
+};
 
 /** What a credentials form sends. It is used for one sign-in and never kept. */
 export type Credentials = { username: string; password: string };
@@ -125,7 +129,10 @@ export type SourceStatus = {
   connected: boolean;
   /** ISO-8601 finish time of the latest successful sync. */
   lastSuccessfulSyncAt: string | null;
-  /** The latest sync's message when that sync failed, otherwise null. */
+  /**
+   * The latest sync's message when that sync failed, or the error of a part that failed while the
+   * rest was stored; otherwise null.
+   */
   lastError: string | null;
   /** A sync of this source is under way in this server process. */
   syncing: boolean;
@@ -138,9 +145,9 @@ export function sourceStatuses(db: Database, env: SourceEnv = process.env): Sour
   );
   const runs = new Map(
     db
-      .query<{ source: string; ok: number; message: string | null; last_ok: string | null }, []>(
-        `SELECT source, ok, message, last_ok FROM (
-           SELECT source, ok, message,
+      .query<{ source: string; ok: number; message: string | null; error: string | null; last_ok: string | null }, []>(
+        `SELECT source, ok, message, error, last_ok FROM (
+           SELECT source, ok, message, error,
              MAX(CASE WHEN ok = 1 THEN finished_at END) OVER (PARTITION BY source) AS last_ok,
              ROW_NUMBER() OVER (PARTITION BY source ORDER BY finished_at DESC, id DESC) AS rn
            FROM sync_runs
@@ -160,7 +167,7 @@ export function sourceStatuses(db: Database, env: SourceEnv = process.env): Sour
       connect: connectKind(adapter),
       connected: connected.has(id),
       lastSuccessfulSyncAt: run?.last_ok ?? null,
-      lastError: run && !run.ok ? (run.message ?? 'sync failed') : null,
+      lastError: run ? (run.ok ? run.error : (run.message ?? 'sync failed')) : null,
       syncing: isSyncing(id),
     };
   });

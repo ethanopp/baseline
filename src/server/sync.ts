@@ -35,15 +35,16 @@ async function runOnce(ctx: SourceContext, id: SourceId): Promise<void> {
   const startedAt = ctx.now();
   let ok = true;
   let message: string | null;
+  let error: string | null = null;
   try {
-    ({ message } = await adapter.sync(ctx));
+    ({ message, error = null } = await adapter.sync(ctx));
   } catch (err) {
     ok = false;
     // Adapters build messages from the vendor's status fields only, never tokens or bodies.
     message = err instanceof Error ? err.message : String(err);
   }
   try {
-    recordSyncRun(ctx.db, { source: id, startedAt, finishedAt: ctx.now(), ok, message });
+    recordSyncRun(ctx.db, { source: id, startedAt, finishedAt: ctx.now(), ok, message, error });
   } catch (err) {
     // The data is already saved; a missing log row must not turn that into a failure.
     console.error(`failed to record the ${id} sync`, err);

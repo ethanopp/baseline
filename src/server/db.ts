@@ -45,6 +45,8 @@ export function openDb(dir: string): Database {
     ok INTEGER NOT NULL,
     message TEXT
   )`);
+  // A part of a successful run that failed while the rest was stored (SyncOutcome.error).
+  addColumnIfMissing(db, 'sync_runs', 'error', 'TEXT');
   db.run('CREATE INDEX IF NOT EXISTS sync_runs_source_finished ON sync_runs (source, finished_at)');
   // Where each source's streams resume; the cursor is JSON the adapter owns.
   db.run(`CREATE TABLE IF NOT EXISTS sync_cursors (
@@ -102,6 +104,15 @@ export function openDb(dir: string): Database {
     region TEXT NOT NULL CHECK (region IN ('upper', 'lower', 'core')),
     score REAL NOT NULL,
     updated_at TEXT,
+    PRIMARY KEY (source, muscle)
+  )`);
+  // A source's current muscle readiness, 0 to 100 (100 recovered), by the source's own muscle name;
+  // replaced whole from its raw record. `read_at` is when the source was asked.
+  db.run(`CREATE TABLE IF NOT EXISTS muscle_readiness (
+    source TEXT NOT NULL,
+    muscle TEXT NOT NULL,
+    score REAL NOT NULL,
+    read_at TEXT NOT NULL,
     PRIMARY KEY (source, muscle)
   )`);
   // One common summary per training workout, whatever the source (see WorkoutSummary).
@@ -368,6 +379,20 @@ export function replaceMuscleScores(db: Database, source: string, rows: MuscleSc
   })();
 }
 
+/** A source's current readiness for one muscle, 0 to 100 (100 recovered), by the source's own name. */
+export type MuscleReadiness = { muscle: string; score: number };
+
+/** The one writer of muscle_readiness: a source's reading, taken at `readAt`, replaces its previous one whole. */
+export function replaceMuscleReadiness(db: Database, source: string, rows: MuscleReadiness[], readAt: string): void {
+  db.transaction(() => {
+    db.query('DELETE FROM muscle_readiness WHERE source = ?').run(source);
+    const insert = db.query(
+      'INSERT INTO muscle_readiness (source, muscle, score, read_at) VALUES ($source, $muscle, $score, $readAt)',
+    );
+    for (const r of rows) insert.run({ source, ...r, readAt });
+  })();
+}
+
 /** Upsert a day's measures, changing only the ones given. */
 export function upsertDailyScores(
   db: Database,
@@ -428,14 +453,23 @@ export function writeCursor(db: Database, source: string, stream: string, cursor
 /** One attempt in the sync log; the only writer of sync_runs. */
 export function recordSyncRun(
   db: Database,
-  run: { source: string; startedAt: Date; finishedAt: Date; ok: boolean; message: string | null },
+  run: {
+    source: string;
+    startedAt: Date;
+    finishedAt: Date;
+    ok: boolean;
+    message: string | null;
+    /** A part of a successful run that failed while the rest was stored. */
+    error?: string | null;
+  },
 ): void {
-  db.query('INSERT INTO sync_runs (source, started_at, finished_at, ok, message) VALUES (?, ?, ?, ?, ?)').run(
+  db.query('INSERT INTO sync_runs (source, started_at, finished_at, ok, message, error) VALUES (?, ?, ?, ?, ?, ?)').run(
     run.source,
     run.startedAt.toISOString(),
     run.finishedAt.toISOString(),
     run.ok ? 1 : 0,
     run.message,
+    run.error ?? null,
   );
 }
 
