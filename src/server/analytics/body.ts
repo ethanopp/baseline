@@ -14,8 +14,9 @@ import { type ChangeUnit, changeUnitOf } from './overview';
 import { RANGES, type RangeId, rangeSince } from './ranges';
 import { changeOver } from './strength';
 
-/** The body-composition measures the Body page charts, in display order, with their unit. */
+/** The body measures the Body page charts, in display order, with their unit. */
 const BODY_CHARTS = [
+  { measure: 'weight', unit: 'kg' },
   { measure: 'bodyFat', unit: 'percent' },
   { measure: 'muscleMass', unit: 'kg' },
   { measure: 'boneMass', unit: 'kg' },
@@ -38,11 +39,11 @@ export type BodyMeasure = {
 export type BodyPage = {
   /** The range choices, each with its server-local first day (null for all time). */
   ranges: { id: RangeId; label: string; since: string | null }[];
-  /** One per charted measure a connected source reports; empty for a scale that reports only weight. */
+  /** One per charted measure a connected source reports, weight first; empty with no scale connected. */
   measures: BodyMeasure[];
 };
 
-/** The Body page: each body-composition measure's history, resolved per day through the measure ranking. */
+/** The Body page: weight's and each body-composition measure's history, resolved per day through the measure ranking. */
 export function bodyPage(db: Database, connected: readonly SourceId[], now: Date): BodyPage {
   const today = localDate(now);
   const ranges = RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) }));

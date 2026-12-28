@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { DEFAULT_MOVEMENT_RANGE, type MovementProgress } from '../server/analytics/movements';
 import type { WorkoutDetail } from '../server/analytics/workouts';
-import type { SourceId } from '../server/sources';
 import {
   chooseByHand,
   fetchWorkout,
@@ -11,22 +10,17 @@ import {
   queries,
   refreshData,
   shownMovement,
-  startSync,
 } from './api';
 import { Body } from './Body';
 import { Cardio } from './Cardio';
 import { CardioEffortCard } from './CardioEffort';
 import { CardioSignalsCard } from './CardioSignals';
-import { SourcesCard, WeightsCard } from './Dashboard';
-import { Heatmap } from './Heatmap';
-import { KpiBar } from './KpiBar';
 import { Loaded, type Read } from './Loaded';
 import { MovementsPage } from './Movements';
 import { MuscleMapCard } from './MuscleMap';
-import { OverviewLayout } from './Overview';
+import { ActivityCard, KeyFigures, NothingConnected, OverviewLayout } from './Overview';
 import type { PageId } from './pages';
 import { Strength } from './Strength';
-import { WeeklyCard } from './Weekly';
 import { WorkoutHistoryCard } from './WorkoutHistory';
 import { WorkoutSheet } from './WorkoutSheet';
 
@@ -42,9 +36,7 @@ export type Report = (error: PageError | null) => void;
 export function PageView({ id, report }: { id: PageId; report: Report }) {
   switch (id) {
     case 'overview':
-      return <OverviewView report={report} />;
-    case 'weekly':
-      return <WeeklyView />;
+      return <OverviewView />;
     case 'body':
       return <BodyView />;
     case 'strength':
@@ -62,35 +54,26 @@ export function PageView({ id, report }: { id: PageId; report: Report }) {
   }
 }
 
-function OverviewView({ report }: { report: Report }) {
-  const client = useQueryClient();
+function OverviewView() {
   const settings = useQuery(queries.settings);
   const kpis = useQuery(queries.kpis);
   const activity = useQuery(queries.activity);
   const muscles = useQuery(queries.muscles);
   const effort = useQuery(queries.cardioEffort);
   const sources = useQuery(queries.sources);
-  const weights = useQuery(queries.weights);
 
-  // Starts the run (or joins the one under way); the statuses it returns say so and are followed.
-  const sync = async (id: SourceId) => {
-    try {
-      client.setQueryData(queries.sources.queryKey, await startSync(id));
-    } catch (err) {
-      report({ title: 'Sync failed', message: `The sync could not start: ${String(err)}` });
-    }
-  };
-
+  // Until the statuses arrive the cards load as usual; with none connected, the Overview points to Settings.
+  if (sources.data && !sources.data.some((s) => s.connected)) return <NothingConnected />;
   return (
     <OverviewLayout
       kpis={
         <Loaded label="Key figures" results={[kpis, settings]}>
-          {(k, s) => <KpiBar sections={k} units={s.units} />}
+          {(k, s) => <KeyFigures kpis={k} units={s.units} />}
         </Loaded>
       }
-      heatmap={
-        <Loaded label="Activity" results={[activity]}>
-          {(a) => <Heatmap activity={a} />}
+      activity={
+        <Loaded label="Activity" results={[activity, kpis, settings]}>
+          {(a, k, s) => <ActivityCard activity={a} kpis={k} units={s.units} />}
         </Loaded>
       }
       // A card the server says has nothing to show is absent, so the other fills the row.
@@ -108,27 +91,7 @@ function OverviewView({ report }: { report: Report }) {
           </Loaded>
         )
       }
-      sources={
-        <>
-          <Loaded label="Sources" results={[sources]}>
-            {(s) => <SourcesCard sources={s} onSync={(id) => void sync(id)} />}
-          </Loaded>
-          <Loaded label="Weight" results={[weights, settings]}>
-            {(w, s) => <WeightsCard weights={w} units={s.units} />}
-          </Loaded>
-        </>
-      }
     />
-  );
-}
-
-function WeeklyView() {
-  const weekly = useQuery(queries.weekly);
-  const settings = useQuery(queries.settings);
-  return (
-    <Loaded label="Last 12 weeks" results={[weekly, settings]}>
-      {(w, s) => <WeeklyCard weekly={w} units={s.units} />}
-    </Loaded>
   );
 }
 

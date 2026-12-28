@@ -60,9 +60,32 @@ export function partsText(tile: KpiTile, units: Units): string {
     .join(' · ');
 }
 
+/** A section's tiles, one per measure: how a KPI tile renders, wherever its section is placed. */
+export function KpiTiles({ tiles, units }: { tiles: KpiTile[]; units: Units }) {
+  return (
+    <ul className="kpi-tiles">
+      {tiles.map((t) => {
+        const { value, unit } = formatKpi(t, units);
+        return (
+          <li key={t.id} className="kpi">
+            <h3 className="label">{t.label}</h3>
+            <p className="kpi-value">
+              {value}
+              {unit && <span className="unit"> {unit}</span>}
+            </p>
+            {t.source && <p className="tag">{`from ${t.source.label}`}</p>}
+            {t.parts.length > 0 && <p className="tag kpi-parts">{partsText(t, units)}</p>}
+            <p className={changeTone(t.change, t.tone)}>{changeText(t)}</p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
- * The sections the server built, in its order, one tile per measure. Nothing at all when no
- * connected source reports one; a divider separates sections only when two render.
+ * The sections given, in the server's order, each with its tiles. Nothing at all when there are
+ * none; a divider separates sections only when two render.
  */
 export function KpiBar({ sections, units }: { sections: KpiSection[]; units: Units }) {
   if (sections.length === 0) return null;
@@ -71,23 +94,7 @@ export function KpiBar({ sections, units }: { sections: KpiSection[]; units: Uni
       {sections.map((s) => (
         <div key={s.id} className="kpi-section">
           <h2 className="label">{s.label}</h2>
-          <ul>
-            {s.tiles.map((t) => {
-              const { value, unit } = formatKpi(t, units);
-              return (
-                <li key={t.id} className="kpi">
-                  <h3 className="label">{t.label}</h3>
-                  <p className="kpi-value">
-                    {value}
-                    {unit && <span className="unit"> {unit}</span>}
-                  </p>
-                  {t.source && <p className="tag">{`from ${t.source.label}`}</p>}
-                  {t.parts.length > 0 && <p className="tag kpi-parts">{partsText(t, units)}</p>}
-                  <p className={changeTone(t.change, t.tone)}>{changeText(t)}</p>
-                </li>
-              );
-            })}
-          </ul>
+          <KpiTiles tiles={s.tiles} units={units} />
         </div>
       ))}
     </section>

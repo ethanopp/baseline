@@ -25,7 +25,7 @@ export const KPI_SECTIONS = [
   { id: 'last30', label: 'Last 30 days' },
 ] as const;
 
-type KpiSectionId = (typeof KPI_SECTIONS)[number]['id'];
+export type KpiSectionId = (typeof KPI_SECTIONS)[number]['id'];
 
 export type KpiUnit = 'count' | 'seconds' | 'kg' | 'percent' | 'score';
 

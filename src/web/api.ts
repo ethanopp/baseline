@@ -3,13 +3,12 @@ import type { ActivityYear } from '../server/analytics/activity';
 import type { BodyPage } from '../server/analytics/body';
 import type { CardioEffort, CardioPage, CardioSignals } from '../server/analytics/cardio';
 import type { EffortByMovement } from '../server/analytics/effort-by-movement';
-import type { MeasureId, MeasureSources, WeightReading } from '../server/analytics/measures';
+import type { MeasureId, MeasureSources } from '../server/analytics/measures';
 import type { MovementProgress, MovementRow } from '../server/analytics/movements';
 import type { MuscleMap, MuscleName } from '../server/analytics/muscles';
 import type { KpiSection } from '../server/analytics/overview';
 import type { RangeId } from '../server/analytics/ranges';
 import type { StrengthPage } from '../server/analytics/strength';
-import type { Weekly } from '../server/analytics/weekly';
 import type { WorkoutKind } from '../server/analytics/workout-records';
 import type { WorkoutDetail, WorkoutHistory } from '../server/analytics/workouts';
 import type { Settings } from '../server/settings';
@@ -138,7 +137,6 @@ export const queries = {
   workoutKinds: read<WorkoutKind[]>('workoutKinds', '/api/workout-kinds'),
   measureSources: read<MeasureSources[]>('measureSources', '/api/measure-sources'),
   muscleNames: read<MuscleName[]>('muscleNames', '/api/muscle-names'),
-  weights: read<WeightReading[]>('weights', '/api/weights'),
   kpis: read<KpiSection[]>('kpis', '/api/kpis'),
   cardioEffort: read<CardioEffort | null>('cardioEffort', '/api/cardio-effort'),
   cardio: read<CardioPage>('cardio', '/api/cardio'),
@@ -146,7 +144,6 @@ export const queries = {
   activity: read<ActivityYear | null>('activity', '/api/activity'),
   strength: read<StrengthPage>('strength', '/api/strength'),
   body: read<BodyPage>('body', '/api/body'),
-  weekly: read<Weekly | null>('weekly', '/api/weekly'),
   muscles: read<MuscleMap | null>('muscles', '/api/muscles'),
   movements: read<MovementRow[]>('movements', '/api/movements'),
   effortByMovement: read<EffortByMovement | null>('effortByMovement', '/api/effort-by-movement'),

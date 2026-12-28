@@ -1,30 +1,14 @@
-import type { WeightReading } from '../server/analytics/measures';
-import type { Units } from '../server/settings';
 import type { SourceStatus } from '../server/sources';
 import { hoursSince } from '../server/sources/hours';
-import { formatWeight } from './units';
 
 type Props = {
   sources: SourceStatus[];
-  weights?: WeightReading[];
-  /** Required, so the default unit lives only on the server. */
-  units: Units;
-  onSync?: (id: SourceStatus['id']) => void;
+  onSync: (id: SourceStatus['id']) => void;
   now?: Date;
 };
 
-/** The first screen: every source's state, then the latest weights once there are any. */
-export function Dashboard({ sources, weights = [], units, onSync, now = new Date() }: Props) {
-  return (
-    <>
-      <SourcesCard sources={sources} onSync={onSync} now={now} />
-      <WeightsCard weights={weights} units={units} />
-    </>
-  );
-}
-
-/** Every source's state, with its Connect or Sync control. */
-export function SourcesCard({ sources, onSync, now = new Date() }: Pick<Props, 'sources' | 'onSync' | 'now'>) {
+/** Every source's state with its connect and sync controls; Settings shows it above the sign-in forms. */
+export function SourcesCard({ sources, onSync, now = new Date() }: Props) {
   const anyConnected = sources.some((s) => s.connected);
   return (
     <section className="card">
@@ -41,29 +25,6 @@ export function SourcesCard({ sources, onSync, now = new Date() }: Pick<Props, '
   );
 }
 
-/** The latest weights; absent until there are any. */
-export function WeightsCard({ weights, units }: { weights: WeightReading[]; units: Units }) {
-  if (weights.length === 0) return null;
-  return (
-    <section className="card">
-      <h2 className="label">Weight</h2>
-      <ol className="readings">
-        {weights.map((w) => {
-          const { value, unit } = formatWeight(w.kg, units);
-          return (
-            <li key={`${w.source}:${w.measuredAt}`}>
-              <time dateTime={w.measuredAt}>{formatDate(w.measuredAt)}</time>
-              <span className="reading">
-                {value} <span className="unit">{unit}</span>
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
 function SourceControls({
   source: s,
   now,
@@ -71,7 +32,7 @@ function SourceControls({
 }: {
   source: SourceStatus;
   now: Date;
-  onSync?: Props['onSync'];
+  onSync: Props['onSync'];
 }) {
   if (!s.available) {
     return (
@@ -95,14 +56,19 @@ function SourceControls({
       </span>
     );
   }
-  // A source that signs in with a password connects from its form in Settings.
-  const connectHref = s.connect?.kind === 'credentials' ? '#settings' : `/api/sources/${s.id}/connect`;
+  // A source that signs in with a password connects and reconnects from its form below this card.
+  const signsIn = s.connect?.kind === 'credentials';
+  const connectHref = `/api/sources/${s.id}/connect`;
   if (!s.connected) {
     return (
       <span className="controls">
-        <a className="button" href={connectHref}>
-          Connect
-        </a>
+        {signsIn ? (
+          <span className="note">Sign in below</span>
+        ) : (
+          <a className="button" href={connectHref}>
+            Connect
+          </a>
+        )}
       </span>
     );
   }
@@ -116,10 +82,12 @@ function SourceControls({
         <span className="note">{freshness(s.lastSuccessfulSyncAt, now)}</span>
       )}
       {/* Connecting again replaces the saved tokens, e.g. after the vendor rejects them. */}
-      <a className="link" href={connectHref}>
-        Reconnect
-      </a>
-      <button type="button" disabled={s.syncing} onClick={() => onSync?.(s.id)}>
+      {!signsIn && (
+        <a className="link" href={connectHref}>
+          Reconnect
+        </a>
+      )}
+      <button type="button" disabled={s.syncing} onClick={() => onSync(s.id)}>
         {s.syncing ? 'Syncing…' : 'Sync'}
       </button>
     </span>
@@ -136,8 +104,4 @@ function freshness(lastSuccessfulSyncAt: string | null, now: Date): string {
 /** "A", "A and B", "A, B and C". */
 function listNames(names: string[]): string {
   return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }

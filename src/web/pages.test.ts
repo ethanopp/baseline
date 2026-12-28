@@ -72,9 +72,9 @@ describe.each(REAL)('real pages, %s', (_, connected, types) => {
     expect(viewFor('#cardio', tabs)).toBe(types.includes('cardio') ? 'cardio' : 'overview');
   });
 
-  test('Weekly has a tab exactly when any source is connected, whatever the workouts', () => {
-    expect(has('weekly')).toBe(connected.length > 0);
-    expect(viewFor('#weekly', tabs)).toBe(connected.length > 0 ? 'weekly' : 'overview');
+  test('there is no Weekly page: an old #weekly address gives the Overview', () => {
+    expect(has('weekly')).toBe(false);
+    expect(viewFor('#weekly', tabs)).toBe('overview');
   });
 
   test('Workout History has a tab exactly when a connected source has any workout', () => {

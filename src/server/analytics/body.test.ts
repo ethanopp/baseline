@@ -46,7 +46,7 @@ function composition(db: Database) {
 }
 
 describe('body page', () => {
-  test('fat, muscle and bone each chart one reading per day, oldest first, with their change per range', () => {
+  test('weight, then fat, muscle and bone, each chart one reading per day, oldest first, with their change per range', () => {
     const db = tempDb();
     composition(db);
     const page = bodyPage(db, ['withings'], NOW);
@@ -57,6 +57,16 @@ describe('body page', () => {
       ['all', null],
     ]);
     expect(page.measures).toEqual([
+      {
+        id: 'weight',
+        label: 'Weight',
+        unit: 'kg',
+        source: null,
+        points: [{ day: day(0), value: 80 }],
+        change: { '30d': null, '90d': null, '1y': null, all: null },
+        changeUnit: 'percent',
+        tone: 'neutral',
+      },
       {
         id: 'bodyFat',
         label: 'Body fat',
@@ -97,10 +107,32 @@ describe('body page', () => {
     ]);
   });
 
-  test('a scale that reports only weight, or Withings not connected, charts nothing', () => {
-    const weightOnly = tempDb();
-    measure(weightOnly, 'withings', 1, at(0), 80_000, -3);
-    expect(bodyPage(weightOnly, ['withings'], NOW).measures).toEqual([]);
+  test('a scale that reports only weight charts weight alone: kg, neutral, oldest first, its change per range', () => {
+    const db = tempDb();
+    measure(db, 'withings', 1, at(400), 84_000, -3);
+    measure(db, 'withings', 1, at(40), 82_000, -3);
+    measure(db, 'withings', 1, at(0), 80_000, -3);
+    expect(bodyPage(db, ['withings'], NOW).measures).toEqual([
+      {
+        id: 'weight',
+        label: 'Weight',
+        unit: 'kg',
+        source: null,
+        points: [
+          { day: day(400), value: 84 },
+          { day: day(40), value: 82 },
+          { day: day(0), value: 80 },
+        ],
+        // 80 against the last reading before the range: 82 for 30 days, 84 for 90 days and a year;
+        // against the first, 84, for all time.
+        change: { '30d': -2, '90d': -5, '1y': -5, all: -5 },
+        changeUnit: 'percent',
+        tone: 'neutral',
+      },
+    ]);
+  });
+
+  test('with Withings not connected, nothing is charted', () => {
     const disconnected = tempDb();
     composition(disconnected);
     expect(bodyPage(disconnected, ['oura', 'tonal', 'peloton'], NOW).measures).toEqual([]);
@@ -141,7 +173,7 @@ describe('every combination of sources, none included', () => {
     composition(db);
     const page = bodyPage(db, connected, NOW);
     expect(page.measures.map((m) => m.id)).toEqual(
-      connected.includes('withings') ? ['bodyFat', 'muscleMass', 'boneMass'] : [],
+      connected.includes('withings') ? ['weight', 'bodyFat', 'muscleMass', 'boneMass'] : [],
     );
   });
 });
