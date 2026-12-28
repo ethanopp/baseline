@@ -34,3 +34,13 @@ test('no lines says every one is hidden; lines with no readings say so', () => {
 test('series colours cycle through the palette', () => {
   expect([0, 1, 5, 6].map(seriesTone)).toEqual(['tone-1', 'tone-2', 'tone-6', 'tone-1']);
 });
+
+test('a mark rings its point in the line tone, with its title, and leaves the axis alone', () => {
+  const lines = [line('a', 0, [1, 5, 3])];
+  const plain = renderToString(<TrendChart lines={lines} label="Scores" />);
+  const marked = renderToString(<TrendChart lines={lines} label="Scores" marks={[{ day: '2026-06-11', value: 5, label: 'Best: 5' }]} />);
+  expect(plain).not.toContain('class="mark"');
+  expect(marked).toContain('<g class="tone-1"><circle class="mark"');
+  expect(marked).toContain('<title>Best: 5</title>');
+  expect(ticks(marked)).toEqual(ticks(plain));
+});

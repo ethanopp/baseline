@@ -14,7 +14,6 @@ import {
 } from './api';
 import { Body } from './Body';
 import { Cardio } from './Cardio';
-import { PersonalBestsCard } from './CardioBests';
 import { CardioEffortCard } from './CardioEffort';
 import { CardioSignalsCard } from './CardioSignals';
 import { HeartRateZonesCard } from './CardioZones';
@@ -26,6 +25,7 @@ import type { PageId } from './pages';
 import { Strength } from './Strength';
 import { WorkoutHistoryCard } from './WorkoutHistory';
 import { WorkoutSheet } from './WorkoutSheet';
+import { YourWorkoutsCard } from './YourWorkouts';
 
 /** A failure of something the person did (a sync, a save), shown above the page until the next one. */
 export type PageError = { title: string; message: string };
@@ -120,7 +120,7 @@ function StrengthPageView() {
 
 /**
  * The fitness trend beside the Overview's weekly effort card, from the same cached read, then the
- * body signals, then the heart rate zones, then the personal bests, whose names open a workout's
+ * body signals, then the heart rate zones, then your workouts, whose best's name opens a workout's
  * sheet. The heart rate zones card is always there (it says when it has nothing to show); the
  * others are absent when they have nothing to show.
  */
@@ -150,11 +150,11 @@ function CardioView({ report }: { report: Report }) {
       <Loaded label="Heart rate zones" results={[cardio]}>
         {(c) => <HeartRateZonesCard data={c.heartRateZones} />}
       </Loaded>
-      {cardio.data?.bests.length !== 0 && (
-        <Loaded label="Personal bests" results={[cardio, settings]}>
+      {cardio.data?.workouts.length !== 0 && (
+        <Loaded label="Your workouts" results={[cardio, settings]}>
           {(c, s) => (
             <>
-              <PersonalBestsCard bests={c.bests} units={s.units} onOpen={workout.open} />
+              <YourWorkoutsCard workouts={c.workouts} units={s.units} onOpen={workout.open} />
               {workout.sheet(s.units)}
             </>
           )}
