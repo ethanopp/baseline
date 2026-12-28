@@ -260,6 +260,10 @@ Owner's review of the running app on a large screen, 2026-12-28. Where this diff
 - [ ] Every chart on every page shows its values on hover (a tap on touch screens, focus with the keyboard), without needing a click. Clicking keeps doing what it does today.
 - [ ] The activity heatmap labels every month in view, including January at the start of the range.
 
+### Which source each workout came from (before Phase 8)
+
+- [ ] Workout History rows show the workout's main source first (the one that gives it its name), then each other source with the measures it supplied, for example "Peloton" and "Oura: heart rate". A record that is an imported copy is labelled so ("Peloton copy"), with what it supplied if anything. How measures are chosen does not change.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
