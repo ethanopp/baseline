@@ -9,7 +9,7 @@
 - Install: `bun install`
 - Develop: `bun run dev` (Vite dev server for the UI plus the API server beside it)
 - Start (production mode): `bun run start`, reading the port from `PORT` (default 3000)
-- Health: `GET /health` answers `200 ok` once the app is ready. Before it listens, the server rebuilds every source's common records from the raw records already stored (`rebuildFromRaw` in `sources/index.ts`, each adapter's `normalize`), so a normalizer change reaches history with no sync
+- Health: `GET /health` answers `200 ok` once the app is ready. Before it listens, the server rebuilds every source's common records from the raw records already stored (`rebuildFromRaw` in `sources/index.ts`, each adapter's `normalize`), so a normalizer change reaches history with no sync. A source whose rebuild throws keeps its stored records and shows the failure as its last error (a failed `sync_runs` row); the other sources rebuild and the server still listens
 - Test everything: `bun run check` (`tsc --noEmit`, then `bun test`). CI runs exactly this.
 - The bet's command: `bun run stats`
 - CI (GitHub Actions): `bun run check` on every pull request, and from Phase 1 every pull request also builds the Docker image without pushing and starts it, failing if `GET /health` does not answer `200 ok`; a merge to the main branch pushes the image to GHCR (`ghcr.io`) tagged with the commit SHA and `latest`, using the workflow's built-in token.

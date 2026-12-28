@@ -1,3 +1,4 @@
+import { recordSyncRun } from './db';
 import { ADAPTERS, SOURCES, type SourceContext, type SourceEnv, type SourceId, sourceStatuses } from './sources';
 
 const DEFAULT_INTERVAL_MINUTES = 360;
@@ -42,9 +43,7 @@ async function runOnce(ctx: SourceContext, id: SourceId): Promise<void> {
     message = err instanceof Error ? err.message : String(err);
   }
   try {
-    ctx.db
-      .query('INSERT INTO sync_runs (source, started_at, finished_at, ok, message) VALUES (?, ?, ?, ?, ?)')
-      .run(id, startedAt.toISOString(), ctx.now().toISOString(), ok ? 1 : 0, message);
+    recordSyncRun(ctx.db, { source: id, startedAt, finishedAt: ctx.now(), ok, message });
   } catch (err) {
     // The data is already saved; a missing log row must not turn that into a failure.
     console.error(`failed to record the ${id} sync`, err);

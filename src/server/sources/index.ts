@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { recordSyncRun } from '../db';
 import { isSyncing } from '../sync';
 import { ouraAdapter } from './oura';
 import { pelotonAdapter } from './peloton';
@@ -81,9 +82,26 @@ export const ADAPTERS: Partial<Record<SourceId, SourceAdapter>> = {
 /**
  * Rebuilds every source's common records from the raw records already stored, with no call to a
  * vendor, so a change to a normalizer reaches history without a sync. main.ts runs it at startup.
+ * One source's failure is recorded as that source's last error and stops neither another source
+ * nor the start; its stored records stay as they were, since each normalizer writes in one transaction.
  */
-export function rebuildFromRaw(db: Database): void {
-  for (const adapter of Object.values(ADAPTERS)) adapter?.normalize?.(db);
+export function rebuildFromRaw(db: Database, now: () => Date = () => new Date()): void {
+  for (const adapter of Object.values(ADAPTERS)) {
+    if (!adapter?.normalize) continue;
+    const startedAt = now();
+    try {
+      adapter.normalize(db);
+    } catch (err) {
+      const message = `rebuilding from stored records failed: ${err instanceof Error ? err.message : String(err)}`;
+      // The source id and the message only, never a payload.
+      console.error(`${adapter.id}: ${message}`);
+      try {
+        recordSyncRun(db, { source: adapter.id, startedAt, finishedAt: now(), ok: false, message });
+      } catch (logErr) {
+        console.error(`failed to record the ${adapter.id} rebuild failure`, logErr instanceof Error ? logErr.message : logErr);
+      }
+    }
+  }
 }
 
 /** How a source connects, as the screen needs it; null when the source has no adapter. */

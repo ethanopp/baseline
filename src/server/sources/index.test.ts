@@ -72,59 +72,93 @@ test('hoursSince counts whole hours, rounded down', () => {
   expect(hoursSince('2026-06-14T12:00:00Z', now)).toBe(24);
 });
 
+/** A backed-out Peloton start stored raw, and what an earlier version stored for it: padded to the class's length. */
+function seedPaddedPeloton(db: ReturnType<typeof openDb>): void {
+  const start = Date.parse('2026-12-19T15:00:00Z') / 1000;
+  // A backed-out start as Peloton lists it: COMPLETE, ending when it started.
+  upsertRaw(db, {
+    source: 'peloton',
+    kind: 'workout',
+    vendorId: 'hiphop',
+    payload: {
+      id: 'hiphop',
+      status: 'COMPLETE',
+      fitness_discipline: 'running',
+      start_time: start,
+      end_time: start,
+      is_peloton_originated_workout: true,
+      ride: { id: 'r1', title: '30 min Hip Hop Run', duration: 1800 },
+    },
+    fetchedAt: new Date('2026-12-20T00:00:00Z'),
+  });
+  upsertWorkoutSummary(db, summary('peloton', 'hiphop', new Date(start * 1000), 1800));
+}
+
+function summary(source: string, vendorId: string, startedAt: Date, durationS: number) {
+  return {
+    source,
+    vendorId,
+    startedAt: startedAt.toISOString(),
+    endedAt: new Date(startedAt.getTime() + durationS * 1000).toISOString(),
+    kind: 'running',
+    workoutType: 'cardio',
+    name: '30 min Hip Hop Run',
+    durationS,
+    calories: null,
+    distanceM: null,
+    avgHr: null,
+    maxHr: null,
+    output: null,
+    effort: null,
+    custom: null,
+    program: null,
+    exerciseCount: null,
+    volumeKg: null,
+    hrSeries: null,
+    intensity: null,
+  } as const;
+}
+
+const rebuiltPeloton = {
+  started_at: '2026-12-19T15:00:00.000Z',
+  ended_at: '2026-12-19T15:00:00.000Z',
+  duration_s: 0,
+  planned_s: 1800,
+};
+
 describe('rebuildFromRaw', () => {
   test("rewrites a stored record from the raw ones with no sync, and keeps the person's placements", () => {
     const db = openDb(tempDir());
-    const start = Date.parse('2026-12-19T15:00:00Z') / 1000;
-    // A backed-out start as Peloton lists it: COMPLETE, ending when it started.
-    upsertRaw(db, {
-      source: 'peloton',
-      kind: 'workout',
-      vendorId: 'hiphop',
-      payload: {
-        id: 'hiphop',
-        status: 'COMPLETE',
-        fitness_discipline: 'running',
-        start_time: start,
-        end_time: start,
-        is_peloton_originated_workout: true,
-        ride: { id: 'r1', title: '30 min Hip Hop Run', duration: 1800 },
-      },
-      fetchedAt: new Date('2026-12-20T00:00:00Z'),
-    });
-    // What an earlier version stored for it: padded to the class's length.
-    upsertWorkoutSummary(db, {
-      source: 'peloton',
-      vendorId: 'hiphop',
-      startedAt: new Date(start * 1000).toISOString(),
-      endedAt: new Date((start + 1800) * 1000).toISOString(),
-      kind: 'running',
-      workoutType: 'cardio',
-      name: '30 min Hip Hop Run',
-      durationS: 1800,
-      calories: null,
-      distanceM: null,
-      avgHr: null,
-      maxHr: null,
-      output: null,
-      effort: null,
-      custom: null,
-      program: null,
-      exerciseCount: null,
-      volumeKg: null,
-      hrSeries: null,
-      intensity: null,
-    });
+    seedPaddedPeloton(db);
     placeWorkouts(db, [[{ source: 'peloton', vendorId: 'hiphop' }]]);
 
     rebuildFromRaw(db);
 
-    expect(db.query("SELECT started_at, ended_at, duration_s, planned_s FROM workout_summaries WHERE vendor_id = 'hiphop'").get()).toEqual({
-      started_at: '2026-12-19T15:00:00.000Z',
-      ended_at: '2026-12-19T15:00:00.000Z',
-      duration_s: 0,
-      planned_s: 1800,
-    });
+    expect(db.query("SELECT started_at, ended_at, duration_s, planned_s FROM workout_summaries WHERE vendor_id = 'hiphop'").get()).toEqual(
+      rebuiltPeloton,
+    );
     expect(db.query('SELECT source, vendor_id FROM workout_placements').all()).toEqual([{ source: 'peloton', vendor_id: 'hiphop' }]);
+  });
+
+  test("one source's failing rebuild is recorded for it and stops neither the others nor its own stored records", () => {
+    const db = openDb(tempDir());
+    db.run("INSERT INTO connections (source, connected_at) VALUES ('tonal', '2026-12-01T00:00:00Z'), ('peloton', '2026-12-01T00:00:00Z')");
+    upsertWorkoutSummary(db, summary('tonal', 'old', new Date('2026-12-10T10:00:00Z'), 1200));
+    const tonalBefore = db.query("SELECT * FROM workout_summaries WHERE source = 'tonal'").all();
+    // A stored Tonal record that is not JSON: Tonal's normalizer throws on it (and Tonal rebuilds before Peloton).
+    db.run(
+      "INSERT INTO raw_records (source, kind, vendor_id, payload, fetched_at) VALUES ('tonal', 'workout_activity', 'bad', '{not json', '2026-12-20T00:00:00Z')",
+    );
+    seedPaddedPeloton(db);
+
+    expect(() => rebuildFromRaw(db, () => new Date('2026-12-28T00:00:00Z'))).not.toThrow();
+
+    expect(db.query("SELECT started_at, ended_at, duration_s, planned_s FROM workout_summaries WHERE vendor_id = 'hiphop'").get()).toEqual(
+      rebuiltPeloton,
+    );
+    expect(db.query("SELECT * FROM workout_summaries WHERE source = 'tonal'").all()).toEqual(tonalBefore);
+    const statuses = sourceStatuses(db, {});
+    expect(statuses.find((s) => s.id === 'tonal')?.lastError).toContain('rebuilding from stored records failed');
+    expect(statuses.find((s) => s.id === 'peloton')?.lastError).toBeNull();
   });
 });
