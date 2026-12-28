@@ -1,4 +1,5 @@
 import type { Database, SQLQueryBindings } from 'bun:sqlite';
+import type { GoneKind } from '../db';
 import { countsKind, readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { kindKey, kindLabel, TYPE_LABELS, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
@@ -26,9 +27,14 @@ function excludedKinds(db: Database, connected: readonly SourceId[]): [string, s
     .map((r) => [r.kind, r.type]);
 }
 
+/** The gone_at_source family whose rows hide a workout record. */
+const GONE_WORKOUT: GoneKind = 'workout';
+
 /**
- * Every workout record of the connected sources, as each source stored it (unmerged), each with
- * `excluded` (1 when its Workout types entry, `kindKey`, is unticked in Settings, else 0). What
+ * Every workout record of the connected sources that its source still lists (none marked gone in
+ * gone_at_source), as each source stored it (unmerged), each with `excluded` (1 when its Workout
+ * types entry, `kindKey`, is unticked in Settings, else 0). The one place a gone record is left
+ * out: merging, counting and every reader below build on it. What
  * merging reads, and what answers "what do the connected sources record" (`connectedWorkoutTypes`,
  * `workoutKinds`), which neither merging nor an unticked kind changes.
  */
@@ -36,8 +42,10 @@ export function connectedWorkouts(db: Database, connected: readonly SourceId[]):
   const excluded = excludedKinds(db, connected);
   const flag = excluded.length ? `(kind, workout_type) IN (VALUES ${excluded.map(() => '(?, ?)').join(', ')})` : '0';
   return {
-    sql: `(SELECT *, ${flag} AS excluded FROM workout_summaries WHERE source IN (${marks(connected)}))`,
-    params: [...excluded.flat(), ...connected],
+    sql: `(SELECT *, ${flag} AS excluded FROM workout_summaries WHERE source IN (${marks(connected)})
+      AND NOT EXISTS (SELECT 1 FROM gone_at_source g WHERE g.source = workout_summaries.source
+                      AND g.kind = ? AND g.vendor_id = workout_summaries.vendor_id))`,
+    params: [...excluded.flat(), ...connected, GONE_WORKOUT],
   };
 }
 
@@ -70,12 +78,13 @@ function placementsIn(db: Database, connected: readonly SourceId[]): Placements 
 }
 
 /**
- * Every table the merge reads: the records and their `excluded` flag, the manual placements, and the
- * settings for measure ranks, minimum length and workout-type ticks. A new input of the merge must
+ * Every table the merge reads: the records, which of them are gone at the source, their `excluded`
+ * flag, the manual placements, and the settings for measure ranks, minimum length and workout-type
+ * ticks. A new input of the merge must
  * be added here, or a write to it would leave the merged workouts stale. The connected sources are
  * not read from a table: they are the cache key.
  */
-const MERGE_INPUTS = ['workout_summaries', 'workout_placements', 'settings'] as const;
+const MERGE_INPUTS = ['workout_summaries', 'gone_at_source', 'workout_placements', 'settings'] as const;
 
 const watched = new WeakSet<Database>();
 

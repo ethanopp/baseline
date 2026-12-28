@@ -10,7 +10,6 @@ import { WorkoutHistoryCard } from './WorkoutHistory';
 const base: HistoryWorkout = {
   id: 'oura:a',
   source: 'oura',
-  sourceLabel: 'Oura',
   sources: [{ id: 'oura', label: 'Oura' }],
   name: 'Morning run',
   kind: 'running',
@@ -32,7 +31,6 @@ const FULL: HistoryWorkout = {
   ...base,
   id: 'tonal:b',
   source: 'tonal',
-  sourceLabel: 'Tonal',
   sources: [{ id: 'tonal', label: 'Tonal' }],
   name: 'Upper Push',
   kind: 'Strength training',
@@ -51,7 +49,6 @@ const RIDE: HistoryWorkout = {
   ...base,
   id: 'peloton:e',
   source: 'peloton',
-  sourceLabel: 'Peloton',
   sources: [{ id: 'peloton', label: 'Peloton' }],
   name: '30 min Climb Ride',
   kind: 'cycling',
@@ -212,16 +209,18 @@ describe('Workout History', () => {
     expect(run).toContain('running');
   });
 
-  test('a name opens the sheet when the server says the workout has one, whatever the sources; a merged one has its sources stacked', () => {
+  test('a name opens the sheet when the server says the workout has one, whatever the sources; each row has its sources stacked, the main source first', () => {
     expect(render(of([base, OTHER], false, TWO_SOURCES))).not.toContain('<button type="button" class="text-button workout-open"');
     // A lone Tonal connection: its workout opens.
     expect(render(of([{ ...FULL, opens: true }]))).toMatch(/<button type="button" class="text-button workout-open">Upper Push<\/button>/);
-    const merged: HistoryWorkout = { ...RIDE, opens: true, sources: [{ id: 'peloton', label: 'Peloton' }, { id: 'oura', label: 'Oura' }] };
+    const merged: HistoryWorkout = { ...RIDE, opens: true, sources: [{ id: 'peloton', label: 'Peloton' }, { id: 'oura', label: 'Oura: heart rate' }] };
     const html = render(of([{ ...FULL, opens: true }, merged], false, TWO_SOURCES));
     const [lift, ride] = rows(html);
     expect(lift).toMatch(/<button type="button" class="text-button workout-open">Upper Push<\/button>/);
-    expect(lift).not.toContain('workout-sources');
-    expect(ride).toContain('<span class="workout-sources"><span class="workout-source">Peloton</span><span class="workout-source">Oura</span></span>');
+    expect(lift).toContain('<span class="workout-sources"><span class="workout-source">Tonal</span></span>');
+    expect(ride).toContain(
+      '<span class="workout-sources"><span class="workout-source">Peloton</span><span class="workout-source">Oura: heart rate</span></span>',
+    );
   });
 
   // No browser runs in the tests, so this is a static check of what would make a row wider than a phone.
@@ -237,6 +236,8 @@ describe('Workout History', () => {
       expect(rule(selector)).toContain('min-width: 0');
     }
     expect(rule('.workout-main')).toContain('min-width: 0');
+    // A long source label ("Oura: heart rate, calories") wraps inside the row's right column.
+    expect(rule('.workout-source')).toContain('overflow-wrap: anywhere');
     const workoutRules = [...css.matchAll(/\.workouts?[\w-]*[^{]*\{([^}]*)\}/g)].map((m) => m[1] ?? '');
     for (const body of workoutRules) {
       for (const [, px] of body.matchAll(/(?:^|\s)(?:min-)?width:\s*(\d+)px/g)) expect(Number(px)).toBeLessThanOrEqual(358);

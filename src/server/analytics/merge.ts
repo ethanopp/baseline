@@ -34,7 +34,7 @@ export const RESOLVED = {
   effort: 'effort',
   volume_kg: 'volume',
 } as const satisfies Record<string, MeasureId>;
-type ResolvedColumn = keyof typeof RESOLVED;
+export type ResolvedColumn = keyof typeof RESOLVED;
 
 /** The resolved columns a member carries as its own figures: all but the heart-rate series, kept out to stay small. */
 const FIGURES = ['avg_hr', 'max_hr', 'calories', 'duration_s', 'distance_m', 'output', 'effort', 'volume_kg'] as const;

@@ -45,6 +45,8 @@ export function openDb(dir: string): Database {
     ok INTEGER NOT NULL,
     message TEXT
   )`);
+  // A part of a successful run that failed while the rest was stored (SyncOutcome.error).
+  addColumnIfMissing(db, 'sync_runs', 'error', 'TEXT');
   db.run('CREATE INDEX IF NOT EXISTS sync_runs_source_finished ON sync_runs (source, finished_at)');
   // Where each source's streams resume; the cursor is JSON the adapter owns.
   db.run(`CREATE TABLE IF NOT EXISTS sync_cursors (
@@ -102,6 +104,15 @@ export function openDb(dir: string): Database {
     region TEXT NOT NULL CHECK (region IN ('upper', 'lower', 'core')),
     score REAL NOT NULL,
     updated_at TEXT,
+    PRIMARY KEY (source, muscle)
+  )`);
+  // A source's current muscle readiness, 0 to 100 (100 recovered), by the source's own muscle name;
+  // replaced whole from its raw record. `read_at` is when the source was asked.
+  db.run(`CREATE TABLE IF NOT EXISTS muscle_readiness (
+    source TEXT NOT NULL,
+    muscle TEXT NOT NULL,
+    score REAL NOT NULL,
+    read_at TEXT NOT NULL,
     PRIMARY KEY (source, muscle)
   )`);
   // One common summary per training workout, whatever the source (see WorkoutSummary).
@@ -177,6 +188,16 @@ export function openDb(dir: string): Database {
     grp TEXT NOT NULL,
     PRIMARY KEY (source, vendor_id)
   )`);
+  // A record the vendor no longer lists, as a complete read of its list showed (see reconcileGone).
+  // `kind` is the record family (GONE_KINDS), not the raw kind. Nothing stored is deleted: the raw
+  // record and what was built from it stay, and a later listing removes the row.
+  db.run(`CREATE TABLE IF NOT EXISTS gone_at_source (
+    source TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    vendor_id TEXT NOT NULL,
+    gone_at TEXT NOT NULL,
+    PRIMARY KEY (source, kind, vendor_id)
+  )`);
   // The person's choices, one row per key; the value is JSON that settings.ts owns.
   db.run(`CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -189,6 +210,67 @@ export function openDb(dir: string): Database {
 function addColumnIfMissing(db: Database, table: string, column: string, decl: string): void {
   const columns = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
   if (!columns.some((c) => c.name === column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+}
+
+/**
+ * The record families a gone_at_source row can name. A 'workout' row hides the workout_summaries
+ * row with the same source and vendor_id, whatever raw kind the source lists it under: the summary
+ * stays and connectedWorkouts leaves it out. A 'record' row keeps the raw record with the same
+ * source and vendor_id out of everything its source's normalizer builds (daily figures): the
+ * normalizer reads raw records through liveRaw, so a raw record marked 'record' is not built at all.
+ */
+export const GONE_KINDS = ['workout', 'record'] as const;
+export type GoneKind = (typeof GONE_KINDS)[number];
+
+/**
+ * The parsed payloads of a source's raw records of one kind that its vendor still lists: those
+ * with no gone_at_source row of family 'record'. The one place that decides a raw record is live;
+ * normalizers read through it.
+ */
+export function liveRaw(db: Database, source: string, kind: string): unknown[] {
+  return db
+    .query<{ payload: string }, [string, string]>(
+      `SELECT payload FROM raw_records r WHERE source = ?1 AND kind = ?2 AND NOT EXISTS (
+         SELECT 1 FROM gone_at_source g WHERE g.source = r.source AND g.kind = 'record' AND g.vendor_id = r.vendor_id
+       )`,
+    )
+    .all(source, kind)
+    .map((r) => JSON.parse(r.payload) as unknown);
+}
+
+/**
+ * The only writer of gone_at_source, given the ids of one complete read of a vendor's list: every
+ * stored record of raw kind `stream` that the read covered and did not list is marked gone (keeping
+ * the first `gone_at`), and every listed one is unmarked. The read covers the whole list, or, when
+ * `within` is given, the stored records whose payload it accepts (a read of one date range). Runs
+ * in the caller's transaction.
+ */
+export function reconcileGone(
+  db: Database,
+  read: {
+    source: string;
+    kind: GoneKind;
+    stream: string;
+    listed: ReadonlySet<string>;
+    at: Date;
+    within?: (payload: unknown) => boolean;
+  },
+): void {
+  const { source, kind, stream, listed, within } = read;
+  const stored = db
+    .query<{ id: string; payload: string }, [string, string]>(
+      'SELECT vendor_id AS id, payload FROM raw_records WHERE source = ? AND kind = ?',
+    )
+    .all(source, stream);
+  const mark = db.query(
+    'INSERT INTO gone_at_source (source, kind, vendor_id, gone_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
+  );
+  for (const { id, payload } of stored) {
+    if (listed.has(id) || (within && !within(JSON.parse(payload)))) continue;
+    mark.run(source, kind, id, read.at.toISOString());
+  }
+  const unmark = db.query('DELETE FROM gone_at_source WHERE source = ? AND kind = ? AND vendor_id = ?');
+  for (const id of listed) unmark.run(source, kind, id);
 }
 
 /** Store one record as received; a repeat replaces it, so syncing twice never duplicates. */
@@ -368,25 +450,50 @@ export function replaceMuscleScores(db: Database, source: string, rows: MuscleSc
   })();
 }
 
+/** A source's current readiness for one muscle, 0 to 100 (100 recovered), by the source's own name. */
+export type MuscleReadiness = { muscle: string; score: number };
+
+/** The one writer of muscle_readiness: a source's reading, taken at `readAt`, replaces its previous one whole. */
+export function replaceMuscleReadiness(db: Database, source: string, rows: MuscleReadiness[], readAt: string): void {
+  db.transaction(() => {
+    db.query('DELETE FROM muscle_readiness WHERE source = ?').run(source);
+    const insert = db.query(
+      'INSERT INTO muscle_readiness (source, muscle, score, read_at) VALUES ($source, $muscle, $score, $readAt)',
+    );
+    for (const r of rows) insert.run({ source, ...r, readAt });
+  })();
+}
+
+/** One day's measures from one source; a measure left out is not changed by upsertDailyScores. */
+export type DailyScores = {
+  day: string;
+  sleep?: number | null;
+  readiness?: number | null;
+  activity?: number | null;
+  steps?: number | null;
+  strength?: number | null;
+  strengthUpper?: number | null;
+  strengthLower?: number | null;
+  strengthCore?: number | null;
+  restingHr?: number | null;
+  hrv?: number | null;
+  vo2Max?: number | null;
+};
+
+/**
+ * Replace a source's daily_scores rows whole with `rows`, in the caller's transaction. daily_scores
+ * is built from raw records, so replacing a source's rows deletes nothing stored; a day with no row
+ * here (every document behind it gone at the source) has none afterwards.
+ */
+export function replaceDailyScores(db: Database, source: string, rows: DailyScores[]): void {
+  db.transaction(() => {
+    db.query('DELETE FROM daily_scores WHERE source = ?').run(source);
+    for (const row of rows) upsertDailyScores(db, { source, ...row });
+  })();
+}
+
 /** Upsert a day's measures, changing only the ones given. */
-export function upsertDailyScores(
-  db: Database,
-  s: {
-    source: string;
-    day: string;
-    sleep?: number | null;
-    readiness?: number | null;
-    activity?: number | null;
-    steps?: number | null;
-    strength?: number | null;
-    strengthUpper?: number | null;
-    strengthLower?: number | null;
-    strengthCore?: number | null;
-    restingHr?: number | null;
-    hrv?: number | null;
-    vo2Max?: number | null;
-  },
-): void {
+export function upsertDailyScores(db: Database, s: DailyScores & { source: string }): void {
   const columns = {
     sleep_score: s.sleep,
     readiness_score: s.readiness,
@@ -423,6 +530,29 @@ export function writeCursor(db: Database, source: string, stream: string, cursor
     `INSERT INTO sync_cursors (source, stream, cursor) VALUES (?, ?, ?)
      ON CONFLICT (source, stream) DO UPDATE SET cursor = excluded.cursor`,
   ).run(source, stream, JSON.stringify(cursor));
+}
+
+/** One attempt in the sync log; the only writer of sync_runs. */
+export function recordSyncRun(
+  db: Database,
+  run: {
+    source: string;
+    startedAt: Date;
+    finishedAt: Date;
+    ok: boolean;
+    message: string | null;
+    /** A part of a successful run that failed while the rest was stored. */
+    error?: string | null;
+  },
+): void {
+  db.query('INSERT INTO sync_runs (source, started_at, finished_at, ok, message, error) VALUES (?, ?, ?, ?, ?, ?)').run(
+    run.source,
+    run.startedAt.toISOString(),
+    run.finishedAt.toISOString(),
+    run.ok ? 1 : 0,
+    run.message,
+    run.error ?? null,
+  );
 }
 
 export function recordEvent(db: Database, type: EventType, at: Date = new Date()): void {

@@ -22,6 +22,28 @@ export function levelOf(sets: number): Level {
   return 'fresh';
 }
 
+/**
+ * Levels of a source's own muscle readiness (0 to 100, 100 recovered): at least `fresh` is fresh,
+ * at least `recovering` is recovering, anything lower fatigued. Tonal publishes no cutoffs. These
+ * come from the community client ts-tonal-client (https://github.com/dlwiest/ts-tonal-client,
+ * examples/get-muscle-readiness.ts and its README): 80 or more "Fully Ready", 60 or more
+ * "Moderately Ready", below 60 needing recovery (its 40 band is folded into fatigued here).
+ * A first draft, to retune against the Tonal app.
+ */
+export const READINESS_LEVELS = { fresh: 80, recovering: 60 } as const;
+
+export function readinessLevelOf(score: number): Level {
+  if (score >= READINESS_LEVELS.fresh) return 'fresh';
+  if (score >= READINESS_LEVELS.recovering) return 'recovering';
+  return 'fatigued';
+}
+
+/**
+ * A readiness reading older than this is no longer trusted. Syncs run every 6 hours by default,
+ * so a day allows several missed runs.
+ */
+export const READINESS_MAX_AGE_MS = 24 * 3_600_000;
+
 /** Effort points that make one set-equivalent. */
 export const POINTS_PER_SET = 10;
 

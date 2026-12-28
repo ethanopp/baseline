@@ -8,8 +8,12 @@ import {
   addDays,
   daysBetween,
   daysUsed,
+  liveRaw,
   openDb,
+  reconcileGone,
   recordEvent,
+  replaceDailyScores,
+  replaceMuscleReadiness,
   replaceMuscleScores,
   replaceWorkoutSets,
   upsertDailyScores,
@@ -85,7 +89,9 @@ describe('schema', () => {
       'connections',
       'daily_scores',
       'events',
+      'gone_at_source',
       'movements',
+      'muscle_readiness',
       'muscle_scores',
       'raw_records',
       'settings',
@@ -196,6 +202,60 @@ describe('writers', () => {
     expect(db.query('SELECT muscle FROM muscle_scores ORDER BY muscle').all()).toEqual([{ muscle: 'Chest' }, { muscle: 'Quads' }]);
     replaceMuscleScores(db, 'tonal', [chest]);
     expect(db.query('SELECT muscle FROM muscle_scores').all()).toEqual([{ muscle: 'Chest' }]);
+  });
+
+  test("a source's muscle readiness is replaced whole, with its read time, and leaves muscle scores alone", () => {
+    const db = openDb(tempDir());
+    replaceMuscleScores(db, 'tonal', [{ muscle: 'Chest', region: 'upper', score: 520, updatedAt: null }]);
+    const rows = [
+      { muscle: 'Chest', score: 85 },
+      { muscle: 'Quads', score: 42 },
+    ];
+    replaceMuscleReadiness(db, 'tonal', rows, '2026-06-15T12:00:00.000Z');
+    replaceMuscleReadiness(db, 'tonal', rows, '2026-06-15T12:00:00.000Z');
+    expect(db.query('SELECT muscle, score, read_at FROM muscle_readiness ORDER BY muscle').all()).toEqual([
+      { muscle: 'Chest', score: 85, read_at: '2026-06-15T12:00:00.000Z' },
+      { muscle: 'Quads', score: 42, read_at: '2026-06-15T12:00:00.000Z' },
+    ]);
+    replaceMuscleReadiness(db, 'tonal', [{ muscle: 'Chest', score: 90 }], '2026-06-16T12:00:00.000Z');
+    expect(db.query('SELECT muscle, score, read_at FROM muscle_readiness').all()).toEqual([
+      { muscle: 'Chest', score: 90, read_at: '2026-06-16T12:00:00.000Z' },
+    ]);
+    expect(db.query('SELECT score FROM muscle_scores').all()).toEqual([{ score: 520 }]);
+  });
+});
+
+describe('gone at the source', () => {
+  test("liveRaw leaves out a raw record marked 'record' and keeps one marked 'workout'", () => {
+    const db = openDb(tempDir());
+    for (const id of ['a', 'b', 'c']) upsertRaw(db, { source: 'oura', kind: 'doc', vendorId: id, payload: { id }, fetchedAt: now });
+    upsertRaw(db, { source: 'tonal', kind: 'doc', vendorId: 'b', payload: { id: 'b' }, fetchedAt: now });
+    reconcileGone(db, { source: 'oura', kind: 'record', stream: 'doc', listed: new Set(['a', 'c']), at: now });
+    db.run("INSERT INTO gone_at_source (source, kind, vendor_id, gone_at) VALUES ('oura', 'workout', 'c', 'x')");
+    expect(liveRaw(db, 'oura', 'doc')).toEqual([{ id: 'a' }, { id: 'c' }]);
+    // A mark is per source.
+    expect(liveRaw(db, 'tonal', 'doc')).toEqual([{ id: 'b' }]);
+  });
+
+  test('a read limited by `within` marks only the unlisted records it covers', () => {
+    const db = openDb(tempDir());
+    for (const [id, day] of [['old', '2026-01-01'], ['in', '2026-06-10'], ['kept', '2026-06-11']] as const) {
+      upsertRaw(db, { source: 'withings', kind: 'doc', vendorId: id, payload: { day }, fetchedAt: now });
+    }
+    const within = (p: unknown) => (p as { day: string }).day >= '2026-06-01';
+    reconcileGone(db, { source: 'withings', kind: 'record', stream: 'doc', listed: new Set(['kept']), at: now, within });
+    expect(db.query('SELECT vendor_id FROM gone_at_source').all()).toEqual([{ vendor_id: 'in' }]);
+  });
+
+  test("a source's daily scores are replaced whole, leaving other sources' rows alone", () => {
+    const db = openDb(tempDir());
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-13', sleep: 70, steps: 900 });
+    upsertDailyScores(db, { source: 'withings', day: '2026-06-13', sleep: 60 });
+    replaceDailyScores(db, 'oura', [{ day: '2026-06-14', readiness: 75 }]);
+    expect(db.query('SELECT source, day, sleep_score, readiness_score, steps FROM daily_scores ORDER BY source').all()).toEqual([
+      { source: 'oura', day: '2026-06-14', sleep_score: null, readiness_score: 75, steps: null },
+      { source: 'withings', day: '2026-06-13', sleep_score: 60, readiness_score: null, steps: null },
+    ]);
   });
 });
 

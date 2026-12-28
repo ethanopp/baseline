@@ -13,9 +13,11 @@
  */
 import type { Database } from 'bun:sqlite';
 import {
+  type MuscleReadiness,
   type MuscleScore,
   type Region,
   localDate,
+  replaceMuscleReadiness,
   replaceMuscleScores,
   replaceStrengthSets,
   replaceWorkoutSets,
@@ -47,6 +49,11 @@ export const PATHS = {
   movements: '/v6/movements',
   scoreHistory: '/v6/users/{userId}/strength-scores/history',
   scoreCurrent: '/v6/users/{userId}/strength-scores/current',
+  /**
+   * Not in toneget: ts-tonal-client's `getMuscleReadiness` (src/services/user-service.ts, base
+   * `https://api.tonal.com/v6`); unconfirmed on a real account, so a refusal is tolerated.
+   */
+  readiness: '/v6/users/{userId}/muscle-readiness/current',
 } as const;
 export const PAGE_SIZE = 100;
 /** Strength-score history entries asked for at once (toneget's value). */
@@ -214,7 +221,16 @@ class Run {
     });
     this.store('strength_score_history', history, (e) => String(e.id ?? historyEntry(e).at));
     this.store('strength_score_current', [await this.json(PATHS.scoreCurrent, vars)], () => userId);
-    return { message: notOffered.length ? `not offered: ${notOffered.join(', ')}` : null };
+    // Last, so its failure skips nothing; any failure here leaves the rest of the run successful.
+    let error: string | null = null;
+    try {
+      this.store('muscle_readiness', [await this.json(PATHS.readiness, vars)], () => userId);
+    } catch (err) {
+      if (err instanceof TonalHttpError && (err.status === 403 || err.status === 404)) notOffered.push('muscle readiness');
+      // Every error reaching here is built from statuses and templates only (see the header).
+      else error = `muscle readiness: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    return { message: notOffered.length ? `not offered: ${notOffered.join(', ')}` : null, error };
   }
 
   /** One data call; the first 401 of a run refreshes the token and retries the call. */
@@ -253,6 +269,7 @@ class Run {
     await walkList(this.db, {
       source: SOURCE,
       stream: 'workout_activity',
+      gone: 'workout',
       order: 'oldest-first',
       fetchPage: async (offset) => {
         const res = await this.call(PATHS.activities, vars, {}, { 'pg-offset': String(offset), 'pg-limit': String(PAGE_SIZE) });
@@ -260,7 +277,7 @@ class Run {
         return { items: Array.isArray(items) ? (items as Item[]) : [], total: Number(res.headers.get('pg-total') ?? 0) };
       },
       store: (page) => this.store('workout_activity', page, (a) => String(a.id)),
-    });
+    }, this.ctx.now());
   }
 
   /** Each workout's details, fetched once: the stored records say which are still missing. */
@@ -414,14 +431,29 @@ function currentScores(doc: unknown): MuscleScore[] {
     });
   });
 }
+
+/**
+ * Each muscle's readiness as Tonal named it: the response is one object of muscle name to a score
+ * from 0 to 100 (ts-tonal-client's `TonalMuscleReadiness`); an entry without a number is skipped.
+ */
+function readinessScores(doc: unknown): MuscleReadiness[] {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return [];
+  return Object.entries(doc as Item).flatMap(([muscle, v]) => {
+    const score = num(v);
+    return muscle === '' || score === null ? [] : [{ muscle, score }];
+  });
+}
 // ---------------------------------------------------------------------------------
 
-/** Rebuild Tonal's workout summaries, sets, movements, daily strength scores and muscle scores from its raw records; idempotent. */
+/**
+ * Rebuild Tonal's workout summaries, sets, movements, daily strength scores, muscle scores and
+ * muscle readiness from its raw records; idempotent.
+ */
 function normalize(db: Database): void {
   const raw = (kind: string) =>
     db
-      .query<{ vendor_id: string; payload: string }, [string, string]>(
-        'SELECT vendor_id, payload FROM raw_records WHERE source = ? AND kind = ?',
+      .query<{ vendor_id: string; payload: string; fetched_at: string }, [string, string]>(
+        'SELECT vendor_id, payload, fetched_at FROM raw_records WHERE source = ? AND kind = ?',
       )
       .all(SOURCE, kind);
   const workouts = new Map(raw('workout').map((r) => [r.vendor_id, JSON.parse(r.payload) as Item]));
@@ -502,5 +534,8 @@ function normalize(db: Database): void {
     // No current record yet leaves the muscles as they were.
     const current = raw('strength_score_current')[0];
     if (current) replaceMuscleScores(db, SOURCE, currentScores(JSON.parse(current.payload)));
+    // Read when it was fetched; no record yet leaves the readiness as it was.
+    const readiness = raw('muscle_readiness')[0];
+    if (readiness) replaceMuscleReadiness(db, SOURCE, readinessScores(JSON.parse(readiness.payload)), readiness.fetched_at);
   })();
 }

@@ -3,7 +3,8 @@
  * memory. Per-set names and shapes follow the owner's real data (see docs/tonal-field-note.md);
  * `timeUnderTension` is the one per-set name only the fake uses. Other shapes follow toneget's
  * README sample (`totalVolume` in pounds; strength-score regions with `familyActivity`); movements
- * follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`, `offMachineAccessory`); the
+ * follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`, `offMachineAccessory`) and
+ * muscle readiness its `TonalMuscleReadiness` (one object of eleven muscle names to 0–100); the
  * remaining guessed names are listed in docs/tonal-field-note.md.
  * No test talks to the real one.
  */
@@ -26,6 +27,8 @@ export type FakeTonalOptions = {
   refreshRejects?: boolean;
   /** The movements endpoint answers 404. */
   movements404?: boolean;
+  /** The muscle readiness endpoint answers this status (403, 404, 500…) instead of a reading. */
+  readinessStatus?: number;
   /** Every call, sign-in and data, answers 503. */
   errorsEverything?: boolean;
 };
@@ -56,6 +59,21 @@ const MOVEMENTS: Item[] = [
   // No set uses it.
   { id: 'mv-pushup', name: 'Push Up', muscleGroups: ['Chest'], onMachine: false, offMachineAccessory: '' },
 ];
+
+/** ts-tonal-client's eleven names (it has no Forearms), across all three levels. */
+export const FAKE_TONAL_READINESS = {
+  Chest: 85,
+  Shoulders: 92,
+  Back: 64,
+  Triceps: 80,
+  Biceps: 71.5,
+  Abs: 100,
+  Obliques: 59,
+  Quads: 42,
+  Glutes: 60,
+  Hamstrings: 35,
+  Calves: 97,
+};
 
 /** Templates the activities refer to; the last is the person's own. */
 const TEMPLATES: Item[] = [
@@ -129,6 +147,9 @@ export function fakeTonal(opts: FakeTonalOptions = {}) {
     errorsEverything: opts.errorsEverything ?? false,
   };
 
+  /** Workouts `deleteWorkout` removed, with where they were, so `relist` can put them back. */
+  const deleted = new Map<string, { at: number; item: Item }>();
+
   const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
@@ -189,6 +210,9 @@ export function fakeTonal(opts: FakeTonalOptions = {}) {
           { strengthBodyRegion: 'Core', score: 398, familyActivity: [] },
         ]);
     }
+    if (path === user(PATHS.readiness)) {
+      return () => (opts.readinessStatus ? json(opts.readinessStatus, { error: 'refused' }) : json(200, FAKE_TONAL_READINESS));
+    }
     return null;
   };
 
@@ -247,9 +271,26 @@ export function fakeTonal(opts: FakeTonalOptions = {}) {
     addWorkout(): void {
       state.activities.push({ ...activityAt(-1), id: `act-new-${state.activities.length}`, workoutId: FAKE_TONAL_NEW_WORKOUT_ID });
     },
-    /** The `n` oldest workouts are deleted, so every later one moves `n` places nearer the start. */
-    deleteWorkouts(n: number): void {
-      state.activities.splice(0, n);
+    /** The `n` oldest workouts are deleted, so every later one moves `n` places nearer the start. Returns their ids. */
+    deleteWorkouts(n: number): string[] {
+      return state.activities.splice(0, n).map((a) => String(a.id));
+    },
+    /** One workout is deleted wherever it is in the list; `relist` puts it back. */
+    deleteWorkout(id: string): void {
+      const at = state.activities.findIndex((a) => a.id === id);
+      if (at >= 0) deleted.set(id, { at, item: state.activities.splice(at, 1)[0] as Item });
+    },
+    /** A workout `deleteWorkout` removed is listed again, unchanged, where it was. */
+    relist(id: string): void {
+      const gone = deleted.get(id);
+      if (gone) state.activities.splice(gone.at, 0, gone.item);
+      deleted.delete(id);
+    },
+    /** A workout that arrived late, listed at `index`, where a walk of the tail never reaches. Returns its id. */
+    insertWorkoutAt(index: number): string {
+      const id = `act-late-${state.activities.length}`;
+      state.activities.splice(index, 0, { ...activityAt(-1), id });
+      return id;
     },
   };
 }

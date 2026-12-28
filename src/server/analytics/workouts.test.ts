@@ -106,7 +106,7 @@ describe('workoutHistory', () => {
     const [full, notCustom, bare] = workoutHistory(db, ['tonal'], NOW, all).workouts;
     expect(full).toMatchObject({
       name: 'Upper Push',
-      sourceLabel: 'Tonal',
+      sources: [{ id: 'tonal', label: 'Tonal' }],
       custom: true,
       program: 'Build',
       exerciseCount: 8,
@@ -143,7 +143,7 @@ describe('workoutHistory', () => {
     workout(db, 'tonal', 3, { workoutType: 'strength' });
     const connected: SourceId[] = ['oura', 'tonal', 'peloton'];
     const history = workoutHistory(db, connected, NOW, all);
-    expect(history.workouts.map((w) => [w.sourceLabel, w.name, w.kind, w.output])).toEqual([
+    expect(history.workouts.map((w) => [w.sources[0]?.label, w.name, w.kind, w.output])).toEqual([
       ['Tonal', 'Full Body', 'Strength Training', null],
       ['Peloton', '30 min Climb Ride', 'Cycling', 312.5],
       ['Tonal', 'Workout', 'Workout', null],
@@ -175,16 +175,21 @@ describe('workoutHistory', () => {
 describe("a workout's sheet, split and merge", () => {
   const ALL: SourceId[] = SOURCES.map((s) => s.id);
 
-  test('a merged workout lists its sources, in History too, and each source\'s own figures', () => {
+  test("a merged workout lists its sources and each source's own figures", () => {
     const db = tempDb();
     seedMergeSessions(db);
-    const run = workoutHistory(db, ALL, SESSIONS_NOW, all).workouts.find((w) => w.id === 'oura:s1');
-    expect(run?.sources).toEqual([
-      { id: 'oura', label: 'Oura' },
-      { id: 'peloton', label: 'Peloton' },
-    ]);
     const detail = workoutDetail(db, ALL, 'oura:s1');
-    expect(detail).toMatchObject({ id: 'oura:s1', workoutType: 'cardio', merge: { sources: run?.sources, canSplit: true } });
+    expect(detail).toMatchObject({
+      id: 'oura:s1',
+      workoutType: 'cardio',
+      merge: {
+        sources: [
+          { id: 'oura', label: 'Oura' },
+          { id: 'peloton', label: 'Peloton' },
+        ],
+        canSplit: true,
+      },
+    });
     expect(detail?.merge?.members).toEqual([
       expect.objectContaining({ source: 'oura', sourceLabel: 'Oura', imported: false, figures: expect.objectContaining({ avg_hr: 148, effort: null, output: null }) }),
       expect.objectContaining({ source: 'peloton', sourceLabel: 'Peloton', imported: false, figures: expect.objectContaining({ avg_hr: 150, effort: 50, output: 300 }) }),
@@ -249,6 +254,54 @@ describe("a workout's sheet, split and merge", () => {
     expect(mergeWorkoutsByHand(db, ALL, 'oura:s4', 'peloton:s5')).toEqual({ ok: true });
     expect(mergeWorkoutsByHand(db, ALL, 'oura:s1', 'peloton:s1')).toEqual({ ok: true });
     expect(records()).toEqual(stored);
+  });
+});
+
+describe("History's source labels", () => {
+  const ALL: SourceId[] = SOURCES.map((s) => s.id);
+  const labels = (db: Database, id: string, now = SESSIONS_NOW) =>
+    workoutHistory(db, ALL, now, all).workouts.find((w) => w.id === id)?.sources.map((s) => s.label);
+
+  test('two originals: the main source first, then the other with what it supplied; re-ranking changes them', () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    // Peloton names the run (Workout name ranks Tonal, Peloton); Oura's heart rate wins (Heart rate ranks Oura first).
+    expect(workoutHistory(db, ALL, SESSIONS_NOW, all).workouts.find((w) => w.id === 'oura:s1')?.sources).toEqual([
+      { id: 'peloton', label: 'Peloton' },
+      { id: 'oura', label: 'Oura: heart rate' },
+    ]);
+    writeSettings(db, { measureSources: { heartRate: ['peloton'] } });
+    expect(labels(db, 'oura:s1')).toEqual(['Peloton', 'Oura']);
+    writeSettings(db, { measureSources: { workoutName: ['oura'] } });
+    expect(labels(db, 'oura:s1')).toEqual(['Oura', 'Peloton: duration, output, effort']);
+  });
+
+  test('a copy that supplied a figure is labelled a copy, with what it supplied', () => {
+    const db = tempDb();
+    workout(db, 'oura', 1, { avgHr: 140 });
+    workout(db, 'peloton', 1, { imported: true, calories: 250, avgHr: 141 });
+    expect(labels(db, 'oura:oura-1', NOW)).toEqual(['Oura', 'Peloton copy: calories']);
+  });
+
+  test('a copy that supplied nothing is labelled a copy alone', () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    expect(labels(db, 'oura:s3')).toEqual(['Oura', 'Peloton copy']);
+  });
+
+  test('one source supplying several measures lists each once', () => {
+    const db = tempDb();
+    workout(db, 'peloton', 1, { output: 300 });
+    workout(db, 'oura', 1, { avgHr: 140, maxHr: 170, calories: 300 });
+    expect(labels(db, 'oura:oura-1', NOW)).toEqual(['Peloton', 'Oura: heart rate, calories']);
+  });
+
+  test('a single source is one label; a lone imported record reads as a copy', () => {
+    const db = tempDb();
+    workout(db, 'tonal', 1);
+    workout(db, 'peloton', 3, { imported: true });
+    expect(labels(db, 'tonal:tonal-1', NOW)).toEqual(['Tonal']);
+    expect(labels(db, 'peloton:peloton-3', NOW)).toEqual(['Peloton copy']);
   });
 });
 

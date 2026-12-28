@@ -183,6 +183,43 @@ describe('merged workouts', () => {
   });
 });
 
+describe('records gone at the source', () => {
+  const gone = (db: Database, source: SourceId, vendorId: string) =>
+    db.run("INSERT INTO gone_at_source (source, kind, vendor_id, gone_at) VALUES (?, 'workout', ?, '2026-06-15T00:00:00Z')", [source, vendorId]);
+  const members = (db: Database) =>
+    mergedWorkoutList(db, ['oura', 'peloton', 'tonal']).map((w) => w.members.map((m) => `${m.source}:${m.vendorId}`).sort());
+  /** Three records the person merged by hand into one workout. */
+  function placed() {
+    const db = tempDb();
+    workout(db, 'oura', 'o', 'Walking');
+    workout(db, 'peloton', 'p', 'walking', hour(2));
+    workout(db, 'tonal', 't', 'Strength', { ...hour(4), workoutType: 'strength' });
+    placeWorkouts(db, [[{ source: 'oura', vendorId: 'o' }, { source: 'peloton', vendorId: 'p' }, { source: 'tonal', vendorId: 't' }]]);
+    return db;
+  }
+
+  test('leave the records every workout is built from; nothing else of theirs is needed', () => {
+    const db = fixture();
+    gone(db, 'oura', 'b');
+    expect(rows(db, connectedWorkouts(db, ['oura', 'peloton']))).toEqual([
+      ['oura:a', 0],
+      ['peloton:c', 0],
+    ]);
+  });
+
+  test('a hand-made group with one member gone forms from the rest; with all gone it is gone; listed again, it is back', () => {
+    const db = placed();
+    expect(members(db)).toEqual([['oura:o', 'peloton:p', 'tonal:t']]);
+    gone(db, 'peloton', 'p');
+    expect(members(db)).toEqual([['oura:o', 'tonal:t']]);
+    gone(db, 'oura', 'o');
+    gone(db, 'tonal', 't');
+    expect(members(db)).toEqual([]);
+    db.run('DELETE FROM gone_at_source');
+    expect(members(db)).toEqual([['oura:o', 'peloton:p', 'tonal:t']]);
+  });
+});
+
 describe('workoutKinds', () => {
   test("one entry per key across the connected sources only, labelled by its first spelling in Title Case, keyed as stored, sorted", () => {
     const db = fixture();
@@ -349,6 +386,11 @@ describe('the merge runs once per change of its inputs', () => {
       ['placing workouts', () => applyHandChoices(db, { split: true })],
       ['raw placement SQL', () => db.run('DELETE FROM workout_placements')],
       [
+        'a record gone at the source',
+        () => db.run("INSERT INTO gone_at_source (source, kind, vendor_id, gone_at) VALUES ('oura', 'workout', 'hr', '2026-06-15T00:00:00Z')"),
+      ],
+      ['listed again', () => db.run('DELETE FROM gone_at_source')],
+      [
         'the split endpoint',
         () => {
           const id = mergedWorkoutList(db, connected).find((w) => w.members.length >= 2)!.id;
@@ -399,9 +441,9 @@ describe('the merge runs once per change of its inputs', () => {
 
 // The one place that decides which workouts count, and how they merge: no other analytics module
 // reads the records or the person's manual merges and splits.
-test('only workout-records.ts reads workout_summaries and workout_placements among the analytics', () => {
+test('only workout-records.ts reads workout_summaries, workout_placements and gone_at_source among the analytics', () => {
   const offenders = readdirSync(import.meta.dir)
     .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'workout-records.ts')
-    .filter((f) => /\b(FROM|JOIN)\s+workout_(summaries|placements)\b/.test(readFileSync(join(import.meta.dir, f), 'utf8')));
+    .filter((f) => /\b(FROM|JOIN)\s+(workout_(summaries|placements)|gone_at_source)\b/.test(readFileSync(join(import.meta.dir, f), 'utf8')));
   expect(offenders).toEqual([]);
 });
