@@ -91,10 +91,13 @@ for (const order of ['newest-first', 'oldest-first'] as const) {
       expect(readCursor(d, 'test', 'item')).toMatchObject({ reconciledAt: later.toISOString() });
     });
 
-    test('a read that throws part way marks nothing and leaves reconciledAt, so the next run is still due', async () => {
+    test.each([
+      ['a total', undefined],
+      ['no total', () => null],
+    ] as const)('a read with %s that throws part way marks nothing and leaves reconciledAt, so the next run is still due', async (_, total) => {
       const all = ids(25);
       const d = walked(all, { offset: endOffset(25), complete: true });
-      await expect(walkList(d, list(all.slice(1), order, { failAt: 10 }), NOW)).rejects.toThrow('HTTP 429');
+      await expect(walkList(d, list(all.slice(1), order, { failAt: 10, total }), NOW)).rejects.toThrow('HTTP 429');
       expect(gone(d)).toEqual([]);
       expect(readCursor<{ reconciledAt?: string }>(d, 'test', 'item')?.reconciledAt).toBeUndefined();
     });

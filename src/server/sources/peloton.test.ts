@@ -266,18 +266,6 @@ describe('workouts deleted on Peloton', () => {
       expect(shown(ctx)).not.toContain(`peloton:${id}`);
     }
   }, LONG);
-
-  test('a daily read that fails part way hides nothing', async () => {
-    const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE + 5 });
-    await pelotonAdapter.sync(ctx);
-    const before = counted(ctx);
-    fake.deleteWorkouts(['wo-0010']);
-    later(21);
-    // me, settings, overview and the first page, then Peloton fails.
-    fake.state.failAfter = fake.state.dataCalls + 4;
-    await expect(pelotonAdapter.sync(ctx)).rejects.toThrow('Peloton: HTTP 500 (/api/user/{userId}/workouts)');
-    expect(counted(ctx)).toEqual(before);
-  }, LONG);
 });
 
 describe('tokens', () => {

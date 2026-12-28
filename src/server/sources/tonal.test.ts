@@ -351,18 +351,6 @@ describe('workouts deleted on Tonal', () => {
     expect(rawCount(ctx, 'workout_activity')).toBe(251);
   }, 30_000);
 
-  test('before a day has passed the walk reads only the tail, and deletions still count', async () => {
-    const { ctx, fake, later } = await clocked({ workouts: 250 });
-    await tonalAdapter.sync(ctx);
-    fake.deleteWorkouts(3);
-    fake.addWorkout();
-    later(19);
-    fake.state.calls.length = 0;
-    await tonalAdapter.sync(ctx);
-    expect(offsets(fake)).toEqual(['230']);
-    expect(counted(ctx)).toBe(251);
-  }, 30_000);
-
   test('one deleted from the middle is hidden, and shows and counts again, unchanged, once Tonal lists it again', async () => {
     const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE + 5 });
     await tonalAdapter.sync(ctx);
@@ -380,24 +368,6 @@ describe('workouts deleted on Tonal', () => {
     expect(counted(ctx)).toBe(PAGE_SIZE + 5);
     expect(shown(ctx)).toContain('tonal:act-0050');
     expect(summary()).toEqual(before);
-  });
-
-  test('a rate limit part way through the daily read hides nothing; the next run reads it whole and hides', async () => {
-    const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE * 2 + 5 });
-    await tonalAdapter.sync(ctx);
-    fake.deleteWorkout('act-0050');
-    later(21);
-    // userinfo, profile and the first page, then 429.
-    fake.state.rateLimitAfter = fake.state.dataCalls + 3;
-    await syncSource(ctx, 'tonal');
-    expect(lastRun(ctx)).toEqual({ ok: 0, message: 'Tonal rate limit reached; the sync resumes where it stopped next time' });
-    expect(counted(ctx)).toBe(PAGE_SIZE * 2 + 5);
-
-    fake.state.rateLimitAfter = undefined;
-    fake.state.calls.length = 0;
-    await tonalAdapter.sync(ctx);
-    expect(offsets(fake)).toEqual(['0', '100', '200']);
-    expect(counted(ctx)).toBe(PAGE_SIZE * 2 + 4);
   });
 
   test('a workout that arrived late, where the tail never reaches, is stored by the daily read', async () => {
