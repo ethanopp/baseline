@@ -2001,3 +2001,56 @@ button:disabled {
 .effort-max {
   background: var(--amber);
 }
+
+/* Heart rate zones: a row per zone, its bar in the accent's blues, dim to bright as the zone rises (never amber). */
+.cardio-zones {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cardio-zone {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.cardio-zone-time,
+.cardio-zone-share {
+  font-variant-numeric: tabular-nums;
+}
+
+.cardio-zone-track {
+  grid-column: 1 / -1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.cardio-zone-bar {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+
+.cardio-zone-bar.zone-0 {
+  background: color-mix(in srgb, var(--accent) 35%, var(--card));
+}
+.cardio-zone-bar.zone-1 {
+  background: color-mix(in srgb, var(--accent) 55%, var(--card));
+}
+.cardio-zone-bar.zone-2 {
+  background: color-mix(in srgb, var(--accent) 75%, var(--card));
+}
+.cardio-zone-bar.zone-3 {
+  background: var(--accent);
+}
+.cardio-zone-bar.zone-4 {
+  background: color-mix(in srgb, var(--accent) 100%, white 25%);
+}

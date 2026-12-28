@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CARDIO_ZONES, HR_SAMPLE_MAX_S, heartRateEffort, pointsPerMinute } from './cardio-zones';
+import { CARDIO_ZONES, HR_SAMPLE_MAX_S, heartRateEffort, pointsPerMinute, timeInZones } from './cardio-zones';
 
 const [{ perMinute: Z1 }, { perMinute: Z2 }, { perMinute: Z3 }, { perMinute: Z4 }] = CARDIO_ZONES;
 const MAX = 200;
@@ -51,5 +51,19 @@ describe('heartRateEffort', () => {
 
   test('no samples, no score', () => {
     expect(heartRateEffort([], 1800, MAX)).toBeNull();
+  });
+});
+
+describe('timeInZones', () => {
+  test('five zones; exactly 65% is the second and exactly 95% the fifth', () => {
+    const series: [number, number][] = [
+      [0, 129], // 64.5%
+      [60, 130], // 65%
+      [120, 150], // 75%
+      [180, 170], // 85%
+      [240, 189], // 94.5%
+      [300, 190], // 95%
+    ];
+    expect(timeInZones(series, 360, MAX)).toEqual([60, 60, 60, 120, 60]);
   });
 });

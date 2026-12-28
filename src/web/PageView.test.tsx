@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
-import { type CardioRow, cardioFigures, cardioSignalFigures, yourWorkouts } from '../server/analytics/cardio';
+import { type CardioRow, cardioFigures, cardioSignalFigures, heartRateZones, yourWorkouts } from '../server/analytics/cardio';
 import type { Settings } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import { createQueryClient, queries } from './api';
@@ -137,12 +137,14 @@ const RUNS = yourWorkouts([run('oura:r1', '2026-12-13'), run('oura:r2', '2026-12
 
 test("the Cardio page shows the fitness trend beside the Overview's weekly effort card, from the same cached read", () => {
   const client = createQueryClient();
-  client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), workouts: [] });
+  client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), workouts: [], heartRateZones: heartRateZones([], null, '2026-12-27') });
   client.setQueryData(queries.cardioEffort.queryKey, { weeks: [], needsMaxHeartRate: true });
   const html = render(client, <PageView id="cardio" report={() => {}} />);
   expect(html).toMatch(/^<div class="card-pair"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">/);
   // With no repeated workout the card is absent.
   expect(html).not.toContain('Your workouts');
+  // The heart rate zones card is always there.
+  expect(html).toContain('aria-label="Heart rate zones"');
 
   // As on the Overview, the effort card is absent when the server says it has nothing to show.
   client.setQueryData(queries.cardioEffort.queryKey, null);
@@ -153,13 +155,13 @@ test("the Cardio page shows the fitness trend beside the Overview's weekly effor
 
 test('the Cardio page shows the body signals under the pair, before your workouts, and leaves them out when the server says none', () => {
   const client = createQueryClient();
-  client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), workouts: RUNS });
+  client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), workouts: RUNS, heartRateZones: heartRateZones([], null, '2026-12-27') });
   client.setQueryData(queries.cardioEffort.queryKey, null);
   client.setQueryData(queries.settings.queryKey, settings);
   const hrv = { values: [{ day: '2026-12-27', source: 'oura' as const, value: 44 }], sources: ['oura' as const] };
   client.setQueryData(queries.cardioSignals.queryKey, cardioSignalFigures({ restingHeartRate: null, hrv, vo2Max: null }, '2026-12-27'));
   const html = render(client, <PageView id="cardio" report={() => {}} />);
-  expect(html).toMatch(/^<div class="card-pair">.*aria-label="Fitness trend".*<\/div><section class="card body-card" aria-label="Body signals">.*aria-label="Your workouts"/);
+  expect(html).toMatch(/^<div class="card-pair">.*aria-label="Fitness trend".*<\/div><section class="card body-card" aria-label="Body signals">.*aria-label="Heart rate zones">.*aria-label="Your workouts"/);
   expect(html).not.toContain('Personal bests');
 
   client.setQueryData(queries.cardioSignals.queryKey, null);
@@ -168,11 +170,11 @@ test('the Cardio page shows the body signals under the pair, before your workout
 
 test('the Cardio page shows your workouts in place of personal bests, in the units of the settings', () => {
   const client = createQueryClient();
-  client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), workouts: RUNS });
+  client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), workouts: RUNS, heartRateZones: heartRateZones([], null, '2026-12-27') });
   client.setQueryData(queries.cardioEffort.queryKey, null);
   client.setQueryData(queries.cardioSignals.queryKey, null);
   client.setQueryData(queries.settings.queryKey, { ...settings, units: 'lb' });
   const html = render(client, <PageView id="cardio" report={() => {}} />);
-  expect(html).toMatch(/<\/div><section class="card cardio" aria-label="Your workouts">/);
+  expect(html).toMatch(/<\/div><section class="card cardio" aria-label="Heart rate zones">.*<\/section><section class="card cardio" aria-label="Your workouts">/);
   expect(html).toContain('8:03 /mi');
 });
