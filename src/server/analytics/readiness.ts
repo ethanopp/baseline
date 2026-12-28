@@ -1,10 +1,11 @@
 import type { Database } from 'bun:sqlite';
 import { MUSCLES, type MuscleId, muscleOf } from '../muscles';
 import { readSettings } from '../settings';
+import type { SourceId } from '../sources';
 import { type Level, READINESS_MAX_AGE_MS, readinessLevelOf } from './muscle-load';
 
 /** The one source whose muscle readiness Baseline reads (docs/tonal-field-note.md). */
-const SOURCE = 'tonal';
+export const READINESS_SOURCE: SourceId = 'tonal';
 
 export type MuscleReadinessView = {
   /** When Tonal was asked: the latest `read_at` of its stored rows. */
@@ -27,7 +28,7 @@ export function muscleReadiness(db: Database, now: Date): MuscleReadinessView | 
     .query<{ muscle: string; score: number; read_at: string }, [string]>(
       'SELECT muscle, score, read_at FROM muscle_readiness WHERE source = ? ORDER BY muscle',
     )
-    .all(SOURCE);
+    .all(READINESS_SOURCE);
   if (rows.length === 0) return null;
   const owner = readSettings(db).muscleNames;
   const scores = new Map<MuscleId, number>();

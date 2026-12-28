@@ -3,7 +3,15 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type WorkoutSummary, addDays, openDb, replaceWorkoutSets, upsertMovement, upsertWorkoutSummary } from '../db';
+import {
+  type WorkoutSummary,
+  addDays,
+  openDb,
+  replaceMuscleReadiness,
+  replaceWorkoutSets,
+  upsertMovement,
+  upsertWorkoutSummary,
+} from '../db';
 import { MUSCLES, type MuscleId, type MuscleShares } from '../muscles';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceContext, type SourceId } from '../sources';
@@ -18,10 +26,15 @@ import {
   MODERATE_MINUTES,
   MODERATE_POINTS,
   POINTS_PER_SET,
+  READINESS_LEVELS,
+  READINESS_MAX_AGE_MS,
   WINDOW_DAYS,
   ZONE_POINTS_PER_MIN,
+  levelOf,
+  readinessLevelOf,
 } from './muscle-load';
 import { type LoadInput, type LoadRow, type MuscleMap, maxHrOn, muscleLoad, muscleMap, muscleNames } from './muscles';
+import { type MuscleReadinessView, muscleReadiness } from './readiness';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -64,6 +77,7 @@ const input = (extra: Partial<LoadInput>): LoadInput => ({
   effortHistory: {},
   maxHeartRate: null,
   today: TODAY,
+  readiness: null,
   ...extra,
 });
 
@@ -274,6 +288,77 @@ test("choosing a muscle lists the workouts that loaded it, newest first, each wi
   expect(muscle(map, 'chest')?.workouts.map((w) => w.name)).toEqual(['Leg Day']);
 });
 
+describe("the readiness source's reading", () => {
+  const READ_AT = hoursAfterNoon(-1);
+  /** A reading as muscleReadiness gives it: each score's level through the shared cutoffs. */
+  const view = (scores: Partial<Record<MuscleId, number>>, stale = false): MuscleReadinessView => ({
+    readAt: READ_AT,
+    stale,
+    muscles: MUSCLES.map(({ id, label }) => {
+      const score = scores[id] ?? null;
+      return { id, label, score, level: score === null ? null : readinessLevelOf(score) };
+    }),
+    notCounted: [],
+  });
+  // Chest is fatigued by its sets; the reading calls it fresh. Quads have a few sets.
+  const lift = row('tonal', 0, { kind: 'Strength training' });
+  const sets = new Map([[lift.id, [...Array.from({ length: LEVELS.fatigued + 1 }, () => ['chest']), ['quads']] as MuscleId[][]]]);
+  const loadWith = (readiness: LoadInput['readiness']) => muscleLoad(input({ workouts: [lift], sets, readiness }));
+  /** A score per muscle on every side of the cutoffs, chest recovered. */
+  const SCORES = Object.fromEntries(
+    MUSCLES.map(({ id }, i) => [id, id === 'chest' ? 100 : [READINESS_LEVELS.fresh, READINESS_LEVELS.recovering, READINESS_LEVELS.recovering - 1][i % 3]]),
+  ) as Record<MuscleId, number>;
+  const notConnected = loadWith(null);
+  /** What each muscle lists, which no reading changes. */
+  const listed = (map: MuscleMap) => map.muscles.map((m) => [m.id, m.sets, m.workouts]);
+  const allEstimate = (map: MuscleMap) => {
+    for (const m of map.muscles) expect([m.level, m.levelFrom, m.score]).toEqual([levelOf(m.sets), 'estimate', null]);
+  };
+
+  test('not connected: every level is the estimate and there is no reading', () => {
+    expect(muscle(notConnected, 'chest')?.level).toBe('fatigued');
+    allEstimate(notConnected);
+    expect(notConnected.reading).toBeNull();
+  });
+
+  test('a fresh reading of every muscle gives every level as read, never blended with the sets', () => {
+    const map = loadWith({ view: view(SCORES) });
+    for (const m of map.muscles) {
+      expect([m.level, m.levelFrom, m.score]).toEqual([readinessLevelOf(SCORES[m.id]), 'reading', SCORES[m.id]]);
+    }
+    expect(muscle(map, 'chest')?.level).toBe('fresh');
+    expect(new Set(map.muscles.map((m) => m.level))).toEqual(new Set(['fresh', 'recovering', 'fatigued']));
+    expect(map.reading).toEqual({ sourceLabel: 'Tonal', state: 'used', readAt: READ_AT, levels: 'reading' });
+    expect(listed(map)).toEqual(listed(notConnected));
+  });
+
+  test('a muscle the reading has no score for falls back to the estimate, and the map is mixed', () => {
+    const { chest: _, quads: __, ...rest } = SCORES;
+    const map = loadWith({ view: view(rest) });
+    for (const id of ['chest', 'quads'] as const) {
+      expect(muscle(map, id)).toMatchObject({ level: muscle(notConnected, id)?.level, levelFrom: 'estimate', score: null });
+    }
+    expect(muscle(map, 'chest')?.level).toBe('fatigued');
+    for (const m of map.muscles.filter((x) => x.id !== 'chest' && x.id !== 'quads')) expect(m.levelFrom).toBe('reading');
+    expect(map.reading).toMatchObject({ state: 'used', levels: 'mixed' });
+    expect(listed(map)).toEqual(listed(notConnected));
+  });
+
+  test('no reading stored (refused or failed): every level is the estimate, and the reading says none', () => {
+    const map = loadWith({ view: null });
+    allEstimate(map);
+    expect(map.reading).toEqual({ sourceLabel: 'Tonal', state: 'none', readAt: null, levels: 'estimate' });
+    expect(listed(map)).toEqual(listed(notConnected));
+  });
+
+  test('a stale reading is not used: every level is the estimate, and the reading says stale', () => {
+    const map = loadWith({ view: view(SCORES, true) });
+    allEstimate(map);
+    expect(map.reading).toEqual({ sourceLabel: 'Tonal', state: 'stale', readAt: READ_AT, levels: 'estimate' });
+    expect(listed(map)).toEqual(listed(notConnected));
+  });
+});
+
 describe('muscleMap', () => {
   const connect = (db: Database, ...sources: SourceId[]) => {
     for (const s of sources) db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(s, NOW.toISOString());
@@ -333,14 +418,20 @@ describe('muscleMap', () => {
     // Three daily workouts, each two bench sets (chest, triceps), a row (back, biceps, and Serratus,
     // which the app does not know: listed in Settings, not counted) and a squat (quads, glutes).
     const map = muscleMap(ctx.db, ['tonal'], syncNow) as MuscleMap;
-    expect(loaded(map)).toEqual({
-      chest: [6, 'recovering'],
-      triceps: [6, 'recovering'],
-      back: [3, 'fresh'],
-      biceps: [3, 'fresh'],
-      quads: [3, 'fresh'],
-      glutes: [3, 'fresh'],
+    expect(Object.fromEntries(map.muscles.filter((m) => m.sets > 0).map((m) => [m.id, m.sets]))).toEqual({
+      chest: 6,
+      triceps: 6,
+      back: 3,
+      biceps: 3,
+      quads: 3,
+      glutes: 3,
     });
+    // The sync stored Tonal's readiness too: each muscle it scored takes its level from it.
+    const view = muscleReadiness(ctx.db, syncNow);
+    expect(map.reading).toMatchObject({ state: 'used', readAt: view?.readAt });
+    for (const r of view?.muscles ?? []) {
+      if (r.level !== null) expect(muscle(map, r.id)).toMatchObject({ level: r.level, levelFrom: 'reading', score: r.score });
+    }
     expect(muscle(map, 'chest')?.workouts.map((w) => [w.name, w.sets, w.basis])).toEqual([
       ['Full Body Strength', 2, 'recorded'],
       ['Upper Body Burn', 2, 'recorded'],
@@ -539,6 +630,49 @@ describe('muscleMap', () => {
     });
   });
 
+  describe("Tonal's stored readiness", () => {
+    const READ_AT = new Date(NOW.getTime() - 3_600_000).toISOString();
+    const withLift = () => {
+      const db = tempDb();
+      const lift = store(db, 'tonal', 0, { kind: 'Strength training' });
+      replaceWorkoutSets(db, 'tonal', lift.vendorId, Array.from({ length: LEVELS.fatigued + 1 }, () => ({ movementId: 'mv', muscles: ['chest'] })));
+      return db;
+    };
+
+    test('with Tonal connected, a reading from an hour ago gives the levels it scores', () => {
+      const db = withLift();
+      replaceMuscleReadiness(db, 'tonal', [{ muscle: 'Chest', score: 100 }], READ_AT);
+      const map = muscleMap(db, ['tonal'], NOW) as MuscleMap;
+      expect(muscle(map, 'chest')).toMatchObject({ level: 'fresh', levelFrom: 'reading', score: 100, sets: LEVELS.fatigued + 1 });
+      expect(muscle(map, 'quads')).toMatchObject({ levelFrom: 'estimate', score: null });
+      expect(map.reading).toEqual({ sourceLabel: 'Tonal', state: 'used', readAt: READ_AT, levels: 'mixed' });
+    });
+
+    test('the same reading past the staleness limit is not used', () => {
+      const db = withLift();
+      replaceMuscleReadiness(db, 'tonal', [{ muscle: 'Chest', score: 100 }], READ_AT);
+      const later = new Date(Date.parse(READ_AT) + READINESS_MAX_AGE_MS + 1);
+      const map = muscleMap(db, ['tonal'], later) as MuscleMap;
+      expect(muscle(map, 'chest')).toMatchObject({ levelFrom: 'estimate', score: null });
+      expect(map.reading).toMatchObject({ state: 'stale', levels: 'estimate' });
+    });
+
+    test('with Tonal connected and nothing stored, the reading says none', () => {
+      const map = muscleMap(withLift(), ['tonal'], NOW) as MuscleMap;
+      expect(muscle(map, 'chest')).toMatchObject({ level: 'fatigued', levelFrom: 'estimate' });
+      expect(map.reading).toMatchObject({ state: 'none', readAt: null, levels: 'estimate' });
+    });
+
+    test('without Tonal connected, a stored reading is not read', () => {
+      const db = withLift();
+      store(db, 'oura', 0, { startedAt: hoursAfterNoon(2) });
+      replaceMuscleReadiness(db, 'tonal', [{ muscle: 'Quadriceps', score: 0 }], READ_AT);
+      const map = muscleMap(db, ['oura'], NOW) as MuscleMap;
+      expect(map.reading).toBeNull();
+      expect(map.muscles.every((m) => m.levelFrom === 'estimate')).toBe(true);
+    });
+  });
+
   test('every combination of sources, none included: shows only connected sources and is absent without a training source', () => {
     const ids = SOURCES.map((s) => s.id);
     const db = tempDb();
@@ -558,6 +692,7 @@ describe('muscleMap', () => {
       }
       const seen = new Set(map?.muscles.flatMap((m) => m.workouts.map((w) => w.source)));
       expect([...seen].sort()).toEqual([...training].sort());
+      expect(map?.reading === null).toBe(!connected.includes('tonal'));
     }
   });
 });
