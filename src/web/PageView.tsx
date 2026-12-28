@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { DEFAULT_MOVEMENT_RANGE, type MovementProgress } from '../server/analytics/movements';
 import type { WorkoutDetail } from '../server/analytics/workouts';
+import type { Units } from '../server/settings';
 import {
   chooseByHand,
   fetchWorkout,
@@ -13,6 +14,7 @@ import {
 } from './api';
 import { Body } from './Body';
 import { Cardio } from './Cardio';
+import { PersonalBestsCard } from './CardioBests';
 import { CardioEffortCard } from './CardioEffort';
 import { CardioSignalsCard } from './CardioSignals';
 import { Loaded, type Read } from './Loaded';
@@ -42,7 +44,7 @@ export function PageView({ id, report }: { id: PageId; report: Report }) {
     case 'strength':
       return <StrengthPageView />;
     case 'cardio':
-      return <CardioView />;
+      return <CardioView report={report} />;
     case 'movements':
       return <MovementsView />;
     case 'workouts':
@@ -116,13 +118,16 @@ function StrengthPageView() {
 }
 
 /**
- * The fitness trend beside the Overview's weekly effort card, from the same cached read, and the
- * body signals under them.
+ * The fitness trend beside the Overview's weekly effort card, from the same cached read, then the
+ * body signals, then the personal bests, whose names open a workout's sheet; each absent when it
+ * has nothing to show.
  */
-function CardioView() {
+function CardioView({ report }: { report: Report }) {
   const cardio = useQuery(queries.cardio);
   const effort = useQuery(queries.cardioEffort);
   const signals = useQuery(queries.cardioSignals);
+  const settings = useQuery(queries.settings);
+  const workout = useWorkoutSheet(report);
   return (
     <>
       <div className="card-pair">
@@ -138,6 +143,16 @@ function CardioView() {
       {signals.data !== null && (
         <Loaded label="Body signals" results={[signals]}>
           {(s) => s && <CardioSignalsCard data={s} />}
+        </Loaded>
+      )}
+      {cardio.data?.bests.length !== 0 && (
+        <Loaded label="Personal bests" results={[cardio, settings]}>
+          {(c, s) => (
+            <>
+              <PersonalBestsCard bests={c.bests} units={s.units} onOpen={workout.open} />
+              {workout.sheet(s.units)}
+            </>
+          )}
         </Loaded>
       )}
     </>
@@ -172,11 +187,13 @@ function MovementsView() {
   );
 }
 
-function WorkoutsView({ report }: { report: Report }) {
+/**
+ * A workout's sheet, opened by id from any card: `open` loads it, and `sheet` renders it in the
+ * person's units (nothing when none is open). A split or merge chosen in it re-reads the page's data; a refused one
+ * says why inside the sheet and re-reads it, and one that no longer exists closes, the page saying so.
+ */
+function useWorkoutSheet(report: Report): { open: (id: string) => void; sheet: (units: Units) => ReactNode } {
   const client = useQueryClient();
-  const [query, setQuery] = useState<HistoryQuery>({ type: null, source: null, pages: 1 });
-  const history = useQuery(queries.workouts(query));
-  const settings = useQuery(queries.settings);
   // The open workout's sheet, as the server sent it; null when none is open.
   const [sheet, setSheet] = useState<WorkoutDetail | null>(null);
   const [sheetBusy, setSheetBusy] = useState(false);
@@ -226,6 +243,31 @@ function WorkoutsView({ report }: { report: Report }) {
     void refreshData(client);
   };
 
+  return {
+    open: (id) => void openWorkout(id),
+    sheet: (units) =>
+      sheet && (
+      <WorkoutSheet
+        key={sheet.id}
+        detail={sheet}
+        units={units}
+        busy={sheetBusy}
+        error={sheetError}
+        onSplit={() => void choose({ split: true })}
+        onMerge={(mergeWith) => void choose({ mergeWith })}
+        onOpenWorkout={(id) => void openWorkout(id)}
+        onClose={() => setSheet(null)}
+      />
+    ),
+  };
+}
+
+function WorkoutsView({ report }: { report: Report }) {
+  const [query, setQuery] = useState<HistoryQuery>({ type: null, source: null, pages: 1 });
+  const history = useQuery(queries.workouts(query));
+  const settings = useQuery(queries.settings);
+  const workout = useWorkoutSheet(report);
+
   return (
     <Loaded label="Workout History" results={[history, settings]}>
       {(h, s) => (
@@ -239,21 +281,9 @@ function WorkoutsView({ report }: { report: Report }) {
             onMore={() => setQuery((q) => ({ ...q, pages: q.pages + 1 }))}
             loading={history.isFetching}
             units={s.units}
-            onOpen={(id) => void openWorkout(id)}
+            onOpen={workout.open}
           />
-          {sheet && (
-            <WorkoutSheet
-              key={sheet.id}
-              detail={sheet}
-              units={s.units}
-              busy={sheetBusy}
-              error={sheetError}
-              onSplit={() => void choose({ split: true })}
-              onMerge={(mergeWith) => void choose({ mergeWith })}
-              onOpenWorkout={(id) => void openWorkout(id)}
-              onClose={() => setSheet(null)}
-            />
-          )}
+          {workout.sheet(s.units)}
         </>
       )}
     </Loaded>

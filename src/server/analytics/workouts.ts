@@ -210,6 +210,16 @@ function hasSheet(members: readonly { source: SourceId }[], merges: boolean): bo
   return merges || members.some((m) => m.source in SECTIONS);
 }
 
+/** Whether a merged workout, by id, has a sheet (`hasSheet`); false for an id that is not listed. */
+export function opensSheet(db: Database, connected: readonly SourceId[]): (id: string) => boolean {
+  const byId = new Map(mergedWorkoutList(db, connected).map((w) => [w.id, w]));
+  const merges = merging(workoutSources(db, connected));
+  return (id) => {
+    const w = byId.get(id);
+    return w !== undefined && hasSheet(w.members, merges);
+  };
+}
+
 /**
  * The sources that recorded a workout, each source's own record and figures, the value used for
  * each measure with the source it came from (as merging resolved it, never worked out again),
