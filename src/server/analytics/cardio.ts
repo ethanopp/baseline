@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { addDays, daysBetween, localDate, weekStart } from '../db';
 import { nameKey } from '../muscles';
 import { SOURCES, type SourceId } from '../sources';
-import { displayName, kindLabel } from '../workout-types';
+import { CARDIO_FAMILIES, type CardioFamily, cardioFamily, displayName, kindLabel } from '../workout-types';
 import { type MaxHeartRate, readSettings } from '../settings';
 import { CARDIO_ZONES, heartRateEffort, timeInZones } from './cardio-zones';
 import {
@@ -314,8 +314,8 @@ export type HeartRateZones = {
   totalS: number;
 };
 
-/** A cardio type the page can be narrowed to: a kind's `nameKey` and its label. */
-export type CardioType = { key: string; label: string };
+/** A cardio family the page can be narrowed to, and its label. */
+export type CardioType = { key: CardioFamily; label: string };
 
 /**
  * The Cardio page, narrowed to `filter.type` (null: every type): its fitness trend, weekly effort,
@@ -327,8 +327,8 @@ export type CardioPage = FitnessTrend & {
   heartRateZones: HeartRateZones;
   effort: CardioEffort | null;
   last30: { workouts: KpiTile[]; body: KpiTile[] };
-  /** The types with data, most workouts first, and the one applied. */
-  filter: { types: CardioType[]; type: string | null };
+  /** The families with data, in CARDIO_FAMILIES order, and the one applied. */
+  filter: { types: CardioType[]; type: CardioFamily | null };
 };
 
 const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
@@ -336,23 +336,18 @@ const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
 const typeLabel = (kind: string, labels: ReadonlyMap<string, string>) => labels.get(nameKey(kind)) ?? kindLabel(kind);
 const mean = (vs: number[]) => vs.reduce((a, b) => a + b, 0) / vs.length;
 
-/** The rows of one type (a kind's `nameKey`); null keeps every row. The one place a type narrows cardio rows. */
-export function ofType(rows: readonly CardioRow[], type: string | null): readonly CardioRow[] {
-  return type === null ? rows : rows.filter((r) => nameKey(r.kind) === type);
+/**
+ * The rows of one cardio family (`cardioFamily` of the kind: Run, Walk or Bike); null keeps every
+ * row. The one place the Cardio page's filter narrows rows.
+ */
+export function ofType(rows: readonly CardioRow[], type: CardioFamily | null): readonly CardioRow[] {
+  return type === null ? rows : rows.filter((r) => cardioFamily(r.kind) === type);
 }
 
-/** Every type the rows hold, labelled (`typeLabel`), most workouts first, then by label: the types with data. */
-export function cardioTypes(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>): CardioType[] {
-  const byKey = new Map<string, { key: string; label: string; n: number }>();
-  for (const r of rows) {
-    const key = nameKey(r.kind);
-    const t = byKey.get(key) ?? { key, label: typeLabel(r.kind, labels), n: 0 };
-    t.n += 1;
-    byKey.set(key, t);
-  }
-  return [...byKey.values()]
-    .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label))
-    .map(({ key, label }) => ({ key, label }));
+/** The families (CARDIO_FAMILIES, in its order) the rows hold: what the filter offers besides All. */
+export function cardioTypes(rows: readonly CardioRow[]): CardioType[] {
+  const held = new Set(rows.map((r) => cardioFamily(r.kind)));
+  return CARDIO_FAMILIES.filter((f) => held.has(f.id)).map((f) => ({ key: f.id, label: f.label }));
 }
 
 /**
@@ -656,8 +651,8 @@ export function heartRateZones(rows: readonly CardioRow[], maxHeartRate: MaxHear
 
 /**
  * The Cardio page, from every counted cardio record of the connected sources, read once and
- * narrowed by `ofType` to `type` when it is one of the types with data (`cardioTypes`); any other
- * value is every type. From those rows: the fitness trend (whose lines keep to their ranges) and
+ * narrowed by `ofType` to `type` when it is one of the families with data (`cardioTypes`); any
+ * other value is every type. Under a family the trend, Your workouts and zones still group by kind. From those rows: the fitness trend (whose lines keep to their ranges) and
  * the repeated workouts over all time, the weekly effort (`effortOf`), the last 30 days' heart rate
  * zones and workout figures. The body figure reads no workout, so the type never narrows it.
  * `opens` says, by merged id, whether a workout has a sheet (`opensSheet` in workouts.ts).
@@ -668,8 +663,8 @@ export function cardioPage(db: Database, connected: readonly SourceId[], now: Da
   const today = localDate(now);
   // From the start ('' sorts before every time): repeated workouts are all time; the others keep to their spans.
   const all = cardioRows(db, connected, '');
-  const types = cardioTypes(all, labels);
-  const applied = types.some((t) => t.key === type) ? type : null;
+  const types = cardioTypes(all);
+  const applied = types.find((t) => t.key === type)?.key ?? null;
   const rows = ofType(all, applied);
   return {
     ...cardioFigures(rows, labels, today),

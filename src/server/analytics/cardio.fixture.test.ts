@@ -18,7 +18,12 @@ test('the fit fixture fills every card of the Cardio page, with types to filter 
   const db = openDb(dir);
   seedCardio(db);
   const page = cardioPage(db, CONNECTED, NOW);
-  expect(page.filter.types.map((t) => t.key).sort()).toEqual(['cycling', 'running', 'walking']);
+  // Run, Walk and Bike only: the row, the bike bootcamp and the elliptical show under All alone.
+  expect(page.filter.types).toEqual([
+    { key: 'run', label: 'Run' },
+    { key: 'walk', label: 'Walk' },
+    { key: 'bike', label: 'Bike' },
+  ]);
   expect(page.last30.workouts.every((t) => t.value !== null && t.change !== null)).toBe(true);
   expect(page.last30.body.map((t) => t.id)).toEqual(['restingHeartRate']);
   expect(page.lines['90d'].perBeat.length).toBeGreaterThanOrEqual(2);

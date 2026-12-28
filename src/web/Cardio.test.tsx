@@ -9,6 +9,7 @@ import { type CardioRow, cardioFigures, cardioPage, type FitnessMetricId } from 
 import { addDays, openDb, upsertWorkoutSummary } from '../server/db';
 import { writeSettings } from '../server/settings';
 import { SOURCES, type SourceId } from '../server/sources';
+import { CARDIO_FAMILIES, type CardioFamily } from '../server/workout-types';
 import { CardioView, type CardioViewProps } from './Cardio';
 import { HeartRateZonesCard } from './CardioZones';
 import { CardioStrip } from './CardioStrip';
@@ -206,6 +207,15 @@ describe('Cardio', () => {
 const IDS: SourceId[] = SOURCES.map((s) => s.id);
 const COMBOS: SourceId[][] = IDS.reduce<SourceId[][]>((acc, id) => [...acc, ...acc.map((c) => [...c, id])], [[]]);
 
+/** Each source's own cardio kind, and the filter family it falls in (rowing is in none). */
+const KIND: Record<SourceId, { kind: string; family: CardioFamily | null }> = {
+  oura: { kind: 'running', family: 'run' },
+  peloton: { kind: 'cycling', family: 'bike' },
+  tonal: { kind: 'walking', family: 'walk' },
+  withings: { kind: 'rowing', family: null },
+};
+const FAMILY_ORDER = CARDIO_FAMILIES.map((f) => f.id);
+
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected: %s', (_, connected) => {
   test('renders, with a line, a repeated workout and heart rate zones only for the connected sources', () => {
     const db = tempDb();
@@ -220,7 +230,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
           startedAt: new Date(start).toISOString(),
           // 20 minutes: a Your workouts length.
           endedAt: new Date(start + 1_200_000).toISOString(),
-          kind: source,
+          kind: KIND[source].kind,
           workoutType: 'cardio',
           name: null,
           durationS: 1200,
@@ -240,7 +250,8 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
       }
     }
     const data = cardioPage(db, connected, NOW);
-    expect(data.types.map((t) => t.key).sort()).toEqual([...connected].sort());
+    const kinds = connected.map((c) => KIND[c].kind).sort();
+    expect(data.types.map((t) => t.key).sort()).toEqual(kinds);
     const html = renderToString(
       <CardioView data={data} range="30d" metric="perBeat" hidden={[]} onRange={() => {}} onMetric={() => {}} onToggle={() => {}} />,
     );
@@ -248,7 +259,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     if (connected.length === 0) expect(text(html)).toContain('Not enough cardio workouts');
     // Each source's 20 minutes, done three times: its best the highest output, three days ago.
     expect(data.workouts.map((w) => [w.type, w.lengthLabel, w.times, w.best?.value]).sort()).toEqual(
-      [...connected].sort().map((k) => [k, '20 min', 3, 103]),
+      kinds.map((k) => [k, '20 min', 3, 103]),
     );
     const workouts = renderToString(<YourWorkoutsCard workouts={data.workouts} units="kg" onOpen={() => {}} />);
     expect(workouts.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, YOUR_WORKOUTS_VISIBLE_ROWS));
@@ -256,11 +267,12 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     const zones = text(renderToString(<HeartRateZonesCard data={data.heartRateZones} />));
     const minutes = connected.length * 3 * 20;
     expect(zones).toContain(connected.length === 0 ? 'No cardio workouts in the last 30 days' : `${minutes} min of ${minutes} min without heart rate`);
-    // The strip: a type to filter by per connected source, offered once there are two; its workout count; no body figure without one reported.
-    expect(data.filter.types.map((t) => t.key).sort()).toEqual([...connected].sort());
+    // The strip: a family to filter by per connected source whose kind is in one, offered once there are two; its workout count; no body figure without one reported.
+    const families = FAMILY_ORDER.filter((f) => connected.some((c) => KIND[c].family === f));
+    expect(data.filter.types.map((t) => t.key)).toEqual(families);
     expect(data.last30.workouts.find((t) => t.id === 'workouts')?.value).toBe(connected.length === 0 ? null : connected.length * 3);
     const strip = renderToString(<CardioStrip data={data} units="kg" onType={() => {}} />);
-    expect(strip.includes('aria-label="Workout type"')).toBe(connected.length >= 2);
+    expect(strip.includes('aria-label="Workout type"')).toBe(families.length >= 2);
     expect(strip).not.toContain('>Body<');
   });
 });

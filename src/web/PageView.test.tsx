@@ -168,9 +168,9 @@ const RESTING: KpiTile = {
 };
 const hrv = { values: [{ day: '2026-12-27', source: 'oura' as const, value: 44 }], sources: ['oura' as const] };
 const SIGNALS = cardioSignalFigures({ restingHeartRate: null, hrv, vo2Max: null }, '2026-12-27');
-const TYPES = [
-  { key: 'cycling', label: 'Bike' },
-  { key: 'running', label: 'Run' },
+const TYPES: CardioPage['filter']['types'] = [
+  { key: 'run', label: 'Run' },
+  { key: 'bike', label: 'Bike' },
 ];
 
 test('the Cardio page is three rows: the strip, the fitness trend beside the effort from the same read, then your workouts, zones and body signals', () => {
@@ -210,8 +210,8 @@ test("the type filter offers All and the server's types, pressed as the server a
     .map((m) => [m[2], m[1]]);
   expect(pills).toEqual([
     ['All', 'true'],
-    ['Bike', 'false'],
     ['Run', 'false'],
+    ['Bike', 'false'],
   ]);
   expect(html).toContain('aria-label="Workout type"');
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES.slice(0, 1), type: null } }));
@@ -230,7 +230,7 @@ test('while a type is chosen, the body figures and the body signals say they are
   expect(all).not.toContain('Not filtered by type');
 
   // The page reads which type applied from the server's answer.
-  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ last30: body, filter: { types: TYPES, type: 'running' } }));
+  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ last30: body, filter: { types: TYPES, type: 'run' } }));
   const runs = render(client, <PageView id="cardio" report={() => {}} />);
   expect(runs).toContain('<h2 class="label">Last 30 days · Run</h2>');
   expect(runs.match(/Not filtered by type/g)).toHaveLength(2);

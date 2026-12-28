@@ -732,13 +732,13 @@ describe('workout types', () => {
     const page = async (q: string) => (await (await app.request(`/api/cardio${q}`)).json()) as CardioPage;
     const count = (p: CardioPage) => p.last30.workouts.find((t) => t.id === 'workouts')?.value;
     expect(count(await page(''))).toBe(2);
-    expect((await page('?type=cycling')).filter.type).toBe('cycling');
-    expect(count(await page('?type=cycling'))).toBe(1);
+    expect((await page('?type=bike')).filter.type).toBe('bike');
+    expect(count(await page('?type=bike'))).toBe(1);
     expect(count(await page('?type=rowing'))).toBe(2);
     const effort = async (q: string) => (await app.request(`/api/cardio-effort${q}`)).json();
     const all = await effort('');
     expect(all).not.toBeNull();
-    expect(await effort('?type=cycling')).toEqual(all);
+    expect(await effort('?type=bike')).toEqual(all);
   });
 });
 

@@ -954,7 +954,11 @@ describe('cardioPage: the type filter and the last 30 days', () => {
       intensity: null,
     });
   }
-  /** Three Peloton rides and three Oura walks (with heart rate) in the last three weeks; Oura's and Withings' resting heart rate. */
+  /**
+   * Three Peloton rides and three Oura walks (with heart rate) in the last three weeks, an Oura
+   * indoor ride (Bike too), and a Peloton row and bike bootcamp (in no family); Oura's and Withings'
+   * resting heart rate.
+   */
   function fixture(): Database {
     const db = tempDb();
     writeSettings(db, { maxHeartRate: MAX_200 });
@@ -962,6 +966,9 @@ describe('cardioPage: the type filter and the last 30 days', () => {
       put(db, 'peloton', `ride${n}`, weeksAgo(n), 'cycling', { effort: 100 * n });
       put(db, 'oura', `walk${n}`, addDays(weeksAgo(n), 2), 'walking', { distanceM: 3000, hrSeries: steady(30, 120) });
     }
+    put(db, 'oura', 'indoor', addDays(weeksAgo(1), 3), 'indoorCycling');
+    put(db, 'peloton', 'row', addDays(weeksAgo(1), 4), 'caesar', { effort: 50 });
+    put(db, 'peloton', 'bootcamp', addDays(weeksAgo(1), 5), 'bike_bootcamp', { effort: 60 });
     for (const [day, oura, withings] of [
       [TODAY, 52, 58],
       [addDays(TODAY, -40), 56, 60],
@@ -973,33 +980,38 @@ describe('cardioPage: the type filter and the last 30 days', () => {
   }
   const CONNECTED: SourceId[] = ['oura', 'peloton', 'withings'];
 
-  test('a type narrows every workout figure; the body figure is the same', () => {
+  test('a family narrows every workout figure to its kinds; the body figure is the same', () => {
     const db = fixture();
     const all = cardioPage(db, CONNECTED, NOW);
-    const rides = cardioPage(db, CONNECTED, NOW, 'cycling');
+    const bike = cardioPage(db, CONNECTED, NOW, 'bike');
     const count = (p: typeof all) => p.last30.workouts.find((t) => t.id === 'workouts')?.value;
-    expect([count(all), count(rides)]).toEqual([6, 3]);
-    expect([all.types.map((t) => t.key), rides.types.map((t) => t.key)]).toEqual([['cycling', 'walking'], ['cycling']]);
+    // Bike is the rides and the indoor ride; the row and the bike bootcamp are under All only.
+    expect([count(all), count(bike)]).toEqual([9, 4]);
+    expect([all.types.map((t) => t.key).sort(), bike.types.map((t) => t.key)]).toEqual([['cycling', 'walking'], ['cycling']]);
     const kinds = (p: typeof all) => [...new Set(p.effort?.weeks.flatMap((w) => w.workouts.map((x) => x.kind)))].sort();
-    expect([kinds(all), kinds(rides)]).toEqual([['cycling', 'walking'], ['cycling']]);
-    expect([all.workouts.map((w) => w.type).sort(), rides.workouts.map((w) => w.type)]).toEqual([['cycling', 'walking'], ['cycling']]);
-    expect([all.heartRateZones.totalS, rides.heartRateZones.totalS]).toEqual([6 * 1800, 3 * 1800]);
-    expect(rides.last30.body).toEqual(all.last30.body);
+    expect(kinds(all)).toEqual(['bike_bootcamp', 'caesar', 'cycling', 'indoorCycling', 'walking']);
+    expect(kinds(bike)).toEqual(['cycling', 'indoorCycling']);
+    expect([all.workouts.map((w) => w.type).sort(), bike.workouts.map((w) => w.type)]).toEqual([['cycling', 'walking'], ['cycling']]);
+    expect([all.heartRateZones.totalS, bike.heartRateZones.totalS]).toEqual([9 * 1800, 4 * 1800]);
+    expect(bike.last30.body).toEqual(all.last30.body);
     expect(all.last30.body.map((t) => t.id)).toEqual(['restingHeartRate']);
-    expect(rides.filter).toEqual({ types: all.filter.types, type: 'cycling' });
+    expect(bike.filter).toEqual({ types: all.filter.types, type: 'bike' });
   });
 
-  test('only types with data are offered; an unknown type is every type', () => {
+  test('only Run, Walk and Bike are offered, each only with data; anything else is every type', () => {
     const db = fixture();
+    // A row and a bike bootcamp are there too, and offer nothing of their own.
     expect(cardioPage(db, CONNECTED, NOW).filter).toEqual({
       types: [
-        { key: 'cycling', label: 'Cycling' },
-        { key: 'walking', label: 'Walking' },
+        { key: 'walk', label: 'Walk' },
+        { key: 'bike', label: 'Bike' },
       ],
       type: null,
     });
-    expect(cardioPage(db, ['peloton'], NOW).filter.types.map((t) => t.key)).toEqual(['cycling']);
-    expect(cardioPage(db, CONNECTED, NOW, 'rowing')).toEqual(cardioPage(db, CONNECTED, NOW));
+    expect(cardioPage(db, ['peloton'], NOW).filter.types.map((t) => t.key)).toEqual(['bike']);
+    for (const unknown of ['run', 'caesar', 'cycling', 'rowing']) {
+      expect(cardioPage(db, CONNECTED, NOW, unknown)).toEqual(cardioPage(db, CONNECTED, NOW));
+    }
   });
 
   test("resting heart rate is the 30 days' mean of the source Settings ranks first, against the 30 before", () => {

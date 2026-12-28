@@ -199,9 +199,9 @@ test('the Cardio page asks for every type, or one, each its own read; a sync re-
   const client = createQueryClient();
   const observer = new QueryObserver(client, queries.cardio(null));
   const unsubscribe = observer.subscribe(() => {});
-  observer.setOptions(queries.cardio('cycling'));
-  expect(held.map((h) => h.url)).toEqual(['/api/cardio', '/api/cardio?type=cycling']);
+  observer.setOptions(queries.cardio('bike'));
+  expect(held.map((h) => h.url)).toEqual(['/api/cardio', '/api/cardio?type=bike']);
   unsubscribe();
   await refreshData(client);
-  expect(client.getQueryState(queries.cardio('cycling').queryKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(queries.cardio('bike').queryKey)?.isInvalidated).toBe(true);
 });

@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { DEFAULT_MOVEMENT_RANGE, type MovementProgress } from '../server/analytics/movements';
 import type { WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
+import type { CardioFamily } from '../server/workout-types';
 import {
   chooseByHand,
   fetchWorkout,
@@ -128,7 +129,7 @@ function StrengthPageView() {
  * nothing to show); the others are absent when they have nothing to show.
  */
 function CardioView({ report }: { report: Report }) {
-  const [type, setType] = useState<string | null>(null);
+  const [type, setType] = useState<CardioFamily | null>(null);
   const cardio = useQuery(queries.cardio(type));
   const signals = useQuery(queries.cardioSignals);
   const settings = useQuery(queries.settings);

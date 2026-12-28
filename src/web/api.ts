@@ -13,7 +13,7 @@ import type { WorkoutKind } from '../server/analytics/workout-records';
 import type { WorkoutDetail, WorkoutHistory } from '../server/analytics/workouts';
 import type { Settings } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
-import type { WorkoutType } from '../server/workout-types';
+import type { CardioFamily, WorkoutType } from '../server/workout-types';
 
 /**
  * The client's one owner of the API: every endpoint's address, its cache key and fetcher, how
@@ -158,7 +158,7 @@ export const queries = {
       placeholderData: keepPreviousData,
     }),
   // The Cardio page for one type (null: every type); the server answers which type it applied.
-  cardio: (type: string | null) =>
+  cardio: (type: CardioFamily | null) =>
     queryOptions({
       queryKey: ['cardio', type],
       queryFn: ({ signal }) => getJson<CardioPage>(type === null ? '/api/cardio' : `/api/cardio?${new URLSearchParams({ type })}`, { signal }),

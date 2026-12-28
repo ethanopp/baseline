@@ -1,15 +1,16 @@
 import type { CardioPage } from '../server/analytics/cardio';
 import type { Units } from '../server/settings';
+import type { CardioFamily } from '../server/workout-types';
 import { KpiTiles } from './KpiBar';
 
 /** The tag on what the type filter does not narrow, shown while a type is chosen. */
 export const NOT_FILTERED = 'Not filtered by type';
 
 /**
- * The Cardio page's type filter: All, then each type with data, in the server's order. The pressed
+ * The Cardio page's type filter: All, then each family with data (Run, Walk, Bike), in the server's order. The pressed
  * one is the type the server applied. Absent with fewer than two types, as there is nothing to choose.
  */
-export function CardioTypeFilter({ filter, onType }: { filter: CardioPage['filter']; onType: (type: string | null) => void }) {
+export function CardioTypeFilter({ filter, onType }: { filter: CardioPage['filter']; onType: (type: CardioFamily | null) => void }) {
   if (filter.types.length < 2) return null;
   return (
     <div className="segmented cardio-filter" role="group" aria-label="Workout type">
@@ -27,7 +28,7 @@ export function CardioTypeFilter({ filter, onType }: { filter: CardioPage['filte
  * the 30 days before and narrowed to the chosen type, then the body figures, which no type narrows
  * (tagged so while one is chosen). Every figure comes from the server.
  */
-export function CardioStrip({ data, units, onType }: { data: CardioPage; units: Units; onType: (type: string | null) => void }) {
+export function CardioStrip({ data, units, onType }: { data: CardioPage; units: Units; onType: (type: CardioFamily | null) => void }) {
   const { last30, filter } = data;
   const chosen = filter.types.find((t) => t.key === filter.type);
   return (
