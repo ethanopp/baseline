@@ -312,21 +312,28 @@ const kg = (lb: number | null): number | null => (lb === null || lb <= 0 ? null 
 const measured = (v: number | null): number | null => (v === null || v <= 0 ? null : v);
 
 /**
- * The field each per-set measure is read from. Names and value shapes were checked on the owner's
- * real data (field note); units marked unconfirmed are still unknown, so the sheet shows no unit.
- * Sets also carry `weightControlMode` (a numeric code of unknown meaning) and `inconsistencyScore`
- * (-1 when not measured, higher is worse); neither is read. Tonal has no per-set effort percent.
+ * The field each per-set measure is read from, or the fields in order of preference. Every name
+ * must be on the list of keys real sets carry (`tonal.set-keys.ts`; a test checks it). Units marked
+ * unconfirmed are still unknown, so the sheet shows no unit. Sets also carry `baseWeight`,
+ * `minWeight`, `maxWeight` and `totalVolume` (meaning unconfirmed), `weightControlMode` (a numeric
+ * code of unknown meaning) and `inconsistencyScore` (-1 when not measured, higher is worse); none
+ * is read. Tonal has no per-set effort percent.
  */
-const SET_FIELDS = {
+export const SET_FIELDS = {
   movementId: 'movementId',
-  /** Pounds. */
-  weight: 'weight',
+  /** Pounds, Tonal's average per cable; 0 or less is no value. */
+  weight: 'avgWeight',
+  /**
+   * Pounds; Tonal's own set volume, the on-machine figure, else `volume` (ts-tonal-client's
+   * fallback). Never weight × reps: weight is per cable.
+   */
+  volume: ['totalOnMachineVolume', 'volume'],
   reps: 'repCount',
-  /** Assumed pounds, like `weight` (unconfirmed). */
+  /** Assumed pounds, like `avgWeight` (unconfirmed). */
   oneRepMax: 'oneRepMax',
   /** Absent on some sets. */
   targetReps: 'prescribedReps',
-  /** 0 or 1. */
+  /** true / false; 1 / 0 are also accepted, since older notes recorded it as an SQLite query printed it. */
   warmUp: 'warmUp',
   /** A decimal, or null. */
   repsInReserve: 'repsInReserve',
@@ -336,22 +343,27 @@ const SET_FIELDS = {
   peakPower: 'maxConPower',
   /** 0 means not measured; unit unconfirmed. */
   work: 'totalConcentricWork',
-} as const;
+} as const satisfies Record<string, string | readonly string[]>;
 
 /** One Tonal set, every measure converted (weights in kg); a measure Tonal did not send is null, never 0. */
 export type TonalSet = ReturnType<typeof set>;
 
 /** One set. Per-set `beginTime` is fake-only, so a set takes its workout's start. */
 function set(s: Item) {
-  const f = (key: keyof typeof SET_FIELDS) => s[SET_FIELDS[key]];
-  const w = num(f('warmUp'));
+  // The first listed field that holds a number wins (else the first field's value, read as absent).
+  const f = (key: keyof typeof SET_FIELDS) => {
+    const names: readonly string[] = ([] as string[]).concat(SET_FIELDS[key]);
+    return s[names.find((n) => num(s[n]) !== null) ?? names[0]!];
+  };
+  const w = f('warmUp');
   return {
     movementId: str(f('movementId')),
     weightKg: kg(num(f('weight'))),
+    volumeKg: kg(num(f('volume'))),
     reps: num(f('reps')),
     oneRepMaxKg: kg(num(f('oneRepMax'))),
     targetReps: num(f('targetReps')),
-    warmUp: w === 1 ? true : w === 0 ? false : null,
+    warmUp: w === true || w === 1 ? true : w === false || w === 0 ? false : null,
     repsInReserve: num(f('repsInReserve')),
     rangeOfMotion: measured(num(f('rangeOfMotion'))),
     peakPower: measured(num(f('peakPower'))),
@@ -471,7 +483,7 @@ function normalize(db: Database): void {
       const a = readTonalActivity(JSON.parse(r.payload) as Item);
       if (Number.isNaN(a.start)) continue;
       const startedAt = new Date(a.start).toISOString();
-      // Every set counts, warm-ups too (`warmUp`); whether to skip them is still open (field note).
+      // Every set counts, warm-ups too; only Effort by movement leaves warm-ups out.
       replaceStrengthSets(
         db,
         SOURCE,
@@ -479,7 +491,7 @@ function normalize(db: Database): void {
         a.sets.flatMap((s) =>
           s.movementId === null
             ? []
-            : [{ movementId: s.movementId, startedAt, weightKg: s.weightKg, reps: s.reps, oneRepMaxKg: s.oneRepMaxKg }],
+            : [{ movementId: s.movementId, startedAt, weightKg: s.weightKg, volumeKg: s.volumeKg, reps: s.reps, oneRepMaxKg: s.oneRepMaxKg }],
         ),
       );
       const name = workout(a.workoutId ? workouts.get(a.workoutId) : undefined).title;

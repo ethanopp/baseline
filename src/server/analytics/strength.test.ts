@@ -235,29 +235,32 @@ describe('training', () => {
     movement('r', 'Row', ['Back']);
     movement('f', 'Fly', ['Chest']);
     movement('p', 'Plank', []);
-    const set = (movementId: string, weightKg: number | null, reps: number | null, daysAgo: number) => ({
+    const set = (movementId: string, weightKg: number | null, reps: number | null, volumeKg: number | null, daysAgo: number) => ({
       movementId,
       startedAt: noon(daysAgo).toISOString(),
       weightKg,
+      volumeKg,
       reps,
       oneRepMaxKg: null,
     });
     replaceStrengthSets(db, 'tonal', recent, [
-      set('b', 15, 10, 10),
-      set('b', 15, 10, 10),
-      set('r', 50, 10, 10),
-      set('f', 10, 10, 10),
-      // A set with no weight adds nothing to a volume breakdown.
-      set('p', null, 1, 10),
+      // Each set's stored volume counts, never weight × reps (Tonal's weight is per cable).
+      set('b', 15, 10, 300, 10),
+      set('b', 15, 10, 300, 10),
+      set('r', 30, 3, 200, 10),
+      set('f', 10, 10, 100, 10),
+      // A set with no volume adds nothing to a volume breakdown, even with weight and reps.
+      set('r', 50, 10, null, 10),
+      set('p', null, 1, null, 10),
     ]);
     // A movement the source never described.
-    replaceStrengthSets(db, 'tonal', old, [set('s', 70, 10, 100)]);
+    replaceStrengthSets(db, 'tonal', old, [set('s', 70, 10, 700, 100)]);
     const page = strengthPage(db, ['tonal'], NOW);
     expect(page.training?.['30d'].volumeBy).toEqual({
       by: 'muscle',
       groups: [
-        { name: 'Back', volumeKg: 500 },
-        { name: 'Chest', volumeKg: 400 },
+        { name: 'Chest', volumeKg: 700 },
+        { name: 'Back', volumeKg: 200 },
       ],
     });
     // The older workout's movement has no muscle group or name, so its id stands in.
@@ -265,8 +268,8 @@ describe('training', () => {
       by: 'movement',
       groups: [
         { name: 's', volumeKg: 700 },
-        { name: 'Row', volumeKg: 500 },
-        { name: 'Bench Press', volumeKg: 300 },
+        { name: 'Bench Press', volumeKg: 600 },
+        { name: 'Row', volumeKg: 200 },
         { name: 'Fly', volumeKg: 100 },
       ],
     });
@@ -280,15 +283,16 @@ describe('training', () => {
     const legs = workout(db, 'tonal', 4, { durationS: 1200, volumeKg: 1000, kind: 'Leg Day' });
     upsertMovement(db, { source: 'tonal', vendorId: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
     upsertMovement(db, { source: 'tonal', vendorId: 's', name: 'Squat', muscleGroups: ['Legs'], equipment: null });
-    const set = (movementId: string, weightKg: number, daysAgo: number) => ({
+    const set = (movementId: string, volumeKg: number, daysAgo: number) => ({
       movementId,
       startedAt: noon(daysAgo).toISOString(),
-      weightKg,
+      weightKg: volumeKg / 10,
+      volumeKg,
       reps: 10,
       oneRepMaxKg: null,
     });
-    replaceStrengthSets(db, 'tonal', bench, [set('b', 30, 3)]);
-    replaceStrengthSets(db, 'tonal', legs, [set('s', 100, 4)]);
+    replaceStrengthSets(db, 'tonal', bench, [set('b', 300, 3)]);
+    replaceStrengthSets(db, 'tonal', legs, [set('s', 1000, 4)]);
     const month = () => strengthPage(db, ['tonal'], NOW).training?.['30d'];
     const before = month();
     expect(before).toEqual({

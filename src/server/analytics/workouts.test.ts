@@ -319,7 +319,7 @@ function tonalWorkout(db: Database, vendorId: string, daysAgo: number, hour = 12
       beginTime: start.toISOString(),
       totalDuration: 1800,
       totalVolume: 2204.62262,
-      workoutSetActivity: [{ movementId: 'mv-bench', weight: 110.231131, repCount: 10, oneRepMax: 132.277357 }],
+      workoutSetActivity: [{ movementId: 'mv-bench', avgWeight: 110.231131, repCount: 10, totalOnMachineVolume: 2204.62262, oneRepMax: 132.277357 }],
     },
     fetchedAt: NOW,
   });

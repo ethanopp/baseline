@@ -188,6 +188,7 @@ export function TonalWorkout({
       </ul>
       {section.exercises.length > 0 && (
         <>
+          {section.columns.includes('weight') && <p className="note">Weight is Tonal's average per cable.</p>}
           <button
             type="button"
             className="text-button tonal-compact"

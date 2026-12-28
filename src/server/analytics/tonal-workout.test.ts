@@ -24,11 +24,13 @@ const lb = (kg: number) => kg * LB;
 /** One set with one of every measure, under the names tonal.ts reads. */
 const RICH_SET = {
   movementId: 'mv-bench',
-  weight: lb(40),
+  avgWeight: lb(40),
   repCount: 8,
+  // Tonal's own volume: both cables, so twice average weight × reps.
+  totalOnMachineVolume: lb(640),
   prescribedReps: 10,
   oneRepMax: lb(60),
-  warmUp: 1,
+  warmUp: true,
   repsInReserve: 2.5,
   rom: 42.5,
   maxConPower: 210.5,
@@ -37,11 +39,12 @@ const RICH_SET = {
   weightControlMode: 2,
   inconsistencyScore: 4,
 };
-/** Only what toneget's sample confirms: movement, weight, reps and one-rep max. */
+/** Movement, weight per cable, reps, one-rep max and Tonal's volume for two cables. */
 const bare = (movementId: string, weightKg: number, reps: number, oneRepMaxKg: number) => ({
   movementId,
-  weight: lb(weightKg),
+  avgWeight: lb(weightKg),
   repCount: reps,
+  totalOnMachineVolume: lb(2 * weightKg * reps),
   oneRepMax: lb(oneRepMaxKg),
 });
 
@@ -78,7 +81,7 @@ describe("a Tonal workout's sheet part", () => {
     activity(db, 'a1', {
       begin: '2026-06-14T17:00:00Z',
       volumeKg: 1000,
-      sets: [RICH_SET, bare('mv-bench', 50, 10, 58), bare('mv-row', 30, 12, 40), { weight: lb(20), repCount: 5 }],
+      sets: [RICH_SET, bare('mv-bench', 50, 10, 58), bare('mv-row', 30, 12, 40), { avgWeight: lb(20), repCount: 5 }],
     });
     const s = tonalSection(db, TONAL, 'a1', noId);
     expect(s?.columns).toEqual([
@@ -101,7 +104,8 @@ describe("a Tonal workout's sheet part", () => {
       weightKg: expect.closeTo(40, 6),
       reps: 8,
       targetReps: 10,
-      volumeKg: expect.closeTo(320, 6),
+      // Tonal's figure, not weight × reps (320): weight is per cable.
+      volumeKg: expect.closeTo(640, 6),
       oneRepMaxKg: expect.closeTo(60, 6),
       repsInReserve: 2.5,
       rangeOfMotion: 42.5,
@@ -110,9 +114,9 @@ describe("a Tonal workout's sheet part", () => {
     });
     // The second set lacks the extra measures: null cells, never 0.
     expect(bench?.rows[1]).toMatchObject({ warmUp: null, targetReps: null, repsInReserve: null, rangeOfMotion: null, peakPower: null, work: null });
-    expect(bench?.totals).toEqual({ reps: 18, volumeKg: expect.closeTo(820, 6), work: 300 });
+    expect(bench?.totals).toEqual({ reps: 18, volumeKg: expect.closeTo(1640, 6), work: 300 });
     // A movement with no movement record has no name; the screen names it by id.
-    expect(row).toMatchObject({ movementId: 'mv-row', name: null, sets: 1, totals: { reps: 12, volumeKg: expect.closeTo(360, 6), work: null } });
+    expect(row).toMatchObject({ movementId: 'mv-row', name: null, sets: 1, totals: { reps: 12, volumeKg: expect.closeTo(720, 6), work: null } });
   });
 
   test('a workout with only movement, weight, reps and one-rep max: exactly those columns, and no zeros for the rest', () => {
@@ -121,7 +125,7 @@ describe("a Tonal workout's sheet part", () => {
     const s = tonalSection(db, TONAL, 'a1', noId);
     expect(s?.columns).toEqual(['weight', 'reps', 'volume', 'oneRepMax']);
     expect(s?.tiles.work).toBeNull();
-    expect(s?.exercises[0]?.totals).toEqual({ reps: 18, volumeKg: expect.closeTo(940, 6), work: null });
+    expect(s?.exercises[0]?.totals).toEqual({ reps: 18, volumeKg: expect.closeTo(1880, 6), work: null });
     for (const r of s?.exercises[0]?.rows ?? []) {
       expect([r.warmUp, r.targetReps, r.repsInReserve, r.rangeOfMotion, r.peakPower, r.work]).toEqual(Array(6).fill(null));
     }
@@ -135,6 +139,7 @@ describe("a Tonal workout's sheet part", () => {
       sets: [
         {
           ...bare('mv-bench', 40, 8, 50),
+          // 1 / 0, as older notes recorded the flag, still read.
           warmUp: 1,
           prescribedReps: 10,
           rom: 0,
