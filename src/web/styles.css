@@ -1029,8 +1029,8 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  /* Sideways swipes reach the pager; vertical scrolling stays the browser's. */
-  touch-action: pan-y;
+  /* Sideways swipes reach the pager; vertical scrolling and pinch-zoom stay the browser's. */
+  touch-action: pan-y pinch-zoom;
   box-sizing: border-box;
   width: 100%;
   max-width: 560px;

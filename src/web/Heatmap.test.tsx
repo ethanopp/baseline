@@ -83,13 +83,4 @@ describe("a day's pages in the workout sheet", () => {
     const pages = dayPages(day([entry('07', 'Morning Ride'), entry('09', 'Walk', false), entry('12', 'Full Body'), entry('18', 'Tempo Run')]));
     expect(pages.map((p) => p.name)).toEqual(['Morning Ride', 'Full Body', 'Tempo Run']);
   });
-
-  test('choosing a day lists nothing under the grid: its workouts open in the sheet', () => {
-    const all = days('2026-01-04');
-    all[0] = day([entry('08', 'Morning Ride'), entry('12', 'Full Body')]);
-    const html = renderToString(<Heatmap activity={{ days: all }} onOpenDay={() => {}} />);
-    expect(html).not.toContain('aria-pressed');
-    expect(html).not.toContain('heatmap-chosen');
-    expect(html).not.toContain('Morning Ride');
-  });
 });

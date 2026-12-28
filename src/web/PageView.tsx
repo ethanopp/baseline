@@ -246,6 +246,12 @@ function useWorkoutSheet(report: Report): {
   // What had focus when the sheet opened, given it back on close.
   const opener = useRef<HTMLElement | null>(null);
 
+  // Closing, by the person or after a saved choice, gives focus back to what opened the sheet.
+  const close = () => {
+    setSheet(null);
+    if (opener.current?.isConnected) opener.current.focus();
+  };
+
   const gone = { title: 'Could not load', message: 'That workout is no longer listed; the list has been re-read.' };
 
   const openWorkout = async (id: string) => {
@@ -284,7 +290,7 @@ function useWorkoutSheet(report: Report): {
     } finally {
       setSheetBusy(false);
     }
-    setSheet(null);
+    close();
     report(null);
     void refreshData(client);
   };
@@ -306,10 +312,7 @@ function useWorkoutSheet(report: Report): {
         onSplit={() => void choose({ split: true })}
         onMerge={(mergeWith) => void choose({ mergeWith })}
         onOpenWorkout={(id) => void openWorkout(id)}
-        onClose={() => {
-          setSheet(null);
-          if (opener.current?.isConnected) opener.current.focus();
-        }}
+        onClose={close}
         pager={pages ? pagerFor(pages, sheet.id) : null}
         onPage={(id, from) => {
           setArrivedBy(from);

@@ -255,6 +255,8 @@ describe("a workout's sheet", () => {
     const rule = (selector: string) => css.match(new RegExp(`(?:^|\\n)${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
     expect(rule('.sheet')).toContain('width: 100%');
     expect(rule('.sheet')).toContain('min-width: 0');
+    // The swipe takes sideways touches only: scrolling and pinch-zoom stay the browser's.
+    expect(rule('.sheet')).toContain('touch-action: pan-y pinch-zoom');
     for (const selector of ['.sheet-figure', '.sheet-used', '.sheet-others', '.sheet-facts', '.sheet-pager']) expect(rule(selector)).toContain('flex-wrap: wrap');
     for (const [, body = ''] of css.matchAll(/\.sheet[\w-]*[^{]*\{([^}]*)\}/g)) {
       expect(body).not.toMatch(/(?:^|\s)(?:min-)?width:\s*\d+px/);
