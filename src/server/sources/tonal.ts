@@ -28,7 +28,7 @@ import { nameKey } from '../muscles';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
-import { walkNewestFirst } from './walk';
+import { walkList } from './walk';
 
 // ---- Constants (unofficial; from toneget's sync_workouts.py) ----------------------
 export const AUTH_URL = 'https://tonal.auth0.com/oauth/token';
@@ -248,11 +248,12 @@ class Run {
     }
   }
 
-  /** Every workout, through the shared newest-first walk; Tonal pages with request headers. */
+  /** Every workout, through the shared walk; Tonal lists them oldest first (docs/tonal-field-note.md) and pages with request headers. */
   private async activities(vars: Record<string, string>): Promise<void> {
-    await walkNewestFirst(this.db, {
+    await walkList(this.db, {
       source: SOURCE,
       stream: 'workout_activity',
+      order: 'oldest-first',
       fetchPage: async (offset) => {
         const res = await this.call(PATHS.activities, vars, {}, { 'pg-offset': String(offset), 'pg-limit': String(PAGE_SIZE) });
         const items = (await res.json()) as unknown;

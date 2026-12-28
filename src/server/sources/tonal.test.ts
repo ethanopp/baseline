@@ -6,11 +6,12 @@ import { activity } from '../analytics/activity';
 import { movementList } from '../analytics/movements';
 import { workoutHistory } from '../analytics/workouts';
 import { createApp } from '../app';
-import { openDb, readCursor, upsertMovement, upsertRaw } from '../db';
+import { openDb, readCursor, upsertMovement, upsertRaw, writeCursor } from '../db';
 import { syncSource } from '../sync';
 import { type SourceContext, sourceStatuses } from './index';
 import { PAGE_SIZE, readTonalActivity, tonalAdapter } from './tonal';
 import {
+  FAKE_TONAL_NEW_WORKOUT_ID,
   FAKE_TONAL_PASSWORD,
   FAKE_TONAL_USER_ID,
   FAKE_TONAL_USERNAME,
@@ -135,7 +136,7 @@ describe('sync', () => {
       strength_score_current: 1,
     });
     // Byte for byte what the fake served, every set field and all.
-    expect(raw(ctx, 'workout_activity', 'act-0000')).toEqual(fake.state.activities[0] as object);
+    expect(raw(ctx, 'workout_activity', 'act-0000')).toEqual(fake.state.activities.find((a) => a.id === 'act-0000') as object);
     expect(raw(ctx, 'workout_activity', 'act-0000').workoutSetActivity[0]).toMatchObject({
       movementId: 'mv-bench',
       weight: 60,
@@ -169,23 +170,63 @@ describe('sync', () => {
     await tonalAdapter.sync(ctx);
     expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['0', '100', '200']);
     expect(rawCount(ctx, 'workout_activity')).toBe(205);
-    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 0, complete: true });
+    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 205, complete: true });
     const first = everything(ctx);
 
     fake.state.calls.length = 0;
     await tonalAdapter.sync(ctx);
     expect(everything(ctx)).toEqual(first);
-    // Nothing new on the newest page, so the walk stops there; no details are fetched again.
-    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['0']);
+    // The list is oldest first, so the walk reads only its tail, from a little before where it ended;
+    // no details are fetched again.
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['185']);
     expect(fake.state.calls.filter((c) => c.path.startsWith('/v6/workouts/'))).toEqual([]);
   });
 
-  test('a new workout is picked up from the newest page', async () => {
+  test('a workout added after a complete import arrives with its details', async () => {
     const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
     await tonalAdapter.sync(ctx);
     fake.addWorkout();
+    fake.state.calls.length = 0;
     await tonalAdapter.sync(ctx);
     expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 6);
+    expect(raw(ctx, 'workout', FAKE_TONAL_NEW_WORKOUT_ID)).toMatchObject({ id: FAKE_TONAL_NEW_WORKOUT_ID });
+    // One request from near the end of the list, not the whole history again.
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['85']);
+  });
+
+  test("workouts an existing install missed arrive on the next sync, from the cursor it saved", async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    // What the newest-first walk left behind once it had read the list to the end.
+    writeCursor(ctx.db, 'tonal', 'workout_activity', { offset: 0, complete: true });
+    fake.addWorkout();
+    fake.addWorkout();
+    await tonalAdapter.sync(ctx);
+    expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 7);
+    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: PAGE_SIZE + 7, complete: true });
+  });
+
+  test('a new workout arrives when a few old ones were deleted since the last sync', async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    fake.deleteWorkouts(5);
+    fake.addWorkout();
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 6);
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['85']);
+  });
+
+  test('a new workout arrives when more old ones were deleted than the walk looks back', async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    fake.deleteWorkouts(30);
+    fake.addWorkout();
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 6);
+    // The tail no longer starts on a stored workout, so the list is read again from the start.
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['85', '0']);
   });
 
   test('an interrupted first sync resumes from its checkpoint, without starting over or duplicating', async () => {
@@ -199,7 +240,7 @@ describe('sync', () => {
     fake.state.failAfter = undefined;
     fake.state.calls.length = 0;
     await tonalAdapter.sync(ctx);
-    expect(fake.activityCalls()[0]?.headers['pg-offset']).toBe('200');
+    expect(fake.activityCalls()[0]?.headers['pg-offset']).toBe('180');
 
     const clean = await connected({ workouts: PAGE_SIZE * 3 + 7 });
     await tonalAdapter.sync(clean.ctx);

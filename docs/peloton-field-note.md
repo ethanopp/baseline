@@ -34,7 +34,7 @@ From those, each sync rebuilds `workout_summaries`: one common record per `COMPL
 ## Throttle and resume
 
 - One pause of 500 ms (`PAUSE_MS`) before every API call after a run's first, through `ctx.sleep`, to keep the load on the unofficial API gentle. With about 1,000 workouts, two calls each plus one per distinct class, the first sync takes roughly 17 to 25 minutes; later syncs fetch only what is new.
-- The workout list is walked through `sources/walk.ts`, as Tonal's is: once in full with its offset saved per page in `sync_cursors` (`peloton`, `workout`), then from the newest, stopping at the first page with nothing new. **That assumes `sort_by=-created` lists newest first.**
+- The workout list is walked through `sources/walk.ts`, told it is newest first: once in full with its offset saved per page in `sync_cursors` (`peloton`, `workout`), then from the newest, stopping at the first page with nothing new. **That assumes `sort_by=-created` lists newest first.**
 - Details and graphs are fetched once per completed workout, and class details once per distinct class, newest first, each stored as it arrives: the stored records are the resume point, so a run cut short (an error, a 429) never fetches them again. A 403 or 404 skips that workout or class.
 - A workout still in progress gets no details or graph. It is the newest, so the next run's first page stores it again as `COMPLETE`, and then its details are fetched.
 - A 429 fails the run with "Peloton rate limit reached; the sync resumes where it stopped next time".
