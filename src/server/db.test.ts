@@ -8,8 +8,11 @@ import {
   addDays,
   daysBetween,
   daysUsed,
+  liveRaw,
   openDb,
+  reconcileGone,
   recordEvent,
+  replaceDailyScores,
   replaceMuscleReadiness,
   replaceMuscleScores,
   replaceWorkoutSets,
@@ -219,6 +222,30 @@ describe('writers', () => {
       { muscle: 'Chest', score: 90, read_at: '2026-06-16T12:00:00.000Z' },
     ]);
     expect(db.query('SELECT score FROM muscle_scores').all()).toEqual([{ score: 520 }]);
+  });
+});
+
+describe('gone at the source', () => {
+  test("liveRaw leaves out a raw record marked 'record' and keeps one marked 'workout'", () => {
+    const db = openDb(tempDir());
+    for (const id of ['a', 'b', 'c']) upsertRaw(db, { source: 'oura', kind: 'doc', vendorId: id, payload: { id }, fetchedAt: now });
+    upsertRaw(db, { source: 'tonal', kind: 'doc', vendorId: 'b', payload: { id: 'b' }, fetchedAt: now });
+    reconcileGone(db, { source: 'oura', kind: 'record', stream: 'doc', listed: new Set(['a', 'c']), at: now });
+    db.run("INSERT INTO gone_at_source (source, kind, vendor_id, gone_at) VALUES ('oura', 'workout', 'c', 'x')");
+    expect(liveRaw(db, 'oura', 'doc')).toEqual([{ id: 'a' }, { id: 'c' }]);
+    // A mark is per source.
+    expect(liveRaw(db, 'tonal', 'doc')).toEqual([{ id: 'b' }]);
+  });
+
+  test("a source's daily scores are replaced whole, leaving other sources' rows alone", () => {
+    const db = openDb(tempDir());
+    upsertDailyScores(db, { source: 'oura', day: '2026-06-13', sleep: 70, steps: 900 });
+    upsertDailyScores(db, { source: 'withings', day: '2026-06-13', sleep: 60 });
+    replaceDailyScores(db, 'oura', [{ day: '2026-06-14', readiness: 75 }]);
+    expect(db.query('SELECT source, day, sleep_score, readiness_score, steps FROM daily_scores ORDER BY source').all()).toEqual([
+      { source: 'oura', day: '2026-06-14', sleep_score: null, readiness_score: 75, steps: null },
+      { source: 'withings', day: '2026-06-13', sleep_score: 60, readiness_score: null, steps: null },
+    ]);
   });
 });
 
