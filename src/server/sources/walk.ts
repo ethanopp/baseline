@@ -23,6 +23,14 @@ const TAIL_OVERLAP = 20;
  */
 const RECONCILE_EVERY_HOURS = 20;
 
+/**
+ * Whether a stream last read whole at `reconciledAt` (undefined: never) is due a whole read again.
+ * The one cadence for every reconciled stream: walkList's lists and Oura's range passes.
+ */
+export function reconcileDue(reconciledAt: string | undefined, now: Date): boolean {
+  return reconciledAt === undefined || hoursSince(reconciledAt, now) >= RECONCILE_EVERY_HOURS;
+}
+
 export type PagedList = {
   source: string;
   /** The cursor's stream and the raw records' kind; each item is known by its `id`. */
@@ -64,8 +72,7 @@ export async function walkList(db: Database, list: PagedList, now: Date): Promis
     'SELECT count(*) AS n FROM raw_records WHERE source = ? AND kind = ? AND vendor_id = ?',
   );
   const isKnown = (item: Item) => (known.get(source, stream, String(item.id))?.n ?? 0) > 0;
-  const due =
-    saved.complete && (saved.reconciledAt === undefined || hoursSince(saved.reconciledAt, now) >= RECONCILE_EVERY_HOURS);
+  const due = saved.complete && reconcileDue(saved.reconciledAt, now);
   const listed = new Set<string>();
   let lastTotal: number | null = null;
 

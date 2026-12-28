@@ -310,6 +310,24 @@ describe('connecting Oura', () => {
     });
   });
 
+  test('an Oura workout deleted at the source leaves GET /api/workouts after the next daily read', async () => {
+    const db = openDb(tempDir());
+    const fake = fakeOura();
+    let now = NOW;
+    const app = createApp({ db, env: FAKE_OURA_ENV, fetch: fake.fetch, now: () => now, sleep: async () => {} });
+    const ids = async () =>
+      ((await (await app.request('/api/workouts')).json()) as WorkoutHistory).workouts.map((w) => w.id);
+    await connect(app, 'good-code', 'oura');
+    await syncEnded(app, 'oura');
+    expect(await ids()).toEqual(['oura:w-lift', 'oura:w-run', 'oura:w-yoga']);
+
+    fake.state.collections.workout = fake.state.collections.workout?.filter((w) => w.id !== 'w-yoga') ?? [];
+    now = new Date(NOW.getTime() + 20 * 3_600_000);
+    await app.request('/api/sources/oura/sync', { method: 'POST' });
+    await syncEnded(app, 'oura');
+    expect(await ids()).toEqual(['oura:w-lift', 'oura:w-run']);
+  });
+
   test("GET /api/workouts lists the synced Oura workouts newest first, filters by type and refuses an unknown type", async () => {
     const db = openDb(tempDir());
     const app = createApp({ db, env: FAKE_OURA_ENV, fetch: fakeOura().fetch, now: () => NOW, sleep: async () => {} });

@@ -46,6 +46,8 @@ export function fakeOura(opts: FakeOuraOptions = {}) {
     rateLimitAfter: opts.rateLimitAfter,
     rejectTokens: opts.rejectTokens ?? false,
     failWith: opts.failWith,
+    /** Data calls to `endpoint` with this next_token (null: the first page) answer `status`. */
+    failPage: undefined as { endpoint: string; token: string | null; status: number } | undefined,
     accessToken: '',
     refreshToken: '',
     usedRefreshTokens: [] as string[],
@@ -246,6 +248,10 @@ export function fakeOura(opts: FakeOuraOptions = {}) {
       return json(429, { detail: 'rate limited' }, { 'retry-after': '300' });
     }
     if (state.failWith !== undefined) return json(state.failWith, { detail: 'failed' });
+    const fail = state.failPage;
+    if (fail && fail.endpoint === endpoint && fail.token === (params.next_token ?? null)) {
+      return json(fail.status, { detail: 'failed' });
+    }
     const refusal = opts.refuse?.[endpoint];
     if (refusal) return json(refusal, { detail: 'not authorized for this data type' });
     return data(endpoint, params) ?? json(404, { detail: 'not found' });

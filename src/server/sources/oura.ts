@@ -1,8 +1,20 @@
 import type { Database } from 'bun:sqlite';
-import { INTENSITIES, readCursor, upsertDailyScores, upsertRaw, upsertWorkoutSummary, writeCursor } from '../db';
+import {
+  type DailyScores,
+  type GoneKind,
+  INTENSITIES,
+  liveRaw,
+  readCursor,
+  reconcileGone,
+  replaceDailyScores,
+  upsertRaw,
+  upsertWorkoutSummary,
+  writeCursor,
+} from '../db';
 import { workoutType } from '../workout-types';
 import type { SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
+import { reconcileDue } from './walk';
 
 // ---- Constants (Oura API v2: cloud.ouraring.com/v2/docs, OpenAPI 1.44) ----
 const AUTH_URL = 'https://cloud.ouraring.com/oauth/authorize';
@@ -37,26 +49,28 @@ type Body = Record<string, unknown>;
 /**
  * Every endpoint and how it is fetched:
  * - `single`: one document; `list`: paged, no date range;
- * - `range`: documents by `start_date`/`end_date`, stored by their `id`;
+ * - `range`: documents by `start_date`/`end_date`, stored by their `id`. One with `gone` feeds
+ *   something, so once a day its pass reads the whole history and marks the stored documents it no
+ *   longer lists gone at the source, under that record family;
  * - `series`: samples by `start_datetime`/`end_datetime`, stored one row per UTC date as `kind`.
  * Run in this order; the series walk from the earliest daily document or workout.
  */
 type Stream = { endpoint: string } & (
-  { shape: 'single' } | { shape: 'list' } | { shape: 'range' } | { shape: 'series'; kind: string }
+  { shape: 'single' } | { shape: 'list' } | { shape: 'range'; gone?: GoneKind } | { shape: 'series'; kind: string }
 );
 const STREAMS: readonly Stream[] = [
   { endpoint: 'personal_info', shape: 'single' },
   { endpoint: 'ring_configuration', shape: 'list' },
-  { endpoint: 'workout', shape: 'range' },
-  { endpoint: 'daily_activity', shape: 'range' },
-  { endpoint: 'daily_sleep', shape: 'range' },
-  { endpoint: 'daily_readiness', shape: 'range' },
+  { endpoint: 'workout', shape: 'range', gone: 'workout' },
+  { endpoint: 'daily_activity', shape: 'range', gone: 'record' },
+  { endpoint: 'daily_sleep', shape: 'range', gone: 'record' },
+  { endpoint: 'daily_readiness', shape: 'range', gone: 'record' },
   { endpoint: 'daily_stress', shape: 'range' },
   { endpoint: 'daily_resilience', shape: 'range' },
   { endpoint: 'daily_spo2', shape: 'range' },
   { endpoint: 'daily_cardiovascular_age', shape: 'range' },
-  { endpoint: 'vO2_max', shape: 'range' },
-  { endpoint: 'sleep', shape: 'range' },
+  { endpoint: 'vO2_max', shape: 'range', gone: 'record' },
+  { endpoint: 'sleep', shape: 'range', gone: 'record' },
   { endpoint: 'sleep_time', shape: 'range' },
   { endpoint: 'session', shape: 'range' },
   { endpoint: 'tag', shape: 'range' },
@@ -70,8 +84,11 @@ const SERIES_FROM_KINDS = ['daily_activity', 'daily_sleep', 'workout'] as const;
 /** Which daily document carries which score. */
 const SCORE_KINDS = { daily_sleep: 'sleep', daily_readiness: 'readiness', daily_activity: 'activity' } as const;
 
-/** `since` null means the full history; mid-pass, `nextToken` and `pendingSince` say where the pass is. */
-type RangeCursor = { since: string | null; nextToken?: string; pendingSince?: string };
+/**
+ * `since` null means the full history; mid-pass, `nextToken`, `pendingStart` and `pendingSince` say
+ * where the pass is. `reconciledAt` is when the stream was last read whole (a complete read).
+ */
+type RangeCursor = { since: string | null; nextToken?: string; pendingStart?: string; pendingSince?: string; reconciledAt?: string };
 type SeriesCursor = { next: string };
 
 export const ouraAdapter = {
@@ -200,7 +217,7 @@ class Run {
       try {
         if (s.shape === 'single') this.store(s.endpoint, [await this.call(s.endpoint, {})]);
         else if (s.shape === 'list') await this.list(s.endpoint);
-        else if (s.shape === 'range') await this.range(s.endpoint);
+        else if (s.shape === 'range') await this.range(s.endpoint, s.gone);
         else await this.series(s.endpoint, s.kind);
       } catch (err) {
         if (!(err instanceof OuraHttpError && err.refused)) throw err;
@@ -246,15 +263,29 @@ class Run {
     } while (nextToken);
   }
 
-  /** Page through one date-range collection, saving the cursor with each page. */
-  private async range(endpoint: string): Promise<void> {
+  /**
+   * Page through one date-range collection, saving the cursor with each page. A pass starts a week
+   * before the last one, or at HISTORY_START on the first pass and, for a stream with `gone`, once a
+   * day (reconcileDue). A pass that asked from HISTORY_START, started at its first page in this run,
+   * reached the last page and listed something is a complete read: in the last page's transaction
+   * the stored documents it did not list are marked gone at the source, listed ones unmarked, and
+   * `reconciledAt` stamped. A run that throws, resumes a pass, or restarts one after a rejected
+   * next_token hides nothing, and the stream stays due.
+   */
+  private async range(endpoint: string, gone: GoneKind | undefined): Promise<void> {
+    const now = this.ctx.now();
     const saved = readCursor<RangeCursor>(this.db, SOURCE, endpoint) ?? { since: null };
+    const fromFirst = saved.nextToken === undefined;
+    const weekBefore = saved.since ? addDays(saved.since, -REFETCH_DAYS) : HISTORY_START;
     // A pass interrupted part way keeps its dates, so its next_token still matches the query.
-    const pendingSince = saved.pendingSince ?? isoDate(this.ctx.now());
-    const query = {
-      start_date: saved.since ? addDays(saved.since, -REFETCH_DAYS) : HISTORY_START,
-      end_date: addDays(pendingSince, 1),
-    };
+    const start = !fromFirst
+      ? (saved.pendingStart ?? weekBefore)
+      : gone && reconcileDue(saved.reconciledAt, now)
+        ? HISTORY_START
+        : weekBefore;
+    const pendingSince = saved.pendingSince ?? isoDate(now);
+    const query = { start_date: start, end_date: addDays(pendingSince, 1) };
+    const listed = new Set<string>();
     let nextToken = saved.nextToken;
     for (;;) {
       let body: Body;
@@ -269,9 +300,15 @@ class Run {
         throw err;
       }
       nextToken = typeof body.next_token === 'string' ? body.next_token : undefined;
-      const cursor: RangeCursor = nextToken ? { since: saved.since, nextToken, pendingSince } : { since: pendingSince };
+      for (const doc of Array.isArray(body.data) ? (body.data as Item[]) : []) listed.add(String(doc.id));
+      const proof = !nextToken && gone !== undefined && fromFirst && start === HISTORY_START && listed.size > 0;
+      const reconciledAt = proof ? now.toISOString() : saved.reconciledAt;
+      const cursor: RangeCursor = nextToken
+        ? { since: saved.since, nextToken, pendingStart: start, pendingSince, reconciledAt }
+        : { since: pendingSince, reconciledAt };
       this.db.transaction(() => {
         this.store(endpoint, body.data);
+        if (proof) reconcileGone(this.db, { source: SOURCE, kind: gone, stream: endpoint, listed, at: now });
         writeCursor(this.db, SOURCE, endpoint, cursor);
       })();
       if (!nextToken) return;
@@ -322,40 +359,36 @@ class Run {
 
 /**
  * Rebuild Oura's daily scores, steps, resting heart rate, HRV and VO2 max and its workout
- * summaries from its raw records; idempotent. A night's resting heart rate and HRV come from its
- * `long_sleep` period (the longest when a day has several): a nap's lowest heart rate is not resting.
+ * summaries from its live raw records (liveRaw: a document marked gone at the source builds
+ * nothing); idempotent. Its daily_scores rows are replaced whole, so a gone document's figure
+ * leaves and comes back with it. A night's resting heart rate and HRV come from its `long_sleep`
+ * period (the longest when a day has several): a nap's lowest heart rate is not resting.
  */
 function normalize(db: Database): void {
-  const raw = (kind: string) =>
-    db
-      .query<{ payload: string }, [string, string]>('SELECT payload FROM raw_records WHERE source = ? AND kind = ?')
-      .all(SOURCE, kind)
-      .map((r) => JSON.parse(r.payload) as Item);
+  const raw = (kind: string) => liveRaw(db, SOURCE, kind) as Item[];
   const samplesOn = db.query<{ payload: string }, [string, string]>(
     "SELECT payload FROM raw_records WHERE source = ? AND kind = 'heartrate_day' AND vendor_id = ?",
   );
   db.transaction(() => {
-    for (const [kind, score] of Object.entries(SCORE_KINDS)) {
-      for (const doc of raw(kind)) {
-        if (typeof doc.day !== 'string') continue;
-        upsertDailyScores(db, { source: SOURCE, day: doc.day, [score]: num(doc.score) });
-      }
+    const days = new Map<string, DailyScores>();
+    const on = (day: string): DailyScores => {
+      const row = days.get(day) ?? { day };
+      days.set(day, row);
+      return row;
+    };
+    for (const [kind, score] of Object.entries(SCORE_KINDS) as [string, 'sleep' | 'readiness' | 'activity'][]) {
+      for (const doc of raw(kind)) if (typeof doc.day === 'string') on(doc.day)[score] = num(doc.score);
     }
-    for (const doc of raw('daily_activity')) {
-      if (typeof doc.day === 'string') upsertDailyScores(db, { source: SOURCE, day: doc.day, steps: num(doc.steps) });
-    }
+    for (const doc of raw('daily_activity')) if (typeof doc.day === 'string') on(doc.day).steps = num(doc.steps);
     const nights = new Map<string, Item>();
     for (const doc of raw('sleep')) {
       if (doc.type !== 'long_sleep' || typeof doc.day !== 'string') continue;
       const kept = nights.get(doc.day);
       if (!kept || (num(doc.total_sleep_duration) ?? -1) > (num(kept.total_sleep_duration) ?? -1)) nights.set(doc.day, doc);
     }
-    for (const [day, doc] of nights) {
-      upsertDailyScores(db, { source: SOURCE, day, restingHr: num(doc.lowest_heart_rate), hrv: num(doc.average_hrv) });
-    }
-    for (const doc of raw('vO2_max')) {
-      if (typeof doc.day === 'string') upsertDailyScores(db, { source: SOURCE, day: doc.day, vo2Max: num(doc.vo2_max) });
-    }
+    for (const [day, doc] of nights) Object.assign(on(day), { restingHr: num(doc.lowest_heart_rate), hrv: num(doc.average_hrv) });
+    for (const doc of raw('vO2_max')) if (typeof doc.day === 'string') on(doc.day).vo2Max = num(doc.vo2_max);
+    replaceDailyScores(db, SOURCE, [...days.values()]);
     for (const w of raw('workout')) {
       const start = Date.parse(String(w.start_datetime));
       const end = Date.parse(String(w.end_datetime));

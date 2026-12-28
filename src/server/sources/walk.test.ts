@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, readCursor, upsertRaw, writeCursor } from '../db';
-import { type PagedList, walkList } from './walk';
+import { type PagedList, reconcileDue, walkList } from './walk';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -58,6 +58,12 @@ const gone = (d: ReturnType<typeof db>) =>
     .map((r) => r.vendor_id);
 const mark = (d: ReturnType<typeof db>, id: string) =>
   d.run("INSERT INTO gone_at_source (source, kind, vendor_id, gone_at) VALUES ('test', 'workout', ?, '2026-01-01T00:00:00.000Z')", [id]);
+
+test('a stream is due a whole read when it was never read whole, or 20 hours or more after the last', () => {
+  expect(reconcileDue(undefined, NOW)).toBe(true);
+  expect(reconcileDue(hoursBefore(19.9), NOW)).toBe(false);
+  expect(reconcileDue(hoursBefore(20), NOW)).toBe(true);
+});
 
 for (const order of ['newest-first', 'oldest-first'] as const) {
   const endOffset = (n: number) => (order === 'newest-first' ? 0 : n);

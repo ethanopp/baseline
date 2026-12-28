@@ -214,10 +214,29 @@ function addColumnIfMissing(db: Database, table: string, column: string, decl: s
 
 /**
  * The record families a gone_at_source row can name. A 'workout' row hides the workout_summaries
- * row with the same source and vendor_id, whatever raw kind the source lists it under.
+ * row with the same source and vendor_id, whatever raw kind the source lists it under: the summary
+ * stays and connectedWorkouts leaves it out. A 'record' row keeps the raw record with the same
+ * source and vendor_id out of everything its source's normalizer builds (daily figures): the
+ * normalizer reads raw records through liveRaw, so a raw record marked 'record' is not built at all.
  */
-export const GONE_KINDS = ['workout'] as const;
+export const GONE_KINDS = ['workout', 'record'] as const;
 export type GoneKind = (typeof GONE_KINDS)[number];
+
+/**
+ * The parsed payloads of a source's raw records of one kind that its vendor still lists: those
+ * with no gone_at_source row of family 'record'. The one place that decides a raw record is live;
+ * normalizers read through it.
+ */
+export function liveRaw(db: Database, source: string, kind: string): unknown[] {
+  return db
+    .query<{ payload: string }, [string, string]>(
+      `SELECT payload FROM raw_records r WHERE source = ?1 AND kind = ?2 AND NOT EXISTS (
+         SELECT 1 FROM gone_at_source g WHERE g.source = r.source AND g.kind = 'record' AND g.vendor_id = r.vendor_id
+       )`,
+    )
+    .all(source, kind)
+    .map((r) => JSON.parse(r.payload) as unknown);
+}
 
 /**
  * The only writer of gone_at_source, given the ids of one complete read of a vendor's list: every
@@ -431,25 +450,36 @@ export function replaceMuscleReadiness(db: Database, source: string, rows: Muscl
   })();
 }
 
+/** One day's measures from one source; a measure left out is not changed by upsertDailyScores. */
+export type DailyScores = {
+  day: string;
+  sleep?: number | null;
+  readiness?: number | null;
+  activity?: number | null;
+  steps?: number | null;
+  strength?: number | null;
+  strengthUpper?: number | null;
+  strengthLower?: number | null;
+  strengthCore?: number | null;
+  restingHr?: number | null;
+  hrv?: number | null;
+  vo2Max?: number | null;
+};
+
+/**
+ * Replace a source's daily_scores rows whole with `rows`, in the caller's transaction. daily_scores
+ * is built from raw records, so replacing a source's rows deletes nothing stored; a day with no row
+ * here (every document behind it gone at the source) has none afterwards.
+ */
+export function replaceDailyScores(db: Database, source: string, rows: DailyScores[]): void {
+  db.transaction(() => {
+    db.query('DELETE FROM daily_scores WHERE source = ?').run(source);
+    for (const row of rows) upsertDailyScores(db, { source, ...row });
+  })();
+}
+
 /** Upsert a day's measures, changing only the ones given. */
-export function upsertDailyScores(
-  db: Database,
-  s: {
-    source: string;
-    day: string;
-    sleep?: number | null;
-    readiness?: number | null;
-    activity?: number | null;
-    steps?: number | null;
-    strength?: number | null;
-    strengthUpper?: number | null;
-    strengthLower?: number | null;
-    strengthCore?: number | null;
-    restingHr?: number | null;
-    hrv?: number | null;
-    vo2Max?: number | null;
-  },
-): void {
+export function upsertDailyScores(db: Database, s: DailyScores & { source: string }): void {
   const columns = {
     sleep_score: s.sleep,
     readiness_score: s.readiness,
