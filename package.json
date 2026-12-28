@@ -8,7 +8,8 @@
     "start": "bun src/server/main.ts",
     "check": "tsc --noEmit && bun test",
     "stats": "bun scripts/stats.ts",
-    "peloton-scan": "bun scripts/peloton-scan.ts"
+    "peloton-scan": "bun scripts/peloton-scan.ts",
+    "fit": "bun scripts/fit.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.11",

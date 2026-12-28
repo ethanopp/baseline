@@ -193,3 +193,15 @@ test('a slow answer for an earlier filter is dropped in favour of the latest one
   expect(observer.getCurrentResult().data).toEqual(answer('latest') as never);
   unsubscribe();
 });
+
+test('the Cardio page asks for every type, or one, each its own read; a sync re-reads it', async () => {
+  const held = heldFetch();
+  const client = createQueryClient();
+  const observer = new QueryObserver(client, queries.cardio(null));
+  const unsubscribe = observer.subscribe(() => {});
+  observer.setOptions(queries.cardio('cycling'));
+  expect(held.map((h) => h.url)).toEqual(['/api/cardio', '/api/cardio?type=cycling']);
+  unsubscribe();
+  await refreshData(client);
+  expect(client.getQueryState(queries.cardio('cycling').queryKey)?.isInvalidated).toBe(true);
+});

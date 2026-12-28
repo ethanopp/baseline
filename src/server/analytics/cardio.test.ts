@@ -22,6 +22,7 @@ import {
   type SignalSeries,
   cardioEffort,
   cardioFigures,
+  cardioLast30Workouts,
   cardioPage,
   cardioScore,
   heartRateZones,
@@ -521,8 +522,8 @@ describe('yourWorkouts', () => {
     row('peloton', day, null, { id, durationS: Math.round(minutes * 60), output, ...extra });
   const run = (id: string, day: string, km: number, minutes: number, extra: Partial<CardioRow> = {}) =>
     row('oura', day, null, { id, kind: 'running', distanceM: km * 1000, durationS: minutes * 60, ...extra });
-  const of = (rows: CardioRow[], type: string | null = null) => yourWorkouts(rows, LABELS, none, type);
-  const brief = (rows: CardioRow[], type: string | null = null) => of(rows, type).map((w) => [w.label, w.lengthLabel, w.times]);
+  const of = (rows: CardioRow[]) => yourWorkouts(rows, LABELS, none);
+  const brief = (rows: CardioRow[]) => of(rows).map((w) => [w.label, w.lengthLabel, w.times]);
   const ids = (as: { id: string }[]) => as.map((a) => a.id);
 
   test('one row per type and length done more than once, most done first; every attempt oldest first', () => {
@@ -637,14 +638,6 @@ describe('yourWorkouts', () => {
     expect([p?.times, p?.best?.id]).toEqual([2, 'real']);
   });
 
-  test('a type filter keeps one type; null keeps all', () => {
-    const rows = [ride('r1', weeksAgo(1), 30, 300), ride('r2', TODAY, 30, 310), run('u1', weeksAgo(1), 5, 30), run('u2', TODAY, 5, 29)];
-    expect(brief(rows, 'cycling')).toEqual([['Cycling', '30 min', 2]]);
-    expect(brief(rows, 'running')).toEqual([['Running', '30 min', 2]]);
-    expect(brief(rows, 'rowing')).toEqual([]);
-    expect(brief(rows, null).map((b) => b[0]).sort()).toEqual(['Cycling', 'Running']);
-  });
-
   test('no rows, no workouts', () => {
     expect(of([])).toEqual([]);
   });
@@ -703,7 +696,7 @@ describe('heartRateZones', () => {
     expect(heartRateZones(rows, null, TODAY)).toEqual({ since: addDays(TODAY, -29), zones: null, noHeartRateS: 1800, totalS: 1800 });
   });
 
-  test("a type keeps that type's workouts; only the last 30 days count", () => {
+  test('only the last 30 days count', () => {
     const rows = [
       row('oura', TODAY, null, { durationS: 600, hrSeries: steady(10, 150) }),
       row('oura', TODAY, null, { kind: 'Walking', durationS: 1200 }),
@@ -713,8 +706,6 @@ describe('heartRateZones', () => {
     ];
     expect(heartRateZones(rows, MAX_200, TODAY)).toMatchObject({ noHeartRateS: 1200, totalS: 1860 });
     expect(seconds(heartRateZones(rows, MAX_200, TODAY))).toEqual([0, 0, 600, 0, 60]);
-    expect(heartRateZones(rows, MAX_200, TODAY, 'cycling')).toMatchObject({ noHeartRateS: 0, totalS: 660 });
-    expect(heartRateZones(rows, MAX_200, TODAY, 'walking')).toMatchObject({ noHeartRateS: 1200, totalS: 1200 });
   });
 });
 
@@ -893,6 +884,131 @@ describe('cardioPage', () => {
     const p = cardioPage(fixture(), [], NOW);
     expect(p.types).toEqual([]);
     expect(Object.values(p.lines).flatMap((ms) => Object.values(ms).flat())).toEqual([]);
+  });
+});
+
+describe('cardioLast30Workouts', () => {
+  // Today and the 29 days before are the current window; the 30 before those, the previous.
+  const tiles = (rows: CardioRow[]) =>
+    Object.fromEntries(cardioLast30Workouts(rows, NOW).map((t) => [t.id, [t.value, t.change]]));
+
+  test('each figure over the last 30 days against the 30 before; an impossible output left out; heart rate a mean', () => {
+    const rows = [
+      row('peloton', TODAY, null, { durationS: 1800, output: 300, avgHr: 140 }),
+      row('oura', addDays(TODAY, -29), null, { kind: 'running', durationS: 1200, distanceM: 5000, avgHr: 150 }),
+      row('peloton', addDays(TODAY, -30), null, { durationS: 3600, output: 400, avgHr: 130 }),
+      // 2000 kJ in 30 minutes is over 1100 W: counted as a workout and its time, never as output.
+      row('peloton', addDays(TODAY, -59), null, { durationS: 1800, output: 2000, avgHr: 120 }),
+      row('peloton', addDays(TODAY, -60), null, { durationS: 9999, output: 999, avgHr: 99 }),
+    ];
+    expect(tiles(rows)).toEqual({
+      time: [3000, -44],
+      workouts: [2, 0],
+      distance: [5000, null],
+      output: [300, -25],
+      avgHr: [145, 16],
+    });
+    expect(cardioLast30Workouts(rows, NOW).map((t) => [t.id, t.unit, t.tone])).toEqual([
+      ['time', 'seconds', 'normal'],
+      ['workouts', 'count', 'normal'],
+      ['distance', 'metres', 'normal'],
+      ['output', 'kj', 'normal'],
+      ['avgHr', 'bpm', 'neutral'],
+    ]);
+    // Two sources in the window: the strip still carries no per-source split.
+    expect(cardioLast30Workouts(rows, NOW).flatMap((t) => t.parts)).toEqual([]);
+  });
+
+  test('a figure with data only before, or in neither window, is no value and no change; every tile is there', () => {
+    const t = tiles([row('peloton', addDays(TODAY, -40), null, { durationS: 1800, distanceM: 10_000, avgHr: null })]);
+    expect(t.distance).toEqual([null, null]);
+    expect(t.output).toEqual([null, null]);
+    expect(t.avgHr).toEqual([null, null]);
+    expect(tiles([])).toEqual({ time: [null, null], workouts: [null, null], distance: [null, null], output: [null, null], avgHr: [null, null] });
+  });
+});
+
+describe('cardioPage: the type filter and the last 30 days', () => {
+  function put(db: Database, source: SourceId, vendorId: string, day: string, kind: string, extra: { effort?: number; distanceM?: number; hrSeries?: [number, number][] } = {}) {
+    const start = noonOf(day);
+    upsertWorkoutSummary(db, {
+      source,
+      vendorId,
+      startedAt: start,
+      endedAt: new Date(Date.parse(start) + 1_800_000).toISOString(),
+      kind,
+      workoutType: 'cardio',
+      name: null,
+      durationS: 1800,
+      calories: null,
+      distanceM: extra.distanceM ?? null,
+      avgHr: extra.hrSeries?.[0]?.[1] ?? 140,
+      maxHr: null,
+      output: extra.effort === undefined ? null : 300,
+      effort: extra.effort ?? null,
+      custom: null,
+      program: null,
+      exerciseCount: null,
+      volumeKg: null,
+      hrSeries: extra.hrSeries ?? null,
+      intensity: null,
+    });
+  }
+  /** Three Peloton rides and three Oura walks (with heart rate) in the last three weeks; Oura's and Withings' resting heart rate. */
+  function fixture(): Database {
+    const db = tempDb();
+    writeSettings(db, { maxHeartRate: MAX_200 });
+    for (const n of [1, 2, 3]) {
+      put(db, 'peloton', `ride${n}`, weeksAgo(n), 'cycling', { effort: 100 * n });
+      put(db, 'oura', `walk${n}`, addDays(weeksAgo(n), 2), 'walking', { distanceM: 3000, hrSeries: steady(30, 120) });
+    }
+    for (const [day, oura, withings] of [
+      [TODAY, 52, 58],
+      [addDays(TODAY, -40), 56, 60],
+    ] as const) {
+      upsertDailyScores(db, { source: 'oura', day, restingHr: oura, hrv: 40 });
+      upsertDailyScores(db, { source: 'withings', day, restingHr: withings });
+    }
+    return db;
+  }
+  const CONNECTED: SourceId[] = ['oura', 'peloton', 'withings'];
+
+  test('a type narrows every workout figure; the body figure is the same', () => {
+    const db = fixture();
+    const all = cardioPage(db, CONNECTED, NOW);
+    const rides = cardioPage(db, CONNECTED, NOW, 'cycling');
+    const count = (p: typeof all) => p.last30.workouts.find((t) => t.id === 'workouts')?.value;
+    expect([count(all), count(rides)]).toEqual([6, 3]);
+    expect([all.types.map((t) => t.key), rides.types.map((t) => t.key)]).toEqual([['cycling', 'walking'], ['cycling']]);
+    const kinds = (p: typeof all) => [...new Set(p.effort?.weeks.flatMap((w) => w.workouts.map((x) => x.kind)))].sort();
+    expect([kinds(all), kinds(rides)]).toEqual([['cycling', 'walking'], ['cycling']]);
+    expect([all.workouts.map((w) => w.type).sort(), rides.workouts.map((w) => w.type)]).toEqual([['cycling', 'walking'], ['cycling']]);
+    expect([all.heartRateZones.totalS, rides.heartRateZones.totalS]).toEqual([6 * 1800, 3 * 1800]);
+    expect(rides.last30.body).toEqual(all.last30.body);
+    expect(all.last30.body.map((t) => t.id)).toEqual(['restingHeartRate']);
+    expect(rides.filter).toEqual({ types: all.filter.types, type: 'cycling' });
+  });
+
+  test('only types with data are offered; an unknown type is every type', () => {
+    const db = fixture();
+    expect(cardioPage(db, CONNECTED, NOW).filter).toEqual({
+      types: [
+        { key: 'cycling', label: 'Cycling' },
+        { key: 'walking', label: 'Walking' },
+      ],
+      type: null,
+    });
+    expect(cardioPage(db, ['peloton'], NOW).filter.types.map((t) => t.key)).toEqual(['cycling']);
+    expect(cardioPage(db, CONNECTED, NOW, 'rowing')).toEqual(cardioPage(db, CONNECTED, NOW));
+  });
+
+  test("resting heart rate is the 30 days' mean of the source Settings ranks first, against the 30 before", () => {
+    const db = fixture();
+    const rhr = () => cardioPage(db, CONNECTED, NOW).last30.body[0];
+    expect(rhr()).toMatchObject({ value: 52, change: -7, source: { id: 'oura' }, unit: 'bpm', tone: 'inverted' });
+    writeSettings(db, { measureSources: { restingHeartRate: ['withings', 'oura'] } });
+    expect(rhr()).toMatchObject({ value: 58, change: -3, source: { id: 'withings' } });
+    expect(cardioPage(db, ['peloton'], NOW).last30.body).toEqual([]);
   });
 });
 

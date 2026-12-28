@@ -695,6 +695,51 @@ describe('workout types', () => {
     expect(page.lines['30d'].perBeat.map((l) => [l.key, l.workouts])).toEqual([['walking', 3]]);
     expect(page.lines['30d'].pace).toEqual([]);
   });
+
+  test('/api/cardio?type= narrows the page; /api/cardio-effort, the Overview\'s, answers the same whatever the query', async () => {
+    const db = openDb(tempDir());
+    for (const source of ['oura', 'peloton']) {
+      db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, NOW.toISOString());
+    }
+    for (const [i, [source, kind]] of ([
+      ['peloton', 'cycling'],
+      ['oura', 'walking'],
+    ] as const).entries()) {
+      upsertWorkoutSummary(db, {
+        source,
+        vendorId: `w${i}`,
+        startedAt: `2026-06-0${i + 2}T10:00:00Z`,
+        endedAt: `2026-06-0${i + 2}T10:30:00Z`,
+        kind,
+        workoutType: 'cardio',
+        name: null,
+        durationS: 1800,
+        calories: null,
+        distanceM: null,
+        avgHr: null,
+        maxHr: null,
+        output: null,
+        effort: 100,
+        custom: null,
+        program: null,
+        exerciseCount: null,
+        volumeKg: null,
+        hrSeries: null,
+        intensity: null,
+      });
+    }
+    const app = createApp(ctxFor(db));
+    const page = async (q: string) => (await (await app.request(`/api/cardio${q}`)).json()) as CardioPage;
+    const count = (p: CardioPage) => p.last30.workouts.find((t) => t.id === 'workouts')?.value;
+    expect(count(await page(''))).toBe(2);
+    expect((await page('?type=cycling')).filter.type).toBe('cycling');
+    expect(count(await page('?type=cycling'))).toBe(1);
+    expect(count(await page('?type=rowing'))).toBe(2);
+    const effort = async (q: string) => (await app.request(`/api/cardio-effort${q}`)).json();
+    const all = await effort('');
+    expect(all).not.toBeNull();
+    expect(await effort('?type=cycling')).toEqual(all);
+  });
 });
 
 describe('measure sources', () => {

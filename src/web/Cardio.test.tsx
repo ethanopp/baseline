@@ -11,7 +11,8 @@ import { writeSettings } from '../server/settings';
 import { SOURCES, type SourceId } from '../server/sources';
 import { CardioView, type CardioViewProps } from './Cardio';
 import { HeartRateZonesCard } from './CardioZones';
-import { VISIBLE_ROWS } from './layout';
+import { CardioStrip } from './CardioStrip';
+import { YOUR_WORKOUTS_VISIBLE_ROWS } from './layout';
 import { YourWorkoutsCard } from './YourWorkouts';
 import { SeriesPills } from './SeriesPills';
 
@@ -250,10 +251,16 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
       [...connected].sort().map((k) => [k, '20 min', 3, 103]),
     );
     const workouts = renderToString(<YourWorkoutsCard workouts={data.workouts} units="kg" onOpen={() => {}} />);
-    expect(workouts.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, VISIBLE_ROWS));
+    expect(workouts.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, YOUR_WORKOUTS_VISIBLE_ROWS));
     // No samples here: each connected source's three 20-minute workouts are without heart rate.
     const zones = text(renderToString(<HeartRateZonesCard data={data.heartRateZones} />));
     const minutes = connected.length * 3 * 20;
     expect(zones).toContain(connected.length === 0 ? 'No cardio workouts in the last 30 days' : `${minutes} min of ${minutes} min without heart rate`);
+    // The strip: a type to filter by per connected source, offered once there are two; its workout count; no body figure without one reported.
+    expect(data.filter.types.map((t) => t.key).sort()).toEqual([...connected].sort());
+    expect(data.last30.workouts.find((t) => t.id === 'workouts')?.value).toBe(connected.length === 0 ? null : connected.length * 3);
+    const strip = renderToString(<CardioStrip data={data} units="kg" onType={() => {}} />);
+    expect(strip.includes('aria-label="Workout type"')).toBe(connected.length >= 2);
+    expect(strip).not.toContain('>Body<');
   });
 });

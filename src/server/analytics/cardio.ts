@@ -16,7 +16,17 @@ import {
   toneOf,
 } from './measures';
 import { maxHrOn } from './muscles';
-import { percentChange } from './overview';
+import {
+  type Agg,
+  type KpiTile,
+  type KpiUnit,
+  kpiTile,
+  last30Windows,
+  measureFigure,
+  percentChange,
+  type Reading,
+  workoutFigure,
+} from './overview';
 import { RANGES, type Range, rangeSince } from './ranges';
 import { changeOver } from './strength';
 import { countedWorkouts, workoutKinds } from './workout-records';
@@ -94,8 +104,8 @@ export type CardioRow = {
 
 /**
  * The counted cardio workouts of the connected sources, from `from` (an ISO time) on. The one
- * selection of cardio records: the effort card and the Cardio page (its fitness trend, repeated
- * workouts and heart rate zones) read it.
+ * selection of cardio records: the Overview's effort card and the Cardio page (every figure of it
+ * but the body measures) read it.
  */
 function cardioRows(db: Database, connected: readonly SourceId[], from: string): CardioRow[] {
   const w = countedWorkouts(db, connected);
@@ -199,22 +209,31 @@ export function weeklyEffort(rows: readonly CardioRow[], maxHeartRate: MaxHeartR
 }
 
 /**
- * The Overview's cardio effort chart. Every counted cardio workout of the connected sources is
- * scored on read (`cardioScore`, the maxHeartRate setting through `maxHrOn`), so history and a
- * ranking or setting change need no sync. Null, and the card absent, when no workout is scored
- * outside the week in progress and none waits on a max heart rate; without one, the card asks for it.
+ * The first instant the effort chart reads: a day before its first week, so a DST shift never
+ * drops a workout; the week filter is exact.
  */
-export function cardioEffort(db: Database, connected: readonly SourceId[], now: Date): CardioEffort | null {
-  const { maxHeartRate } = readSettings(db);
-  const today = localDate(now);
-  // A day before the first week, so a DST shift never drops a workout; the week filter is exact.
-  const fetchFrom = new Date(`${addDays(earliestWeek(today), -1)}T00:00:00`).toISOString();
-  const rows = cardioRows(db, connected, fetchFrom);
+const effortSince = (today: string) => new Date(`${addDays(earliestWeek(today), -1)}T00:00:00`).toISOString();
+
+/**
+ * The weekly effort chart from counted cardio rows, of which it keeps those from `effortSince`.
+ * Every workout is scored on read (`cardioScore`, the maxHeartRate setting through `maxHrOn`), so
+ * history and a ranking or setting change need no sync. Null, and the card absent, when no workout
+ * is scored outside the week in progress and none waits on a max heart rate; without one, the card asks for it.
+ */
+export function effortOf(rows: readonly CardioRow[], maxHeartRate: MaxHeartRate | null, today: string): CardioEffort | null {
+  const since = effortSince(today);
+  const recent = rows.filter((r) => r.startedAt >= since);
   const needsMaxHeartRate =
-    maxHeartRate === null && rows.some((r) => cardioScore(r, null) === null && (r.hrSeries?.length ?? 0) > 0);
-  const weeks = weeklyEffort(rows, maxHeartRate, today);
+    maxHeartRate === null && recent.some((r) => cardioScore(r, null) === null && (r.hrSeries?.length ?? 0) > 0);
+  const weeks = weeklyEffort(recent, maxHeartRate, today);
   if (weeks.length === 0 && !needsMaxHeartRate) return null;
   return { weeks, needsMaxHeartRate };
+}
+
+/** The Overview's cardio effort chart (`effortOf`), over every type: never filtered. */
+export function cardioEffort(db: Database, connected: readonly SourceId[], now: Date): CardioEffort | null {
+  const today = localDate(now);
+  return effortOf(cardioRows(db, connected, effortSince(today)), readSettings(db).maxHeartRate, today);
 }
 
 /** Days per point of a fitness line, counted from the range's first day. A draft, to tune on real data. */
@@ -295,13 +314,96 @@ export type HeartRateZones = {
   totalS: number;
 };
 
-/** The Cardio page: its fitness trend, its repeated workouts and its heart rate zones. */
-export type CardioPage = FitnessTrend & { workouts: RepeatedWorkout[]; heartRateZones: HeartRateZones };
+/** A cardio type the page can be narrowed to: a kind's `nameKey` and its label. */
+export type CardioType = { key: string; label: string };
+
+/**
+ * The Cardio page, narrowed to `filter.type` (null: every type): its fitness trend, weekly effort,
+ * repeated workouts, heart rate zones and last 30 days' workout figures. `last30.body` is the body
+ * measures' figures, which a type never narrows.
+ */
+export type CardioPage = FitnessTrend & {
+  workouts: RepeatedWorkout[];
+  heartRateZones: HeartRateZones;
+  effort: CardioEffort | null;
+  last30: { workouts: KpiTile[]; body: KpiTile[] };
+  /** The types with data, most workouts first, and the one applied. */
+  filter: { types: CardioType[]; type: string | null };
+};
 
 const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
 /** A type's on-screen label: its Settings label (`labels`, by `nameKey`), else its `kindLabel`. */
 const typeLabel = (kind: string, labels: ReadonlyMap<string, string>) => labels.get(nameKey(kind)) ?? kindLabel(kind);
 const mean = (vs: number[]) => vs.reduce((a, b) => a + b, 0) / vs.length;
+
+/** The rows of one type (a kind's `nameKey`); null keeps every row. The one place a type narrows cardio rows. */
+export function ofType(rows: readonly CardioRow[], type: string | null): readonly CardioRow[] {
+  return type === null ? rows : rows.filter((r) => nameKey(r.kind) === type);
+}
+
+/** Every type the rows hold, labelled (`typeLabel`), most workouts first, then by label: the types with data. */
+export function cardioTypes(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>): CardioType[] {
+  const byKey = new Map<string, { key: string; label: string; n: number }>();
+  for (const r of rows) {
+    const key = nameKey(r.kind);
+    const t = byKey.get(key) ?? { key, label: typeLabel(r.kind, labels), n: 0 };
+    t.n += 1;
+    byKey.set(key, t);
+  }
+  return [...byKey.values()]
+    .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label))
+    .map(({ key, label }) => ({ key, label }));
+}
+
+/**
+ * The strip's workout figures, in display order: each read from a counted cardio row (null when
+ * the row has none) and aggregated over the last 30 days against the 30 before, as the Overview's
+ * Last 30 days. Output goes through `metricValue`, so an impossible output is left out.
+ */
+export const CARDIO_LAST30 = [
+  { id: 'time', label: 'Time', unit: 'seconds', agg: 'sum', tone: 'normal', read: (r) => r.durationS },
+  { id: 'workouts', label: 'Workouts', unit: 'count', agg: 'count', tone: 'normal', read: () => 1 },
+  { id: 'distance', label: 'Distance', unit: 'metres', agg: 'sum', tone: 'normal', read: (r) => (r.distanceM ?? 0) > 0 ? r.distanceM : null },
+  { id: 'output', label: 'Output', unit: 'kj', agg: 'sum', tone: 'normal', read: (r) => metricValue(r, 'output') },
+  { id: 'avgHr', label: 'Avg heart rate', unit: 'bpm', agg: 'mean', tone: 'neutral', read: (r) => (r.avgHr ?? 0) > 0 ? r.avgHr : null },
+] as const satisfies readonly {
+  id: string;
+  label: string;
+  unit: KpiUnit;
+  agg: Agg;
+  tone: ChangeTone;
+  read: (r: CardioRow) => number | null;
+}[];
+
+/**
+ * The strip's workout tiles from counted cardio rows, one per CARDIO_LAST30 figure, always all of
+ * them: the Overview's windows and figure (`last30Windows`, `workoutFigure`, `kpiTile`), so a
+ * figure with no data in a window is null, and its change null. The strip is one slim row, so a
+ * tile carries no per-source split (the Overview's tiles do).
+ */
+export function cardioLast30Workouts(rows: readonly CardioRow[], now: Date): KpiTile[] {
+  const w = last30Windows(now);
+  return CARDIO_LAST30.map((spec) => {
+    const readings = rows.flatMap((r): Reading[] => {
+      const value = spec.read(r);
+      return value === null ? [] : [{ source: r.source, day: dayOf(r), at: r.startedAt, value }];
+    });
+    const { value, baseline } = workoutFigure(readings, spec.agg, w);
+    return kpiTile({ ...spec, against: 'previous' }, { value, baseline });
+  });
+}
+
+/**
+ * The strip's body figure: resting heart rate's mean over the last 30 days against the 30 before,
+ * from the source Settings ranks first (`measureFigure`). It reads no workout, so no type narrows
+ * it. Empty when no connected source reports it.
+ */
+export function cardioLast30Body(db: Database, connected: readonly SourceId[], now: Date): KpiTile[] {
+  const f = measureFigure(db, 'restingHeartRate', connected, overridesIn(db), last30Windows(now), 'mean', 'previous');
+  if (!f) return [];
+  const spec = { id: 'restingHeartRate', label: 'Resting heart rate', unit: 'bpm', against: 'previous', tone: toneOf('restingHeartRate') } as const;
+  return [kpiTile(spec, f)];
+}
 
 /** One range's lines for one metric, unordered: a type's qualifying workouts, by step, as percent change. */
 function fitnessLines(rows: readonly CardioRow[], m: FitnessMetricId, since: string, today: string): FitnessLine[] {
@@ -455,20 +557,19 @@ function trendOf(values: readonly number[], measure: 'output' | 'pace'): Repeate
  * "Your workouts" from counted cardio rows: one row per type (`nameKey`) and length (`lengthOf`)
  * done at least `YOUR_WORKOUTS.minTimes` times, with every attempt, the latest, the best and the
  * best before it (`beats` on `metricValue`, so an impossible value is never a best), and the trend.
- * `type`, a `nameKey`, keeps one type; null keeps all. `opens` says, by merged id, whether a workout
- * has a sheet. Most done first, then the latest newest, then by label, then shortest.
+ * `opens` says, by merged id, whether a workout has a sheet. Most done first, then the latest
+ * newest, then by label, then shortest.
  */
 export function yourWorkouts(
   rows: readonly CardioRow[],
   labels: ReadonlyMap<string, string>,
   opens: (id: string) => boolean,
-  type: string | null = null,
 ): RepeatedWorkout[] {
   const groups = new Map<string, { type: string; minutes: number; rows: CardioRow[] }>();
   for (const r of rows) {
     const key = nameKey(r.kind);
     const minutes = lengthOf(r);
-    if (minutes === null || (type !== null && key !== type)) continue;
+    if (minutes === null) continue;
     const group = groups.get(`${key} ${minutes}`) ?? { type: key, minutes, rows: [] };
     group.rows.push(r);
     groups.set(`${key} ${minutes}`, group);
@@ -528,21 +629,15 @@ export function yourWorkouts(
  * Time in each heart-rate zone over the last 30 days (RANGES' '30d'), from counted cardio rows'
  * samples (`timeInZones`), each workout against the max heart rate of its day (`maxHrOn`). A
  * workout's duration its samples do not cover, all of it when it has none, is time without heart
- * rate; a workout with neither duration nor samples adds nothing. `type`, a kind's `nameKey` (as
- * FitnessTrend's types), keeps one type; all types without it.
+ * rate; a workout with neither duration nor samples adds nothing.
  */
-export function heartRateZones(
-  rows: readonly CardioRow[],
-  maxHeartRate: MaxHeartRate | null,
-  today: string,
-  type?: string,
-): HeartRateZones {
+export function heartRateZones(rows: readonly CardioRow[], maxHeartRate: MaxHeartRate | null, today: string): HeartRateZones {
   const since = rangeSince(today, RANGES.find((r) => r.id === '30d') ?? RANGES[0]) ?? today;
   const seconds = CARDIO_ZONES.map(() => 0);
   let noHeartRateS = 0;
   for (const r of rows) {
     const day = dayOf(r);
-    if (day < since || day > today || (type !== undefined && nameKey(r.kind) !== type)) continue;
+    if (day < since || day > today) continue;
     if (!r.hrSeries?.length) {
       noHeartRateS += r.durationS ?? 0;
       continue;
@@ -560,18 +655,29 @@ export function heartRateZones(
 }
 
 /**
- * The Cardio page, from every counted cardio record of the connected sources: the fitness trend
- * (whose lines keep to their ranges) and the repeated workouts, over all time, and the last 30 days'
- * heart rate zones. `opens` says, by merged id, whether a workout has a sheet (`opensSheet` in workouts.ts).
+ * The Cardio page, from every counted cardio record of the connected sources, read once and
+ * narrowed by `ofType` to `type` when it is one of the types with data (`cardioTypes`); any other
+ * value is every type. From those rows: the fitness trend (whose lines keep to their ranges) and
+ * the repeated workouts over all time, the weekly effort (`effortOf`), the last 30 days' heart rate
+ * zones and workout figures. The body figure reads no workout, so the type never narrows it.
+ * `opens` says, by merged id, whether a workout has a sheet (`opensSheet` in workouts.ts).
  */
-export function cardioPage(db: Database, connected: readonly SourceId[], now: Date): CardioPage {
+export function cardioPage(db: Database, connected: readonly SourceId[], now: Date, type: string | null = null): CardioPage {
   const labels = new Map(workoutKinds(db, connected).map((k) => [k.key, k.label]));
-  // From the start ('' sorts before every time): repeated workouts are all time; the trend keeps to its ranges.
-  const rows = cardioRows(db, connected, '');
+  const { maxHeartRate } = readSettings(db);
+  const today = localDate(now);
+  // From the start ('' sorts before every time): repeated workouts are all time; the others keep to their spans.
+  const all = cardioRows(db, connected, '');
+  const types = cardioTypes(all, labels);
+  const applied = types.some((t) => t.key === type) ? type : null;
+  const rows = ofType(all, applied);
   return {
-    ...cardioFigures(rows, labels, localDate(now)),
+    ...cardioFigures(rows, labels, today),
     workouts: yourWorkouts(rows, labels, opensSheet(db, connected)),
-    heartRateZones: heartRateZones(rows, readSettings(db).maxHeartRate, localDate(now)),
+    heartRateZones: heartRateZones(rows, maxHeartRate, today),
+    effort: effortOf(rows, maxHeartRate, today),
+    last30: { workouts: cardioLast30Workouts(rows, now), body: cardioLast30Body(db, connected, now) },
+    filter: { types, type: applied },
   };
 }
 

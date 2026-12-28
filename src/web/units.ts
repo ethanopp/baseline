@@ -47,9 +47,18 @@ export function formatDay(day: string): string {
 /** Metres per mile. Distances are stored in metres and shown in miles alongside pounds, else in km. */
 const M_PER_MILE = 1609.344;
 
-/** A distance in metres for display, to two decimals: miles when weights are in lb, else km. The one distance formatter. */
+/**
+ * A distance in metres for display, to two decimals: miles when weights are in lb, else km, as
+ * its number and unit. The one distance formatter.
+ */
+export function formatDistanceParts(m: number, units: Units): { value: string; unit: 'mi' | 'km' } {
+  return units === 'lb' ? { value: (m / M_PER_MILE).toFixed(2), unit: 'mi' } : { value: (m / 1000).toFixed(2), unit: 'km' };
+}
+
+/** A distance in metres as one string ("5.00 km"), through formatDistanceParts. */
 export function formatDistance(m: number, units: Units): string {
-  return units === 'lb' ? `${(m / M_PER_MILE).toFixed(2)} mi` : `${(m / 1000).toFixed(2)} km`;
+  const { value, unit } = formatDistanceParts(m, units);
+  return `${value} ${unit}`;
 }
 
 /**

@@ -131,11 +131,13 @@ export function CardioEffortCard({ data, initialWeek }: { data: CardioEffort; in
           <p className="cardio-value">{whole(week.effort)}</p>
           <p className="note">{weekText(week)}</p>
         </div>
-        <p className="note cardio-usual">
-          {week.range ? `Usual ${whole(week.range.low)}–${whole(week.range.high)}` : 'Usual range after 12 weeks'}
-        </p>
+        <div className="cardio-usual">
+          <p className="note">
+            {week.range ? `Usual ${whole(week.range.low)}–${whole(week.range.high)}` : 'Usual range after 12 weeks'}
+          </p>
+          {week.status && <p className="cardio-status">{STATUS_TEXT[week.status]}</p>}
+        </div>
       </div>
-      {week.status && <p className="cardio-status">{STATUS_TEXT[week.status]}</p>}
       <svg
         className="cardio-chart"
         viewBox={`0 0 ${W} ${H}`}

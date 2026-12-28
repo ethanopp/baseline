@@ -53,3 +53,10 @@ test("a change's class follows its direction and the measure's tone", () => {
   expect(changeTone(-5, 'neutral')).toBe('change neutral');
   expect(changeTone(null, 'neutral')).toBe('change neutral');
 });
+
+test('a distance shows in km, or miles with lb; output in whole kJ; heart rate in whole bpm', () => {
+  expect(formatKpi({ ...kg(0), unit: 'metres', value: 42_195 }, 'kg')).toEqual({ value: '42.20', unit: 'km' });
+  expect(formatKpi({ ...kg(0), unit: 'metres', value: 1609.344 }, 'lb')).toEqual({ value: '1.00', unit: 'mi' });
+  expect(formatKpi({ ...kg(0), unit: 'kj', value: 1234.6 }, 'kg')).toEqual({ value: '1235', unit: 'kJ' });
+  expect(formatKpi({ ...kg(0), unit: 'bpm', value: 141.4 }, 'lb')).toEqual({ value: '141', unit: 'bpm' });
+});

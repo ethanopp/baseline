@@ -13,6 +13,9 @@ const NEEDS: Record<FitnessMetricId, string> = {
 
 const percent = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n)}%`;
 
+/** The chart's height in px: what lets the page's middle row fit one screen (design.md, Layout). */
+const CHART_HEIGHT = 150;
+
 export type CardioViewProps = {
   data: FitnessTrend;
   range: CardioRangeId;
@@ -43,6 +46,13 @@ export function CardioView({ data, range: rangeId, metric, hidden, onRange, onMe
     <section className="card cardio" aria-label="Fitness trend">
       <div className="strength-head">
         <h2 className="label">Fitness trend</h2>
+        <div className="segmented" role="group" aria-label="Metric">
+          {FITNESS_METRICS.map((m) => (
+            <button key={m.id} type="button" aria-pressed={m.id === metric} onClick={() => onMetric(m.id)}>
+              {m.label}
+            </button>
+          ))}
+        </div>
         <select aria-label="Range" value={range.id} onChange={(e) => onRange(e.target.value as CardioRangeId)}>
           {data.ranges.map((r) => (
             <option key={r.id} value={r.id}>
@@ -50,13 +60,6 @@ export function CardioView({ data, range: rangeId, metric, hidden, onRange, onMe
             </option>
           ))}
         </select>
-      </div>
-      <div className="segmented" role="group" aria-label="Metric">
-        {FITNESS_METRICS.map((m) => (
-          <button key={m.id} type="button" aria-pressed={m.id === metric} onClick={() => onMetric(m.id)}>
-            {m.label}
-          </button>
-        ))}
       </div>
       {lines.length === 0 ? (
         <p className="note">{`Not enough cardio workouts ${NEEDS[metric]} in this range`}</p>
@@ -66,7 +69,7 @@ export function CardioView({ data, range: rangeId, metric, hidden, onRange, onMe
           <SeriesPills label="Workout types" lines={lines} shown={visible.map((l) => l.key)} onToggle={onToggle} />
           <TrendChart
             lines={visible}
-            height={220}
+            height={CHART_HEIGHT}
             format={percent}
             label={`${metricLabel}, percent change over ${range.label.toLowerCase()}${metric === 'pace' ? ', lower is faster' : ''}: ${visible.map((l) => l.label).join(', ')}`}
           />

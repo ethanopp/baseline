@@ -2002,7 +2002,8 @@ button:disabled {
   background: var(--amber);
 }
 
-/* Heart rate zones: a row per zone, its bar in the accent's blues, dim to bright as the zone rises (never amber). */
+/* Heart rate zones: a row per zone, its name, bar, minutes and share on one line; the bar in the
+   accent's blues, dim to bright as the zone rises (never amber). */
 .cardio-zones {
   display: grid;
   gap: 8px;
@@ -2014,10 +2015,24 @@ button:disabled {
 
 .cardio-zone {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: baseline;
-  gap: 4px 12px;
+  grid-template-columns: 6rem minmax(2rem, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 10px;
   min-width: 0;
+}
+
+.cardio-zone-name {
+  white-space: nowrap;
+}
+
+.cardio-zone-time {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.cardio-zone-share {
+  grid-column: 4;
+  grid-row: 1;
 }
 
 .cardio-zone-time,
@@ -2026,7 +2041,8 @@ button:disabled {
 }
 
 .cardio-zone-track {
-  grid-column: 1 / -1;
+  grid-column: 2;
+  grid-row: 1;
   height: 8px;
   border-radius: 4px;
   background: var(--border);
@@ -2053,4 +2069,229 @@ button:disabled {
 }
 .cardio-zone-bar.zone-4 {
   background: color-mix(in srgb, var(--accent) 100%, white 25%);
+}
+
+/* The Cardio page on one screen (design.md, Cardio): the type filter, the strip, then the fitness
+   trend (2/3) beside the weekly effort (1/3), then your workouts (1/2) beside the heart rate zones
+   and the body signals (1/4 each). Below about 1100 px your workouts takes its own row; on a phone
+   every card stacks. Every track can shrink, so nothing scrolls sideways at 390 px. */
+.cardio-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cardio-filter {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.cardio-filter button {
+  flex: 0 1 auto;
+  padding-inline: 14px;
+}
+
+.cardio-row {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.cardio-row > * {
+  min-width: 0;
+}
+
+.cardio-middle {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.cardio-bottom {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+/* A lone card (no effort chart) fills its row. */
+.cardio-middle > :only-child {
+  grid-column: 1 / -1;
+}
+
+/* The strip: the workout figures, then the body figures behind a divider, in one slim row. */
+.cardio-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px 24px;
+}
+
+/* The strip's first cell is the type filter, when there is one; each section's label sits above its tiles. */
+.cardio-strip:has(.cardio-filter) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.cardio-strip .kpi-section {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.cardio-strip .cardio-filter {
+  align-self: center;
+}
+
+.cardio-strip .kpi-section + .kpi-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  padding-left: 24px;
+  border-left: 1px solid var(--border);
+}
+
+.cardio-strip .tag {
+  margin: 4px 0 0;
+}
+
+/* The body signals' two charts, one above the other in their quarter card. */
+.cardio-signals {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .cardio-strip,
+  .cardio-strip:has(.cardio-filter) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cardio-strip .cardio-filter {
+    justify-self: start;
+  }
+
+  .cardio-bottom {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cardio-bottom > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .cardio-strip .kpi-section + .kpi-section {
+    padding-left: 0;
+    border-left: 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+}
+
+@media (max-width: 600px) {
+  .cardio-middle,
+  .cardio-bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The fitness trend's metric switch shares the heading row, between the title and the range. */
+.cardio .strength-head .segmented {
+  flex: 1 1 16rem;
+  max-width: 24rem;
+}
+
+
+/* On the Cardio page the effort chart is letterboxed lower, so the middle row fits one screen. */
+.cardio-page .cardio-middle .cardio-chart {
+  max-height: 150px;
+}
+
+/* Body signals in a quarter card: each signal's name over its change on the left, its value on the
+   right, then its chart across the card. */
+.cardio-page .body-card {
+  gap: 8px;
+}
+
+.cardio-signals {
+  gap: 8px;
+}
+
+.cardio-signals .body-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'head value'
+    'change value'
+    'chart chart';
+  gap: 2px 8px;
+}
+
+.cardio-signals .body-card > .body-head {
+  grid-area: head;
+}
+
+.cardio-signals .kpi {
+  display: contents;
+}
+
+.cardio-signals .kpi .kpi-value {
+  grid-area: value;
+  align-self: center;
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.cardio-signals .kpi .change {
+  grid-area: change;
+  margin: 0;
+}
+
+.cardio-signals .body-card > :last-child {
+  grid-area: chart;
+  margin-top: 4px;
+}
+
+/* The page's cards are a little tighter, so its three rows fit one screen. */
+.cardio-page .card {
+  padding: 16px;
+}
+
+.cardio-page .cardio {
+  gap: 8px;
+}
+
+/* Body signals' heading keeps its range on its line; the heading's text wraps beside it instead. */
+.cardio-page .body-head {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.cardio-page .body-head > div {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* The Body heading and its "not filtered" tag share a line. */
+.cardio-strip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+
+.cardio-strip .cardio-strip-head .tag {
+  margin: 0;
+}
+
+/* Your workouts beside the zones: each row is one line, what and how often, then its figures. */
+@media (min-width: 1101px) {
+  .cardio-bottom .your-workouts-row {
+    grid-template-columns: minmax(7rem, 1fr) auto auto;
+    padding: 8px 0;
+  }
+
+  .cardio-bottom .your-workouts-figures {
+    grid-column: auto;
+    order: 1;
+  }
+
+  .cardio-bottom .your-workouts-times {
+    order: 2;
+  }
 }

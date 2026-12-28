@@ -139,7 +139,6 @@ export const queries = {
   muscleNames: read<MuscleName[]>('muscleNames', '/api/muscle-names'),
   kpis: read<KpiSection[]>('kpis', '/api/kpis'),
   cardioEffort: read<CardioEffort | null>('cardioEffort', '/api/cardio-effort'),
-  cardio: read<CardioPage>('cardio', '/api/cardio'),
   cardioSignals: read<CardioSignals | null>('cardioSignals', '/api/cardio-signals'),
   activity: read<ActivityYear | null>('activity', '/api/activity'),
   strength: read<StrengthPage>('strength', '/api/strength'),
@@ -147,7 +146,7 @@ export const queries = {
   muscles: read<MuscleMap | null>('muscles', '/api/muscles'),
   movements: read<MovementRow[]>('movements', '/api/movements'),
   effortByMovement: read<EffortByMovement | null>('effortByMovement', '/api/effort-by-movement'),
-  // Each movement and range, and each history query, is its own key: only the latest one asked
+  // Each movement and range, each Cardio type, and each history query, is its own key: only the latest one asked
   // for is shown, so a slow answer for an earlier one is dropped. The earlier answer stays on
   // screen until the new one arrives.
   movement: (id: string | null, range: RangeId) =>
@@ -156,6 +155,13 @@ export const queries = {
       queryFn: ({ signal }) =>
         getJson<MovementProgress>(`/api/movements/${encodeURIComponent(id ?? '')}?${new URLSearchParams({ range })}`, { signal }),
       enabled: id !== null,
+      placeholderData: keepPreviousData,
+    }),
+  // The Cardio page for one type (null: every type); the server answers which type it applied.
+  cardio: (type: string | null) =>
+    queryOptions({
+      queryKey: ['cardio', type],
+      queryFn: ({ signal }) => getJson<CardioPage>(type === null ? '/api/cardio' : `/api/cardio?${new URLSearchParams({ type })}`, { signal }),
       placeholderData: keepPreviousData,
     }),
   workouts: (query: HistoryQuery) =>
