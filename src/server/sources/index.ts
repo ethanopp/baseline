@@ -69,8 +69,8 @@ export interface SourceAdapter {
   connect: ConnectMethod;
   sync(ctx: SourceContext): Promise<SyncOutcome>;
   /**
-   * Rebuilds the source's common workout records from its raw records; idempotent and local only.
-   * Its sync calls it too. A source without workouts leaves it out.
+   * Rebuilds the source's common records (workouts, body measures, daily figures) from its raw
+   * records; idempotent and local only. Its sync calls it too. A source that builds none leaves it out.
    */
   normalize?: (db: Database) => void;
 }

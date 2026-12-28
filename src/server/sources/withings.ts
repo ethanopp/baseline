@@ -1,7 +1,8 @@
 import type { Database } from 'bun:sqlite';
-import { readCursor, upsertDailyScores, upsertRaw, writeCursor } from '../db';
+import { type DailyScores, type GoneKind, liveRaw, readCursor, reconcileGone, replaceDailyScores, upsertRaw, writeCursor } from '../db';
 import type { SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { type TokenSet, TokenKeeper, saveConnection } from './tokens';
+import { reconcileDue } from './walk';
 
 // ---- Constants (Withings public API: developer.withings.com/api-reference) ----
 const AUTH_URL = 'https://account.withings.com/oauth2_user/authorize2';
@@ -14,6 +15,16 @@ export const REQUEST_BUDGET_PER_RUN = 100;
 const LASTUPDATE_OVERLAP_S = 60;
 /** History windows (intraday, sleep series) are re-fetched this many days back for late uploads. */
 const WINDOW_REFETCH_DAYS = 2;
+/**
+ * Once a day (reconcileDue) each list stream is read again by date range, so a record deleted in
+ * Withings, absent from that read, is marked gone at the source. Each pass reads the last
+ * RECONCILE_RECENT_DAYS days and one older RECONCILE_SWEEP_DAYS window, which moves back through
+ * the history a pass at a time and then starts again.
+ */
+export const RECONCILE_RECENT_DAYS = 30;
+export const RECONCILE_SWEEP_DAYS = 365;
+/** A reconcile read stops, proving nothing, rather than leave fewer calls than this for the rest of the run. */
+export const RECONCILE_KEEP_BUDGET = 10;
 /** Withings statuses: 0 ok, 601 too many requests, 401 invalid or expired token. */
 const STATUS_OK = 0;
 const STATUS_RATE_LIMITED = 601;
@@ -45,6 +56,10 @@ type Body = Record<string, unknown>;
 /**
  * Incremental streams: Withings returns everything modified since `since`
  * (0 means the full history), in pages joined by `more` and `offset`.
+ *
+ * `reconcile` says how the stream is read by date range: the record family a missing item is
+ * marked as, the request for the UTC dates `from` to `to` (both ISO, `to` included), and the UTC
+ * date a stored record is filed under (null when it has none).
  */
 type PagedStream = {
   stream: string;
@@ -54,8 +69,30 @@ type PagedStream = {
   params: (since: number, nowS: number) => Record<string, string>;
   items: (body: Body) => unknown;
   idOf: (item: Item) => unknown;
-  normalize?: (db: Database, item: Item) => void;
+  reconcile: {
+    gone: GoneKind;
+    range: (from: string, to: string) => Record<string, string>;
+    day: (item: Item) => string | null;
+  };
 };
+
+/** A date range as Withings' unix `startdate`/`enddate`: from the start of `from` to the end of `to`, UTC. */
+function unixRange(from: string, to: string): Record<string, string> {
+  return { startdate: String(unixDay(from)), enddate: String(unixDay(addDays(to, 1))) };
+}
+
+/** A date range as Withings' `startdateymd`/`enddateymd`, with every field the stream offers. */
+function ymdRange(dataFields: string) {
+  return (from: string, to: string) => ({ startdateymd: from, enddateymd: to, data_fields: dataFields });
+}
+
+function dayOfUnix(s: unknown): string | null {
+  return typeof s === 'number' && Number.isFinite(s) ? isoDate(new Date(s * 1000)) : null;
+}
+
+function dayOfYmd(d: unknown): string | null {
+  return typeof d === 'string' ? d : null;
+}
 
 const PAGED_STREAMS: readonly PagedStream[] = [
   {
@@ -67,7 +104,8 @@ const PAGED_STREAMS: readonly PagedStream[] = [
     params: (since) => ({ lastupdate: String(since) }),
     items: (b) => b.measuregrps,
     idOf: (g) => g.grpid,
-    normalize: normalizeMeasureGroup,
+    // With no category the range read lists objectives and readings alike, as stored.
+    reconcile: { gone: 'record', range: unixRange, day: (g) => dayOfUnix(g.date) },
   },
   {
     stream: 'activity',
@@ -77,6 +115,7 @@ const PAGED_STREAMS: readonly PagedStream[] = [
     params: (since) => ({ lastupdate: String(since), data_fields: DATA_FIELDS.activity }),
     items: (b) => b.activities,
     idOf: (a) => `${a.date}:${a.hash_deviceid ?? ''}`,
+    reconcile: { gone: 'record', range: ymdRange(DATA_FIELDS.activity), day: (a) => dayOfYmd(a.date) },
   },
   {
     stream: 'workouts',
@@ -86,6 +125,7 @@ const PAGED_STREAMS: readonly PagedStream[] = [
     params: (since) => ({ lastupdate: String(since), data_fields: DATA_FIELDS.workouts }),
     items: (b) => b.series,
     idOf: (w) => w.id,
+    reconcile: { gone: 'workout', range: ymdRange(DATA_FIELDS.workouts), day: (w) => dayOfYmd(w.date) },
   },
   {
     stream: 'sleep_summary',
@@ -95,6 +135,7 @@ const PAGED_STREAMS: readonly PagedStream[] = [
     params: (since) => ({ lastupdate: String(since), data_fields: DATA_FIELDS.sleepSummary }),
     items: (b) => b.series,
     idOf: (s) => s.id,
+    reconcile: { gone: 'record', range: ymdRange(DATA_FIELDS.sleepSummary), day: (s) => dayOfYmd(s.date) },
   },
   {
     // Heart list takes a date range rather than lastupdate.
@@ -105,6 +146,7 @@ const PAGED_STREAMS: readonly PagedStream[] = [
     params: (since, nowS) => ({ startdate: String(since), enddate: String(nowS) }),
     items: (b) => b.series,
     idOf: (h) => (h.ecg as Item | undefined)?.signalid ?? h.timestamp,
+    reconcile: { gone: 'record', range: unixRange, day: (h) => dayOfUnix(h.timestamp) },
   },
 ];
 
@@ -121,6 +163,11 @@ const WINDOW_STREAMS = [
 
 type PagedCursor = { since: number; offset?: number; pendingSince?: number };
 type WindowCursor = { next: string };
+/**
+ * Where a stream's reconcile stands, kept apart from its incremental cursor: when the recent range
+ * was last read whole, and the last day of the next sweep window (none: start below the recent range).
+ */
+type ReconcileCursor = { reconciledAt?: string; sweepTo?: string };
 
 export const withingsAdapter = {
   id: SOURCE,
@@ -158,14 +205,17 @@ export const withingsAdapter = {
     try {
       const run = new Run(ctx);
       for (const stream of PAGED_STREAMS) await run.paged(stream);
+      for (const stream of PAGED_STREAMS) await run.reconcile(stream);
       await run.devices();
       await run.heartSignals();
       return await run.windows();
     } finally {
       // From local raw records only, so a run stopped part way still shows what it got.
-      normalizeDaily(ctx.db);
+      normalize(ctx.db);
     }
   },
+
+  normalize,
 } satisfies SourceAdapter;
 
 function env(ctx: SourceContext, name: string): string {
@@ -258,11 +308,10 @@ class Run {
     return res.body;
   }
 
-  private store(kind: string, items: unknown, idOf: (item: Item) => unknown, normalize?: PagedStream['normalize']) {
+  private store(kind: string, items: unknown, idOf: (item: Item) => unknown) {
     const fetchedAt = this.ctx.now();
     for (const item of Array.isArray(items) ? (items as Item[]) : []) {
       upsertRaw(this.db, { source: SOURCE, kind, vendorId: String(idOf(item)), payload: item, fetchedAt });
-      normalize?.(this.db, item);
     }
   }
 
@@ -281,10 +330,84 @@ class Run {
       offset = more ? Number(body.offset) : undefined;
       const cursor: PagedCursor = more ? { since: saved.since, offset, pendingSince } : { since: pendingSince };
       this.db.transaction(() => {
-        this.store(s.kind, s.items(body), s.idOf, s.normalize);
+        this.store(s.kind, s.items(body), s.idOf);
         writeCursor(this.db, SOURCE, s.stream, cursor);
       })();
       if (!more) return;
+    }
+  }
+
+  /**
+   * Once a day (reconcileDue), read the stream's recent range, then its next sweep window, each
+   * through readRange. A range read whole stamps its part of the cursor in the same transaction as
+   * its proof; one stopped by the budget floor leaves it, so the stream stays due. A stream with
+   * nothing stored has nothing to hide and reads nothing.
+   */
+  async reconcile(s: PagedStream): Promise<void> {
+    const now = this.ctx.now();
+    const key = `reconcile:${s.stream}`;
+    const saved = readCursor<ReconcileCursor>(this.db, SOURCE, key) ?? {};
+    if (!reconcileDue(saved.reconciledAt, now)) return;
+    const earliest = this.earliestDay(s);
+    if (!earliest) return;
+    const today = isoDate(now);
+    const recentFrom = addDays(today, -RECONCILE_RECENT_DAYS);
+    const recent: ReconcileCursor = { ...saved, reconciledAt: now.toISOString() };
+    if (!(await this.readRange(s, recentFrom, today, recent))) return;
+
+    const to = recent.sweepTo ?? addDays(recentFrom, -1);
+    if (to < earliest) return;
+    const from = maxDate(earliest, addDays(to, 1 - RECONCILE_SWEEP_DAYS));
+    const { sweepTo: _, ...restart } = recent;
+    await this.readRange(s, from, to, from <= earliest ? restart : { ...recent, sweepTo: addDays(from, -1) });
+  }
+
+  /** The earliest UTC date any stored record of the stream is filed under. */
+  private earliestDay(s: PagedStream): string | null {
+    let earliest: string | null = null;
+    for (const { payload } of this.db
+      .query<{ payload: string }, [string, string]>('SELECT payload FROM raw_records WHERE source = ? AND kind = ?')
+      .iterate(SOURCE, s.kind)) {
+      const day = s.reconcile.day(JSON.parse(payload) as Item);
+      if (day !== null && (earliest === null || day < earliest)) earliest = day;
+    }
+    return earliest;
+  }
+
+  /**
+   * Read the stream's records dated `from` to `to`, every page, storing them as received. The
+   * request asks a day more at each end, so neither Withings' boundaries nor its local dates can
+   * leave out a record filed inside. Reaching the last page is the proof: in its transaction the
+   * stored records filed inside that it did not list are marked gone at the source (when it listed
+   * something), listed ones unmarked, and `cursor` written. Returns false, proving nothing, when the
+   * budget falls to RECONCILE_KEEP_BUDGET first; a failed call throws, also proving nothing.
+   */
+  private async readRange(s: PagedStream, from: string, to: string, cursor: ReconcileCursor): Promise<boolean> {
+    const now = this.ctx.now();
+    const listed = new Set<string>();
+    const within = (p: unknown) => {
+      const day = s.reconcile.day(p as Item);
+      return day !== null && day >= from && day <= to;
+    };
+    let offset: number | undefined;
+    for (;;) {
+      if (this.budgetLeft <= RECONCILE_KEEP_BUDGET) return false;
+      const params: Record<string, string> = { action: s.action, ...s.reconcile.range(addDays(from, -1), addDays(to, 1)) };
+      if (offset !== undefined) params.offset = String(offset);
+      const body = await this.call(s.path, params);
+      const items = s.items(body);
+      for (const item of Array.isArray(items) ? (items as Item[]) : []) listed.add(String(s.idOf(item)));
+      const more = Boolean(body.more) && body.offset !== undefined;
+      offset = more ? Number(body.offset) : undefined;
+      this.db.transaction(() => {
+        this.store(s.kind, items, s.idOf);
+        if (more) return;
+        if (listed.size > 0) {
+          reconcileGone(this.db, { source: SOURCE, kind: s.reconcile.gone, stream: s.kind, listed, at: now, within });
+        }
+        writeCursor(this.db, SOURCE, `reconcile:${s.stream}`, cursor);
+      })();
+      if (!more) return true;
     }
   }
 
@@ -352,11 +475,51 @@ class Run {
   }
 }
 
-/** Replace a group's normalized measures with what it holds now. Objectives stay raw only. */
-function normalizeMeasureGroup(db: Database, group: Item): void {
+/**
+ * Rebuild Withings' body measures and daily figures from its live raw records (liveRaw: a record
+ * marked gone at the source builds nothing); idempotent. Its body_measures and daily_scores rows
+ * are replaced whole, so a group edited in Withings holds exactly its new measures, and a gone
+ * record's rows leave and come back with it. Objectives (category 2) stay raw only. A night with
+ * several summaries keeps the longest sleep's score; a day with several devices keeps the most
+ * steps, never their sum.
+ */
+function normalize(db: Database): void {
+  const raw = (kind: string) => liveRaw(db, SOURCE, kind) as Item[];
+  db.transaction(() => {
+    db.query('DELETE FROM body_measures WHERE source = ?').run(SOURCE);
+    for (const group of raw('measure_group')) if (Number(group.category) === CATEGORY_MEASURE) insertMeasureGroup(db, group);
+
+    const days = new Map<string, DailyScores>();
+    const on = (day: string): DailyScores => {
+      const row = days.get(day) ?? { day };
+      days.set(day, row);
+      return row;
+    };
+    const sleepLength = new Map<string, number>();
+    for (const s of raw('sleep_summary')) {
+      if (typeof s.date !== 'string') continue;
+      const data = (s.data ?? {}) as Item;
+      const length = num(data.total_sleep_time) ?? -1;
+      const kept = sleepLength.get(s.date);
+      if (kept === undefined || length > kept) {
+        sleepLength.set(s.date, length);
+        on(s.date).sleep = num(data.sleep_score);
+      }
+    }
+    for (const a of raw('activity_day')) {
+      if (typeof a.date !== 'string') continue;
+      const value = num(a.steps);
+      const row = on(a.date);
+      const kept = row.steps ?? null;
+      row.steps = kept === null || (value !== null && value > kept) ? value : kept;
+    }
+    replaceDailyScores(db, SOURCE, [...days.values()]);
+  })();
+}
+
+/** Insert one measure group's readings into body_measures. */
+function insertMeasureGroup(db: Database, group: Item): void {
   const groupId = String(group.grpid);
-  db.query('DELETE FROM body_measures WHERE source = ? AND group_id = ?').run(SOURCE, groupId);
-  if (Number(group.category) !== CATEGORY_MEASURE) return;
   const measuredAt = new Date(Number(group.date) * 1000).toISOString();
   const insert = db.query(
     'INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES (?, ?, ?, ?, ?, ?)',
@@ -364,38 +527,6 @@ function normalizeMeasureGroup(db: Database, group: Item): void {
   for (const m of (group.measures as Item[] | undefined) ?? []) {
     insert.run(SOURCE, groupId, Number(m.type), measuredAt, Number(m.value), Number(m.unit));
   }
-}
-
-/**
- * Rebuild Withings' daily sleep score and steps from its raw records; idempotent. A night with
- * several summaries keeps the longest sleep's score; a day with several devices keeps the most
- * steps, never their sum.
- */
-function normalizeDaily(db: Database): void {
-  const raw = (kind: string) =>
-    db
-      .query<{ payload: string }, [string, string]>('SELECT payload FROM raw_records WHERE source = ? AND kind = ?')
-      .all(SOURCE, kind)
-      .map((r) => JSON.parse(r.payload) as Item);
-  const sleep = new Map<string, { score: number | null; length: number }>();
-  for (const s of raw('sleep_summary')) {
-    if (typeof s.date !== 'string') continue;
-    const data = (s.data ?? {}) as Item;
-    const length = num(data.total_sleep_time) ?? -1;
-    const kept = sleep.get(s.date);
-    if (!kept || length > kept.length) sleep.set(s.date, { score: num(data.sleep_score), length });
-  }
-  const steps = new Map<string, number | null>();
-  for (const a of raw('activity_day')) {
-    if (typeof a.date !== 'string') continue;
-    const value = num(a.steps);
-    const kept = steps.get(a.date) ?? null;
-    steps.set(a.date, kept === null || (value !== null && value > kept) ? value : kept);
-  }
-  db.transaction(() => {
-    for (const [day, { score }] of sleep) upsertDailyScores(db, { source: SOURCE, day, sleep: score });
-    for (const [day, value] of steps) upsertDailyScores(db, { source: SOURCE, day, steps: value });
-  })();
 }
 
 function num(v: unknown): number | null {
@@ -417,6 +548,14 @@ function addDays(date: string, n: number): string {
 
 function minDate(a: string, b: string): string {
   return a < b ? a : b;
+}
+
+function maxDate(a: string, b: string): string {
+  return a > b ? a : b;
+}
+
+function unixDay(date: string): number {
+  return Date.parse(`${date}T00:00:00Z`) / 1000;
 }
 
 function daysBetween(from: string, to: string): number {
