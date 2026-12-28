@@ -1034,6 +1034,8 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  /* Sideways swipes reach the pager; vertical scrolling and pinch-zoom stay the browser's. */
+  touch-action: pan-y pinch-zoom;
   box-sizing: border-box;
   width: 100%;
   max-width: 560px;
@@ -1057,6 +1059,33 @@ button:disabled {
 .sheet-title {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* Paging through a day's workouts: the previous one's name, "n of N", the next one's name. Names
+   shrink and cut off, so the row fits 390 px. */
+.sheet-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 0.85rem;
+}
+
+.sheet-pager .text-button {
+  display: flex;
+  gap: 4px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sheet-pager .text-button:last-child {
+  justify-content: flex-end;
+}
+
+.sheet-page-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sheet-facts {
@@ -1588,8 +1617,7 @@ button:disabled {
   cursor: pointer;
 }
 
-.heatmap .day:focus-visible,
-.heatmap .day[aria-pressed='true'] {
+.heatmap .day:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 1px;
 }
@@ -1609,29 +1637,6 @@ button:disabled {
 }
 .day.l4 {
   background: color-mix(in srgb, var(--accent) 100%, white 25%);
-}
-
-.heatmap-chosen {
-  margin-top: 16px;
-}
-
-.heatmap-day {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-}
-
-.heatmap-day li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  padding: 8px 0;
-  border-top: 1px solid var(--border);
-}
-
-.heatmap-workout {
-  overflow-wrap: anywhere;
 }
 
 /* A credentials form: labels above full-width fields, so it fits 390 px. */

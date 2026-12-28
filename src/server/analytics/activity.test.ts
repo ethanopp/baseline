@@ -8,6 +8,8 @@ import { writeSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { activity, activityYear, type ActivityWorkout } from './activity';
 import { ACTIVITY_LEVELS_MIN, activityLevel } from './activity-levels';
+import { mergedWorkoutList } from './workout-records';
+import { workoutDetail } from './workouts';
 
 /** A Wednesday in mid-June, server-local. */
 const NOW = new Date(2026, 5, 17, 15);
@@ -15,14 +17,15 @@ const NOW = new Date(2026, 5, 17, 15);
 const noon = (n: number, now = NOW) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 12);
 const day = (n: number, now = NOW) => localDate(noon(n, now));
 
-function w(source: string, daysAgo: number, minutes: number | null, opts: Partial<ActivityWorkout> & { now?: Date } = {}) {
+function w(id: string, daysAgo: number, minutes: number | null, opts: Partial<ActivityWorkout> & { now?: Date } = {}) {
   const { now = NOW, ...rest } = opts;
   return {
-    source,
+    id,
     startedAt: noon(daysAgo, now).toISOString(),
     durationS: minutes === null ? null : minutes * 60,
     name: null,
     kind: 'workout',
+    opens: true,
     ...rest,
   } satisfies ActivityWorkout;
 }
@@ -39,7 +42,7 @@ describe('activityYear', () => {
     expect(days.every((d) => d.minutes === 0 && d.level === 0 && d.workouts.length === 0)).toBe(true);
   });
 
-  test("a day sums every source, lists each with its label in time order: a title as given, else its activity's label", () => {
+  test("a day sums every workout, lists each earliest first: a title as given, else its activity's label", () => {
     const later = new Date(noon(3).getTime() + 3_600_000).toISOString();
     const { days } = activityYear(
       [w('peloton', 3, 20, { startedAt: later, name: 'Ride' }), w('oura', 3, 25, { kind: 'houseWork' }), w('tonal', 4, 40)],
@@ -47,9 +50,9 @@ describe('activityYear', () => {
     );
     const d = days.find((x) => x.day === day(3));
     expect(d?.minutes).toBe(45);
-    expect(d?.workouts.map((x) => [x.source.label, x.label, x.minutes])).toEqual([
-      ['Oura', 'House Work', 25],
-      ['Peloton', 'Ride', 20],
+    expect(d?.workouts.map((x) => [x.id, x.label])).toEqual([
+      ['oura', 'House Work'],
+      ['peloton', 'Ride'],
     ]);
   });
 
@@ -141,7 +144,23 @@ describe('activity', () => {
     store(db, 'oura', 1);
     store(db, 'tonal', 1);
     const d = activity(db, ['oura'], NOW)?.days.find((x) => x.day === day(1));
-    expect(d?.workouts.map((x) => x.source.id)).toEqual(['oura']);
+    expect(d?.workouts).toHaveLength(1);
     expect(d?.minutes).toBe(30);
+  });
+
+  test("each workout carries its merged id, the one its sheet opens by, and whether it has a sheet", () => {
+    const db = tempDb();
+    store(db, 'oura', 1);
+    // Oura alone: nothing merges and Oura adds no part of its own, so no sheet.
+    const alone = activity(db, ['oura'], NOW)?.days.find((x) => x.day === day(1))?.workouts ?? [];
+    expect(alone.map((x) => x.opens)).toEqual([false]);
+    store(db, 'peloton', 1);
+    const connected: SourceId[] = ['oura', 'peloton'];
+    // The two record one session: one entry, by the merged workout's id, with a sheet.
+    const both = activity(db, connected, NOW)?.days.find((x) => x.day === day(1))?.workouts ?? [];
+    const merged = mergedWorkoutList(db, connected);
+    expect(merged).toHaveLength(1);
+    expect(both.map((x) => [x.id, x.opens])).toEqual([[merged[0]?.id ?? '', true]]);
+    expect(workoutDetail(db, connected, both[0]?.id ?? '')).not.toBeNull();
   });
 });

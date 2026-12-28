@@ -1,21 +1,25 @@
 import type { Database } from 'bun:sqlite';
 import { addDays, localDate, weekStart } from '../db';
-import { type SourceId, sourceLabel } from '../sources';
+import type { SourceId } from '../sources';
 import { displayName } from '../workout-types';
 import { type ActivityLevel, activityLevel } from './activity-levels';
 import { workoutSources } from './overview';
 import { countedWorkouts } from './workout-records';
+import { opensSheet } from './workouts';
 
 /** The heatmap shows this many weeks: the current one and the 51 full weeks before it. */
 export const ACTIVITY_WEEKS = 52;
 
 /** One counted workout as the heatmap reads it; a session two sources recorded is one. */
 export type ActivityWorkout = {
-  source: string;
+  /** The merged workout's id, the one its sheet is opened by. */
+  id: string;
   startedAt: string;
   durationS: number | null;
   name: string | null;
   kind: string;
+  /** It has a sheet (`opensSheet`). */
+  opens: boolean;
 };
 
 export type ActivityDay = {
@@ -24,8 +28,8 @@ export type ActivityDay = {
   /** Training minutes that day, summed over its workouts then rounded. */
   minutes: number;
   level: ActivityLevel;
-  /** That day's workouts in time order. */
-  workouts: { source: { id: string; label: string }; label: string; startedAt: string; minutes: number }[];
+  /** That day's workouts, earliest first: each one's merged id, name, and whether it has a sheet. */
+  workouts: { id: string; label: string; startedAt: string; opens: boolean }[];
 };
 
 export type ActivityYear = {
@@ -62,12 +66,7 @@ export function activityYear(workouts: readonly ActivityWorkout[], now: Date): A
       day,
       minutes,
       level: activityLevel(minutes),
-      workouts: ws.map((w) => ({
-        source: { id: w.source, label: sourceLabel(w.source) },
-        label: displayName(w.name, w.kind),
-        startedAt: w.startedAt,
-        minutes: Math.round((w.durationS ?? 0) / 60),
-      })),
+      workouts: ws.map((w) => ({ id: w.id, label: displayName(w.name, w.kind), startedAt: w.startedAt, opens: w.opens })),
     });
   }
 
@@ -82,11 +81,15 @@ export function activity(db: Database, connected: readonly SourceId[], now: Date
   // A date-time with no zone parses as server-local time.
   const fetchFrom = new Date(`${addDays(start, -1)}T00:00`).toISOString();
   const w = countedWorkouts(db, connected);
+  const opens = opensSheet(db, connected);
   const rows = db
-    .query<ActivityWorkout, string[]>(
-      `SELECT source, started_at AS startedAt, duration_s AS durationS, name, kind FROM ${w.sql} w
+    .query<Omit<ActivityWorkout, 'opens'>, string[]>(
+      `SELECT id, started_at AS startedAt, duration_s AS durationS, name, kind FROM ${w.sql} w
        WHERE started_at >= ?`,
     )
     .all(...w.params, fetchFrom);
-  return activityYear(rows, now);
+  return activityYear(
+    rows.map((r) => ({ ...r, opens: opens(r.id) })),
+    now,
+  );
 }

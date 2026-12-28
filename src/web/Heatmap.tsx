@@ -1,7 +1,6 @@
 import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { ActivityDay, ActivityYear } from '../server/analytics/activity';
 import { ChartTip, type TipPoint, tipLabel } from './ChartTip';
-import { ShowAllButton, useShortList } from './ShortList';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -14,7 +13,6 @@ function calendarDate(day: string): Date {
 const dayName = (day: string) =>
   calendarDate(day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const monthName = (day: string) => calendarDate(day).toLocaleDateString('en-GB', { month: 'short' });
-const time = (at: string) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** A day's values, as its tip shows them and its button is labelled: the day, minutes and workouts. */
@@ -37,6 +35,11 @@ export function monthLabels(weeks: readonly ActivityDay[][]): string[] {
   });
 }
 
+/** A day's pages in the workout sheet: its workouts that have a sheet, earliest first. */
+export function dayPages(day: ActivityDay | undefined): { id: string; name: string }[] {
+  return (day?.workouts ?? []).filter((w) => w.opens).map((w) => ({ id: w.id, name: w.label }));
+}
+
 /** Weeks as columns of seven days, Sunday first; the newest week may be short. */
 function weeksOf(days: ActivityDay[]): ActivityDay[][] {
   const weeks: ActivityDay[][] = [];
@@ -47,20 +50,21 @@ function weeksOf(days: ActivityDay[]): ActivityDay[][] {
 /**
  * The trailing 52 weeks of training, one square per day shaded by its minutes, with `figures` (the
  * Overview gives the last 30 days' tiles) beside the grid, or above it when the card is narrow.
- * Choosing a day lists its workouts. Absent with no workout source.
+ * Choosing a day with a workout that has a sheet opens it (`onOpenDay`), paging through that day's
+ * workouts (`dayPages`); a day without one opens nothing. Absent with no workout source.
  */
 export function Heatmap({
   activity,
   figures,
-  initialDay,
+  onOpenDay,
 }: {
   activity: ActivityYear | null;
   figures?: ReactNode;
-  initialDay?: string;
+  /** A day with pages was chosen. */
+  onOpenDay?: (day: string) => void;
 }) {
-  const [selected, setSelected] = useState<string | null>(initialDay ?? null);
   // The one day in the Tab order (a roving tabindex): the last one chosen or moved to, else today.
-  const [focused, setFocused] = useState<string | null>(initialDay ?? null);
+  const [focused, setFocused] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   // The day whose values show, placed over the grid from its button's position in the card.
   const body = useRef<HTMLDivElement>(null);
@@ -70,8 +74,6 @@ export function Heatmap({
     const el = scroller.current;
     if (el) el.scrollLeft = el.scrollWidth;
   }, []);
-  const chosen = activity?.days.find((d) => d.day === selected);
-  const workouts = useShortList(chosen?.workouts ?? [], selected ?? '');
   if (!activity) return null;
 
   const all = activity.days;
@@ -134,11 +136,10 @@ export function Heatmap({
                       type="button"
                       className={`day l${d.level}`}
                       aria-label={tipLabel(dayTip(d))}
-                      aria-pressed={selected === d.day}
                       tabIndex={i * 7 + j === tabbable ? 0 : -1}
                       onClick={() => {
                         setFocused(d.day);
-                        setSelected((s) => (s === d.day ? null : d.day));
+                        if (dayPages(d).length > 0) onOpenDay?.(d.day);
                       }}
                       onPointerEnter={showTip(d)}
                       onPointerLeave={leave}
@@ -154,25 +155,6 @@ export function Heatmap({
         {figures && <div className="heatmap-side">{figures}</div>}
         <ChartTip point={tip?.point ?? null} width={tip?.width ?? 0} />
       </div>
-      {chosen && (
-        <div className="heatmap-chosen">
-          <h3 className="label">{dayName(chosen.day)}</h3>
-          {chosen.workouts.length === 0 ? (
-            <p className="tag">No workouts</p>
-          ) : (
-            <ul className="heatmap-day">
-              {workouts.rows.map((w) => (
-                <li key={`${w.source.id}-${w.startedAt}`}>
-                  <span className="heatmap-workout">{w.label}</span>
-                  <span className="tag">{w.source.label}</span>
-                  <span className="tag">{`${time(w.startedAt)} · ${w.minutes} min`}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <ShowAllButton hidden={workouts.hidden} count={chosen.workouts.length} onClick={workouts.showAll} />
-        </div>
-      )}
     </section>
   );
 }

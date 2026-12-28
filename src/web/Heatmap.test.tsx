@@ -1,7 +1,7 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
 import type { ActivityDay } from '../server/analytics/activity';
-import { Heatmap, monthLabels } from './Heatmap';
+import { dayPages, Heatmap, monthLabels } from './Heatmap';
 
 /** 52 weeks of empty days from `start` (a Sunday, YYYY-MM-DD), as the server sends them. */
 function days(start: string): ActivityDay[] {
@@ -63,4 +63,24 @@ test("a day's button says its day, minutes and workouts, and the tip waits hidde
   expect(html).toContain('aria-label="Sun 4 Jan: 0 min, 0 workouts"');
   // The tip is in place, hidden until a day is hovered, tapped or focused.
   expect(html).toMatch(/<div class="chart-tip" aria-live="polite" hidden="">/);
+});
+
+describe("a day's pages in the workout sheet", () => {
+  const entry = (id: string, label: string, opens = true) => ({ id, label, startedAt: `2026-01-04T${id}:00:00Z`, opens });
+  const day = (workouts: ActivityDay['workouts']): ActivityDay => ({ day: '2026-01-04', minutes: 0, level: 0, workouts });
+
+  test('none: no day, a day without workouts, or one whose workouts have no sheet', () => {
+    expect(dayPages(undefined)).toEqual([]);
+    expect(dayPages(day([]))).toEqual([]);
+    expect(dayPages(day([entry('08', 'Walk', false)]))).toEqual([]);
+  });
+
+  test('one workout is one page', () => {
+    expect(dayPages(day([entry('08', 'Morning Ride')]))).toEqual([{ id: '08', name: 'Morning Ride' }]);
+  });
+
+  test("several keep the server's earliest-first order and skip those without a sheet", () => {
+    const pages = dayPages(day([entry('07', 'Morning Ride'), entry('09', 'Walk', false), entry('12', 'Full Body'), entry('18', 'Tempo Run')]));
+    expect(pages.map((p) => p.name)).toEqual(['Morning Ride', 'Full Body', 'Tempo Run']);
+  });
 });

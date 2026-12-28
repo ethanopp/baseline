@@ -13,8 +13,18 @@ export function KeyFigures({ kpis, units }: { kpis: KpiSection[]; units: Units }
   return <KpiBar sections={kpis.filter((s) => s.id !== ACTIVITY_SECTION)} units={units} />;
 }
 
-/** The activity card: the heatmap, with the last 30 days' tiles at its head. */
-export function ActivityCard({ activity, kpis, units }: { activity: ActivityYear | null; kpis: KpiSection[]; units: Units }) {
+/** The activity card: the heatmap, with the last 30 days' tiles at its head; a chosen day opens its workouts. */
+export function ActivityCard({
+  activity,
+  kpis,
+  units,
+  onOpenDay,
+}: {
+  activity: ActivityYear | null;
+  kpis: KpiSection[];
+  units: Units;
+  onOpenDay?: (day: string) => void;
+}) {
   const near = kpis.find((s) => s.id === ACTIVITY_SECTION);
   const figures = near && (
     <div className="heatmap-figures">
@@ -22,7 +32,7 @@ export function ActivityCard({ activity, kpis, units }: { activity: ActivityYear
       <KpiTiles tiles={near.tiles} units={units} />
     </div>
   );
-  return <Heatmap activity={activity} figures={figures} />;
+  return <Heatmap activity={activity} figures={figures} onOpenDay={onOpenDay} />;
 }
 
 /** What the Overview shows with no source connected: where to connect one. */

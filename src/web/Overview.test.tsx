@@ -15,7 +15,6 @@ import { SOURCES, type SourceId } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 import { CardioEffortCard } from './CardioEffort';
 import { Heatmap } from './Heatmap';
-import { VISIBLE_ROWS } from './layout';
 import { MuscleMapCard } from './MuscleMap';
 import { Overview } from './Overview';
 
@@ -289,21 +288,7 @@ describe('the KPI bar', () => {
 });
 
 describe('the heatmap', () => {
-  test('choosing a day lists exactly its workouts, each with its source label', () => {
-    const db = tempDb();
-    fixtures(db);
-    workout(db, 'oura', CURRENT + 1);
-    const year = activity(db, ['oura', 'peloton', 'withings'], NOW);
-    const html = renderToString(<Heatmap activity={year} initialDay={localDate(noon(CURRENT))} />);
-    const list = /<ul class="heatmap-day">(.*?)<\/ul>/.exec(html)?.[1] ?? '';
-    const rows = list.split('<li').slice(1);
-    expect(rows.length).toBe(2);
-    expect(rows.map((r) => /class="tag">(\w+)</.exec(r)?.[1])).toEqual(['Oura', 'Peloton']);
-    expect(html.match(/<li/g)?.length).toBe(2);
-    expect(html).toContain('aria-pressed="true"');
-  });
-
-  test('the grid is one Tab stop: the chosen day, else today', () => {
+  test('the grid is one Tab stop, today at first', () => {
     const db = tempDb();
     fixtures(db);
     const year = activity(db, ['oura'], NOW);
@@ -312,8 +297,6 @@ describe('the heatmap', () => {
     const tabbable = (html: string) => buttons(html).filter((b) => b.includes('tabindex="0"')).map(label);
     const today = renderToString(<Heatmap activity={year} />);
     expect(tabbable(today)).toEqual([label(buttons(today).at(-1))]);
-    const chosen = renderToString(<Heatmap activity={year} initialDay={localDate(noon(CURRENT))} />);
-    expect(tabbable(chosen)).toEqual([label(buttons(chosen).find((b) => b.includes('aria-pressed="true"')))]);
   });
 
   test('every day is a button, inside its own scrolling row', () => {
@@ -323,17 +306,6 @@ describe('the heatmap', () => {
     const html = renderToString(<Heatmap activity={year} />);
     expect(html).toContain('class="heatmap-scroll"');
     expect(html.match(/<button/g)?.length).toBe(year?.days.length);
-    expect(html).not.toContain('heatmap-day');
-  });
-
-  test(`a day with more than ${VISIBLE_ROWS} workouts lists the first ${VISIBLE_ROWS}, then "Show all"`, () => {
-    const db = tempDb();
-    // Forty minutes apart, so no two overlap.
-    for (let i = 0; i < VISIBLE_ROWS + 2; i++) workout(db, 'oura', CURRENT, { minutesLater: i * 40 });
-    const html = renderToString(<Heatmap activity={activity(db, ['oura'], NOW)} initialDay={localDate(noon(CURRENT))} />);
-    const list = /<ul class="heatmap-day">(.*?)<\/ul>/.exec(html)?.[1] ?? '';
-    expect(list.split('<li').length - 1).toBe(VISIBLE_ROWS);
-    expect(html.replace(/<!-- -->/g, '')).toContain(`Show all (${VISIBLE_ROWS + 2})`);
   });
 
   test('rows run Sunday to Saturday, each labelled', () => {
