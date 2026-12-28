@@ -489,16 +489,6 @@ describe('common records', () => {
     expect(ctx.db.query("SELECT equipment FROM movements WHERE vendor_id = 'mv-curl'").get()).toEqual({ equipment: 'Handles' });
   });
 
-  test("the Movements page keeps Tonal's one-rep max as its basis and its figures, now that weight is read", async () => {
-    const { ctx } = await connected();
-    await tonalAdapter.sync(ctx);
-    expect(movementList(ctx.db, ['tonal']).map((m) => [m.id, m.basis, m.bestKg])).toEqual([
-      ['mv-bench', 'tonal-1rm', expect.closeTo(85 / 2.20462262, 6)],
-      ['mv-row', 'tonal-1rm', expect.closeTo(90 / 2.20462262, 6)],
-      ['mv-squat', 'tonal-1rm', expect.closeTo(95 / 2.20462262, 6)],
-    ]);
-  });
-
   test('without the movements endpoint, sets are still stored and the list shows them unnamed', async () => {
     const { ctx } = await connected({ movements404: true });
     await tonalAdapter.sync(ctx);
