@@ -249,6 +249,17 @@ Owner approved a mock-up on 2026-12-27. It replaces the Cardio lines in Visual r
 - [x] Heart rate zones: time in five zones over the last 30 days, at under 65%, 65-75%, 75-85%, 85-95% and 95%+ of the max heart rate in Settings for each workout's date, from heart rate samples. The card says how much workout time has no heart rate. Without a max heart rate it says to set one.
 - [x] The page fits 1440x900 without scrolling, is responsive (grows on bigger screens, scrolls rather than becoming unreadable on smaller ones) and stacks on a phone.
 
+### Screen use and chart fixes (before Phase 8)
+
+Owner's review of the running app on a large screen, 2026-12-28. Where this differs from an earlier line, this section wins.
+
+- [ ] Overview uses the whole screen: on a large window its width and card heights grow with it instead of leaving the bottom and sides empty; smaller screens still scroll and phones still stack.
+- [ ] Every chart fills the width of its card, the cardio effort line chart in particular.
+- [ ] Body page: two charts per row (weight with body fat, muscle mass with bone mass), one per row on a phone.
+- [ ] Movements page: the Movements list and Effort by movement are one card with one row per movement holding both sets of figures; a movement without effort data keeps its row.
+- [ ] Every chart on every page shows its values on hover (a tap on touch screens, focus with the keyboard), without needing a click. Clicking keeps doing what it does today.
+- [ ] The activity heatmap labels every month in view, including January at the start of the range.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
