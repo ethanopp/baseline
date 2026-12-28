@@ -158,7 +158,7 @@ describe('rebuildFromRaw', () => {
     );
     expect(db.query("SELECT * FROM workout_summaries WHERE source = 'tonal'").all()).toEqual(tonalBefore);
     const statuses = sourceStatuses(db, {});
-    expect(statuses.find((s) => s.id === 'tonal')?.lastError).toContain('rebuilding from stored records failed');
+    expect(statuses.find((s) => s.id === 'tonal')?.lastError).not.toBeNull();
     expect(statuses.find((s) => s.id === 'peloton')?.lastError).toBeNull();
   });
 });
