@@ -17,6 +17,7 @@ Everything is stored as received in `raw_records` (`source = 'tonal'`). These ki
 | Movements | `/v6/movements` | `movement` | movement `id` | **guess**: not in toneget. A 403 or 404 is tolerated and the sync log says `not offered: movements` |
 | Strength score history | `/v6/users/{userId}/strength-scores/history?limit=5000&endDate=<today>` | `strength_score_history` | entry `id`, else its date | toneget |
 | Current strength scores (regions, muscles) | `/v6/users/{userId}/strength-scores/current` | `strength_score_current` | user id (one record, the array as received) | toneget |
+| Muscle readiness (0 to 100 per muscle, 100 recovered) | `/v6/users/{userId}/muscle-readiness/current` | `muscle_readiness` | user id (one record, the object as received; `fetched_at` is when it was read) | **community client** (ts-tonal-client's `getMuscleReadiness` and `TonalMuscleReadiness`: one object of eleven muscle names to a score, no Forearms), **unconfirmed on a real account**. Read last; a 403 or 404 is tolerated and the sync log says `not offered: muscle readiness`; any other error keeps the rest of the sync, which still succeeds, and shows on Tonal's status line |
 
 From those, each sync also rebuilds:
 - `workout_summaries`: one common record per activity, kind `Strength training`, typed `strength`.
@@ -25,6 +26,7 @@ From those, each sync also rebuilds:
 - `movements`: one row per movement record (name, `muscleGroups` as a JSON array, `[]` when absent, equipment: on the machine (`onMachine`), the attachment `onMachineInfo.accessory`, else `Machine`; then any `offMachineAccessory`, joined with `, `, as in `Handles, Bench`; null off the machine with no accessory).
 - `daily_scores.strength_upper`, `strength_lower`, `strength_core`: the region scores from the same entry as the overall one.
 - `muscle_scores`: each muscle's current score and region (upper, lower or core), from `strength_score_current`, replaced whole on each sync. Muscles under any other region (such as `Overall`) are skipped; with no current record the old rows stay.
+- `muscle_readiness`: each muscle's readiness score as Tonal named it, with `read_at` the raw record's `fetched_at`, replaced whole from the `muscle_readiness` record. With no record the old rows stay. Names are read into the twelve muscles through `muscleOf` on read (`analytics/readiness.ts`); levels and how old a reading may be are `READINESS_LEVELS` and `READINESS_MAX_AGE_MS` in `analytics/muscle-load.ts`. `bun run readiness` prints the stored reading.
 
 The workout list is **oldest first** (observed on the owner's account, 2026-12-28), so new workouts arrive at its end. It is walked through `sources/walk.ts` as an oldest-first list: once in full with its offset saved per page in `sync_cursors` (`tonal`, `workout_activity`), the cursor then holding where the list ended. After that, each sync reads from `TAIL_OVERLAP` (20) workouts before that saved end to the end. If the first workout it reads is not one already stored (more workouts were deleted than the overlap), it reads the list again from the start. A cursor saved by the earlier newest-first walk (`offset` 0) gives one full read, which picks up any workouts it missed.
 
@@ -99,4 +101,6 @@ Run each against `data/app.db` and fix the readers in `tonal.ts`, the fake and t
   `SELECT json_extract(payload, '$.workoutType'), count(*) FROM raw_records WHERE source = 'tonal' AND kind = 'workout_activity' GROUP BY 1;`
 - [ ] What fields does a strength-score history entry have (its date field)?
   `SELECT DISTINCT j.key FROM raw_records, json_each(payload) j WHERE source = 'tonal' AND kind = 'strength_score_history';`
+- [ ] Does the muscle readiness endpoint exist, and is its shape one object of muscle name to score? Run `bun run readiness` and compare each score with the Tonal app; `not offered: muscle readiness` in the last Tonal row of `sync_runs` means Tonal refused it.
+  `SELECT payload, fetched_at FROM raw_records WHERE source = 'tonal' AND kind = 'muscle_readiness';`
 - [ ] Does a refresh return a new refresh token? Compare `connections.refresh_token` for `tonal` before and after a sync more than a day after connecting.
