@@ -264,6 +264,10 @@ Owner's review of the running app on a large screen, 2026-12-28. Where this diff
 
 - [ ] Workout History rows show the workout's main source first (the one that gives it its name), then each other source with the measures it supplied, for example "Peloton" and "Oura: heart rate". A record that is an imported copy is labelled so ("Peloton copy"), with what it supplied if anything. How measures are chosen does not change.
 
+### Heatmap day opens the workout window (before Phase 8)
+
+- [ ] Clicking a day in the activity heatmap opens the same workout window Workout History uses, instead of rows under the heatmap. With several workouts that day, earliest first, left and right arrows (also swipe and arrow keys) move between them, showing the position ("1 of 3") and names. One workout shows no arrows; a day without workouts opens nothing.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
