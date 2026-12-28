@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
-import { LEVELS, MODERATE_POINTS, POINTS_PER_SET } from '../server/analytics/muscle-load';
-import { type LoadRow, muscleLoad } from '../server/analytics/muscles';
+import { LEVELS, MODERATE_POINTS, POINTS_PER_SET, readinessLevelOf } from '../server/analytics/muscle-load';
+import { type LoadInput, type LoadRow, type MuscleMap, muscleLoad } from '../server/analytics/muscles';
+import type { MuscleReadinessView } from '../server/analytics/readiness';
 import { addDays } from '../server/db';
 import { MUSCLES, type MuscleId } from '../server/muscles';
 import { muscleLoads } from '../server/workout-types';
@@ -31,21 +32,25 @@ const times = (n: number, muscles: MuscleId[]) => Array.from({ length: n }, () =
 /**
  * Fixed fixtures through the real pure function: 4 chest, 7 back and 11 quads recorded on Tonal,
  * and an Oura run with nothing to go on, a moderate session spread over the muscles running loads.
+ * `readiness` is Tonal's reading, null when Tonal is not connected.
  */
-const data = muscleLoad({
-  workouts: [
-    workout('t1', 0, 'Strength training', 'Upper body'),
-    workout('t2', 2, 'Strength training', 'Full body'),
-    workout('o1', 1, 'running', 'Easy run'),
-  ],
-  sets: new Map([
-    ['tonal:t1', [...times(4, ['chest']), ...times(7, ['back'])]],
-    ['tonal:t2', times(11, ['quads'])],
-  ]),
-  effortHistory: {},
-  maxHeartRate: null,
-  today: TODAY,
-});
+const loadWith = (readiness: LoadInput['readiness']) =>
+  muscleLoad({
+    workouts: [
+      workout('t1', 0, 'Strength training', 'Upper body'),
+      workout('t2', 2, 'Strength training', 'Full body'),
+      workout('o1', 1, 'running', 'Easy run'),
+    ],
+    sets: new Map([
+      ['tonal:t1', [...times(4, ['chest']), ...times(7, ['back'])]],
+      ['tonal:t2', times(11, ['quads'])],
+    ]),
+    effortHistory: {},
+    maxHeartRate: null,
+    today: TODAY,
+    readiness,
+  });
+const data = loadWith(null);
 
 /** The run's share on each muscle running loads, as the card shows it. */
 const run = Math.round((MODERATE_POINTS / POINTS_PER_SET / muscleLoads('running').muscles.length) * 10) / 10;
@@ -89,7 +94,7 @@ describe('the muscle load card', () => {
   });
 
   test('a level with no muscles says None', () => {
-    const quiet = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY });
+    const quiet = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY, readiness: null });
     const levels = text(renderToString(<MuscleMapCard data={quiet} />));
     expect(levels).toContain('Recovering None Fatigued None');
   });
@@ -135,7 +140,7 @@ describe('the muscle load card', () => {
   });
 
   test('a map with nothing loaded says so for the chosen muscle', () => {
-    const fresh = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY });
+    const fresh = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY, readiness: null });
     expect(text(renderToString(<MuscleMapCard data={fresh} initialMuscle="chest" />))).toContain('No workouts in the last four days');
   });
 
@@ -153,3 +158,69 @@ describe('the muscle load card', () => {
     expect(html).not.toContain('style=');
   });
 });
+
+describe("with Tonal connected, Tonal's reading", () => {
+  const READ_AT = at(0);
+  /** A reading as muscleReadiness gives it; quads 90, every other muscle in `scores` 50. */
+  const view = (ids: readonly MuscleId[], stale = false): MuscleReadinessView => ({
+    readAt: READ_AT,
+    stale,
+    muscles: MUSCLES.map(({ id, label }) => {
+      const score = ids.includes(id) ? (id === 'quads' ? 90 : 50) : null;
+      return { id, label, score, level: score === null ? null : readinessLevelOf(score) };
+    }),
+    notCounted: [],
+  });
+  const ALL = MUSCLES.map((m) => m.id);
+  const cases: Record<string, MuscleMap> = {
+    every: loadWith({ view: view(ALL) }),
+    some: loadWith({ view: view(ALL.filter((id) => id !== 'chest' && id !== 'back')) }),
+    none: loadWith({ view: null }),
+    stale: loadWith({ view: view(ALL, true) }),
+  };
+  const render = (map: MuscleMap, initialMuscle?: MuscleId) => renderToString(<MuscleMapCard data={map} initialMuscle={initialMuscle} />);
+  const note = (map: MuscleMap) => text(render(map).match(/<h2[^]*?<p class="note">([^<]*)<\/p>/)?.[1] ?? '').replace(/&#x27;/g, "'");
+  const readTime = `${new Date(READ_AT).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${new Date(READ_AT).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  /** Each tag's text and title, by muscle label. */
+  const tags = (h: string) =>
+    Object.fromEntries([...h.matchAll(/<button[^>]*class="muscle-tag[^"]*"([^>]*)>([^<]+)<\/button>/g)].map((t) => [t[2]?.split(' · ')[0], [t[2], t[1]?.match(/title="([^"]+)"/)?.[1] ?? null]]));
+
+  test('read for every muscle: the note says From Tonal with when it was read, and each region its score', () => {
+    expect(note(cases.every as MuscleMap)).toBe(`From Tonal, read ${readTime}.`);
+    const h = render(cases.every as MuscleMap);
+    expect(h).toContain('aria-label="Quads: Tonal readiness 90, fresh"');
+    expect(h).toContain('<title>Quads: Tonal readiness 90, fresh</title>');
+    expect(h).toContain('aria-label="Chest: Tonal readiness 50, fatigued"');
+    expect(h).not.toContain('estimate');
+    const detail = text(render(cases.every as MuscleMap, 'quads').split('class="muscle-detail"')[1] ?? '');
+    expect(detail).toContain(`Quads Tonal readiness 90 · ${11 + run} sets`);
+  });
+
+  test('read for some muscles: those without a score are marked estimate, on the tag, the region and when chosen', () => {
+    const map = cases.some as MuscleMap;
+    expect(note(map)).toBe(`From Tonal, read ${readTime}. Muscles marked estimate have no Tonal reading and are an estimate from the last four days of workouts.`);
+    const h = render(map);
+    const t = tags(h);
+    expect(t.Chest).toEqual(['Chest · estimate', 'No Tonal reading: an estimate from the last four days of workouts']);
+    expect(t.Back?.[0]).toBe('Back · estimate');
+    expect(t.Quads).toEqual(['Quads', null]);
+    expect(t.Calves).toEqual(['Calves', null]);
+    expect(h).toContain('aria-label="Back: 7 sets, recovering, estimate"');
+    expect(h).toContain('aria-label="Quads: Tonal readiness 90, fresh"');
+    expect(text(render(map, 'back').split('class="muscle-detail"')[1] ?? '')).toContain('Back 7 sets · estimate');
+  });
+
+  test('no reading, or a stale one: every level is the estimate and the note says why', () => {
+    expect(note(cases.none as MuscleMap)).toBe('Tonal gave no muscle readiness reading, so this is an estimate from the last four days of workouts.');
+    expect(note(cases.stale as MuscleMap)).toBe(`Tonal's reading, read ${readTime}, is too old to use, so this is an estimate from the last four days of workouts.`);
+    for (const map of [cases.none, cases.stale] as MuscleMap[]) {
+      const h = render(map);
+      expect(h).toContain('aria-label="Quads: ');
+      expect(h).toContain(`aria-label="Quads: ${11 + run} sets, fatigued, estimate"`);
+      expect(h).not.toContain('readiness 90');
+      // Every muscle is an estimate, so the note says it once and no tag is marked.
+      expect(h).not.toContain(' · estimate</button>');
+    }
+  });
+});
+
