@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { DEFAULT_MOVEMENT_RANGE, type MovementProgress } from '../server/analytics/movements';
 import type { WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
@@ -19,6 +19,7 @@ import { CardioEffortCard } from './CardioEffort';
 import { CardioSignalsCard } from './CardioSignals';
 import { CardioStrip } from './CardioStrip';
 import { HeartRateZonesCard } from './CardioZones';
+import { dayPages } from './Heatmap';
 import { Loaded, type Read } from './Loaded';
 import { MovementsPage } from './Movements';
 import { MuscleMapCard } from './MuscleMap';
@@ -26,7 +27,7 @@ import { ActivityCard, KeyFigures, NothingConnected, OverviewLayout } from './Ov
 import type { PageId } from './pages';
 import { Strength } from './Strength';
 import { WorkoutHistoryCard } from './WorkoutHistory';
-import { WorkoutSheet } from './WorkoutSheet';
+import { pagerFor, type SheetPage, WorkoutSheet } from './WorkoutSheet';
 import { YourWorkoutsCard } from './YourWorkouts';
 
 /** A failure of something the person did (a sync, a save), shown above the page until the next one. */
@@ -41,7 +42,7 @@ export type Report = (error: PageError | null) => void;
 export function PageView({ id, report }: { id: PageId; report: Report }) {
   switch (id) {
     case 'overview':
-      return <OverviewView />;
+      return <OverviewView report={report} />;
     case 'body':
       return <BodyView />;
     case 'strength':
@@ -59,13 +60,17 @@ export function PageView({ id, report }: { id: PageId; report: Report }) {
   }
 }
 
-function OverviewView() {
+function OverviewView({ report }: { report: Report }) {
   const settings = useQuery(queries.settings);
   const kpis = useQuery(queries.kpis);
   const activity = useQuery(queries.activity);
   const muscles = useQuery(queries.muscles);
   const effort = useQuery(queries.cardioEffort);
   const sources = useQuery(queries.sources);
+  const workout = useWorkoutSheet(report);
+  // The heatmap day whose workouts the open sheet pages through; its pages come from the live read.
+  const [day, setDay] = useState<string | null>(null);
+  const pagesOf = (d: string | null) => dayPages(activity.data?.days.find((x) => x.day === d));
 
   // Until the statuses arrive the cards load as usual; with none connected, the Overview points to Settings.
   if (sources.data && !sources.data.some((s) => s.connected)) return <NothingConnected />;
@@ -78,7 +83,22 @@ function OverviewView() {
       }
       activity={
         <Loaded label="Activity" results={[activity, kpis, settings]}>
-          {(a, k, s) => <ActivityCard activity={a} kpis={k} units={s.units} />}
+          {(a, k, s) => (
+            <>
+              <ActivityCard
+                activity={a}
+                kpis={k}
+                units={s.units}
+                onOpenDay={(d) => {
+                  const first = pagesOf(d)[0];
+                  if (!first) return;
+                  setDay(d);
+                  workout.open(first.id);
+                }}
+              />
+              {workout.sheet(s.units, pagesOf(day))}
+            </>
+          )}
         </Loaded>
       }
       // A card the server says has nothing to show is absent, so the other fills the row.
@@ -204,17 +224,27 @@ function MovementsView() {
 }
 
 /**
- * A workout's sheet, opened by id from any card: `open` loads it, and `sheet` renders it in the
- * person's units (nothing when none is open). A split or merge chosen in it re-reads the page's data; a refused one
- * says why inside the sheet and re-reads it, and one that no longer exists closes, the page saying so.
+ * A workout's sheet, opened by id from any card (Workout History, Cardio's Your workouts, the
+ * Overview's heatmap): `open` loads it, and `sheet` renders it in the person's units (nothing when
+ * none is open), paging through `pages` when the open workout is one of several. Closing gives focus
+ * back to what opened it. A split or merge chosen in it closes it and re-reads the page's data, so
+ * the pages are read afresh; a refused one says why inside the sheet and re-reads it, and one that no
+ * longer exists closes, the page saying so.
  */
-function useWorkoutSheet(report: Report): { open: (id: string) => void; sheet: (units: Units) => ReactNode } {
+function useWorkoutSheet(report: Report): {
+  open: (id: string) => void;
+  sheet: (units: Units, pages?: readonly SheetPage[]) => ReactNode;
+} {
   const client = useQueryClient();
   // The open workout's sheet, as the server sent it; null when none is open.
   const [sheet, setSheet] = useState<WorkoutDetail | null>(null);
   const [sheetBusy, setSheetBusy] = useState(false);
   // Why the last choice made in the sheet was not saved, shown inside it (the page's error is behind it).
   const [sheetError, setSheetError] = useState<string | null>(null);
+  // The arrow the open workout was paged to by, which takes focus in it; null when opened from a card.
+  const [arrivedBy, setArrivedBy] = useState<'prev' | 'next' | null>(null);
+  // What had focus when the sheet opened, given it back on close.
+  const opener = useRef<HTMLElement | null>(null);
 
   const gone = { title: 'Could not load', message: 'That workout is no longer listed; the list has been re-read.' };
 
@@ -260,8 +290,12 @@ function useWorkoutSheet(report: Report): { open: (id: string) => void; sheet: (
   };
 
   return {
-    open: (id) => void openWorkout(id),
-    sheet: (units) =>
+    open: (id) => {
+      if (!sheet) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setArrivedBy(null);
+      void openWorkout(id);
+    },
+    sheet: (units, pages) =>
       sheet && (
       <WorkoutSheet
         key={sheet.id}
@@ -272,7 +306,16 @@ function useWorkoutSheet(report: Report): { open: (id: string) => void; sheet: (
         onSplit={() => void choose({ split: true })}
         onMerge={(mergeWith) => void choose({ mergeWith })}
         onOpenWorkout={(id) => void openWorkout(id)}
-        onClose={() => setSheet(null)}
+        onClose={() => {
+          setSheet(null);
+          if (opener.current?.isConnected) opener.current.focus();
+        }}
+        pager={pages ? pagerFor(pages, sheet.id) : null}
+        onPage={(id, from) => {
+          setArrivedBy(from);
+          void openWorkout(id);
+        }}
+        focusOn={arrivedBy}
       />
     ),
   };

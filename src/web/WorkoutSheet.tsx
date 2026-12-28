@@ -130,10 +130,30 @@ function Merge({
   );
 }
 
+/** One workout the sheet can page to: its merged id and name. */
+export type SheetPage = { id: string; name: string };
+/** Where the shown workout sits among the pages, and its neighbours (null at either end). */
+export type Pager = { at: number; total: number; prev: SheetPage | null; next: SheetPage | null };
+
+/** The shown workout's place among `pages`; null when it is not one of them or there is only one. */
+export function pagerFor(pages: readonly SheetPage[], id: string): Pager | null {
+  const at = pages.findIndex((p) => p.id === id);
+  if (at === -1 || pages.length < 2) return null;
+  return { at, total: pages.length, prev: pages[at - 1] ?? null, next: pages[at + 1] ?? null };
+}
+
+/** A swipe as a page step: a mostly sideways move of 50 px or more; to the left is the next page. */
+export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
+  if (Math.abs(dx) < 50 || Math.abs(dx) <= 1.5 * Math.abs(dy)) return 0;
+  return dx < 0 ? 1 : -1;
+}
+
 /**
  * A workout's sheet (design.md: a modal sheet, full screen on a phone): its name, date and type,
  * the merge details when two or more sources record workouts, then each source's own part. Only
- * the server's answer is shown; the buttons wait while a request is under way.
+ * the server's answer is shown; the buttons wait while a request is under way. With a `pager` it
+ * pages through several workouts: arrows named after the neighbours and "n of N", Left and Right,
+ * and a sideways swipe.
  */
 export function WorkoutSheet({
   detail,
@@ -144,6 +164,9 @@ export function WorkoutSheet({
   onMerge,
   onOpenWorkout,
   onClose,
+  pager = null,
+  onPage,
+  focusOn = null,
 }: {
   detail: WorkoutDetail;
   units: Units;
@@ -155,9 +178,25 @@ export function WorkoutSheet({
   /** Open another workout's sheet in this one's place. */
   onOpenWorkout: (id: string) => void;
   onClose: () => void;
+  /** Where this workout sits among the ones it pages through; null when it pages through none. */
+  pager?: Pager | null;
+  /** Show the neighbouring workout `id`, reached by the `from` arrow. */
+  onPage?: (id: string, from: 'prev' | 'next') => void;
+  /** The arrow this workout was reached by, which takes focus (the other one at an end); else Close. */
+  focusOn?: 'prev' | 'next' | null;
 }) {
   const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => close.current?.focus(), []);
+  const prev = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const arrows = focusOn === 'prev' ? [prev, next] : focusOn === 'next' ? [next, prev] : [];
+    (arrows.map((a) => a.current).find(Boolean) ?? close.current)?.focus();
+  }, []);
+  const page = (step: -1 | 0 | 1) => {
+    const to = step === -1 ? pager?.prev : step === 1 ? pager?.next : null;
+    if (to) onPage?.(to.id, step === -1 ? 'prev' : 'next');
+  };
   return (
     <div className="sheet-backdrop">
       <section
@@ -167,9 +206,53 @@ export function WorkoutSheet({
         aria-label={detail.name}
         onKeyDown={(e) => {
           if (e.key === 'Escape') onClose();
+          // A chart's own tip keeps the arrows (it prevents their default), and so does a text field.
+          const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key] as -1 | 1 | undefined;
+          if (!pager || !step || e.defaultPrevented || e.target instanceof HTMLInputElement) return;
+          e.preventDefault();
+          page(step);
+        }}
+        // A sideways finger swipe pages; a chart keeps its own touches.
+        onPointerDown={(e) => {
+          const onChart = e.target instanceof Element && e.target.closest('svg');
+          touch.current = e.pointerType === 'touch' && !onChart ? { x: e.clientX, y: e.clientY } : null;
+        }}
+        onPointerUp={(e) => {
+          const from = touch.current;
+          touch.current = null;
+          if (pager && from) page(swipeStep(e.clientX - from.x, e.clientY - from.y));
         }}
       >
         <h2 className="sheet-title">{detail.name}</h2>
+        {pager && (
+          <div className="sheet-pager">
+            {pager.prev && (
+              <button
+                type="button"
+                ref={prev}
+                className="text-button"
+                aria-label={`Previous: ${pager.prev.name}`}
+                onClick={() => page(-1)}
+              >
+                <span aria-hidden="true">‹</span>
+                <span className="sheet-page-name">{pager.prev.name}</span>
+              </button>
+            )}
+            <span className="chip">{`${pager.at + 1} of ${pager.total}`}</span>
+            {pager.next && (
+              <button
+                type="button"
+                ref={next}
+                className="text-button"
+                aria-label={`Next: ${pager.next.name}`}
+                onClick={() => page(1)}
+              >
+                <span className="sheet-page-name">{pager.next.name}</span>
+                <span aria-hidden="true">›</span>
+              </button>
+            )}
+          </div>
+        )}
         <p className="sheet-facts">
           <span>{formatDay(detail.day)}</span>
           <span className="chip">{TYPE_LABELS[detail.workoutType]}</span>

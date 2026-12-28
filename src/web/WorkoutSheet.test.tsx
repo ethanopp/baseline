@@ -4,7 +4,7 @@ import { renderToString } from 'react-dom/server';
 import type { TonalSection } from '../server/analytics/tonal-workout';
 import type { MergeDetail, PelotonSection, WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
-import { WorkoutSheet } from './WorkoutSheet';
+import { type Pager, pagerFor, swipeStep, WorkoutSheet } from './WorkoutSheet';
 
 const figures = (f: Partial<MergeDetail['members'][number]['figures']>) => ({
   avg_hr: null,
@@ -93,7 +93,7 @@ const RIDE: WorkoutDetail = { id: 'peloton:r1', name: '45 min Climb Ride', day: 
 const ridePart = (metrics: PelotonSection['metrics']): WorkoutDetail => ({ ...RIDE, sections: [{ kind: 'peloton', metrics }] });
 const performance = (html: string) => html.match(/<section class="sheet-performance"[^>]*>(.*?)<\/section>/s)?.[1] ?? null;
 
-const render = (detail: WorkoutDetail, units: Units = 'kg', error: string | null = null) =>
+const render = (detail: WorkoutDetail, units: Units = 'kg', error: string | null = null, pager: Pager | null = null) =>
   renderToString(
     <WorkoutSheet
       detail={detail}
@@ -104,6 +104,8 @@ const render = (detail: WorkoutDetail, units: Units = 'kg', error: string | null
       onMerge={() => {}}
       onOpenWorkout={() => {}}
       onClose={() => {}}
+      pager={pager}
+      onPage={() => {}}
     />,
   );
 
@@ -253,11 +255,15 @@ describe("a workout's sheet", () => {
     const rule = (selector: string) => css.match(new RegExp(`(?:^|\\n)${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
     expect(rule('.sheet')).toContain('width: 100%');
     expect(rule('.sheet')).toContain('min-width: 0');
-    for (const selector of ['.sheet-figure', '.sheet-used', '.sheet-others', '.sheet-facts']) expect(rule(selector)).toContain('flex-wrap: wrap');
-    for (const [, body] of css.matchAll(/\.sheet[\w-]*[^{]*\{([^}]*)\}/g)) {
+    for (const selector of ['.sheet-figure', '.sheet-used', '.sheet-others', '.sheet-facts', '.sheet-pager']) expect(rule(selector)).toContain('flex-wrap: wrap');
+    for (const [, body = ''] of css.matchAll(/\.sheet[\w-]*[^{]*\{([^}]*)\}/g)) {
       expect(body).not.toMatch(/(?:^|\s)(?:min-)?width:\s*\d+px/);
-      expect(body).not.toContain('nowrap');
+      // Text kept on one line is cut off with an ellipsis, so it can shrink rather than widen the sheet.
+      if (body.includes('nowrap')) expect(body).toMatch(/overflow: hidden;[^}]*text-overflow: ellipsis/);
     }
+    // The pager's arrows shrink to fit, their names cut off.
+    expect(css).toMatch(/\.sheet-pager \.text-button \{[^}]*min-width: 0/);
+    expect(rule('.sheet-page-name')).toContain('white-space: nowrap');
     expect(render(RUN)).not.toContain('style=');
     expect(render(LIFT)).not.toContain('style=');
     // The per-set table may be wider than a phone: it scrolls inside its own wrapper, never the page.
@@ -271,5 +277,51 @@ describe("a workout's sheet", () => {
       expect(svg).toContain('viewBox=');
       expect(svg).toContain('width="100%"');
     }
+  });
+
+  describe('paging through several workouts', () => {
+    const pages = [
+      { id: 'a', name: 'Morning Ride' },
+      { id: 'b', name: '30 min Tempo Run' },
+      { id: 'c', name: 'Full Body' },
+    ];
+
+    test('the shown workout\'s place: none for no pages, one page or a workout not among them', () => {
+      expect(pagerFor([], 'a')).toBeNull();
+      expect(pagerFor(pages.slice(0, 1), 'a')).toBeNull();
+      expect(pagerFor(pages, 'x')).toBeNull();
+      expect(pagerFor(pages, 'a')).toEqual({ at: 0, total: 3, prev: null, next: pages[1] ?? null });
+      expect(pagerFor(pages, 'b')).toEqual({ at: 1, total: 3, prev: pages[0] ?? null, next: pages[2] ?? null });
+      expect(pagerFor(pages, 'c')).toEqual({ at: 2, total: 3, prev: pages[1] ?? null, next: null });
+    });
+
+    test('without a pager the sheet has no pager row', () => {
+      expect(render(RUN)).not.toContain('sheet-pager');
+    });
+
+    test('the middle of three says "2 of 3" and names both neighbours on its arrows', () => {
+      const html = render(RUN, 'kg', null, pagerFor(pages, 'b'));
+      expect(html).toContain('class="sheet-pager"');
+      expect(html).toContain('>2 of 3<');
+      expect(html).toContain('aria-label="Previous: Morning Ride"');
+      expect(html).toContain('aria-label="Next: Full Body"');
+    });
+
+    test('the first has no previous arrow, the last no next: no wrap-around', () => {
+      const first = render(RUN, 'kg', null, pagerFor(pages, 'a'));
+      expect(first).toContain('>1 of 3<');
+      expect(first).not.toContain('Previous:');
+      expect(first).toContain('aria-label="Next: 30 min Tempo Run"');
+      const last = render(RUN, 'kg', null, pagerFor(pages, 'c'));
+      expect(last).toContain('aria-label="Previous: 30 min Tempo Run"');
+      expect(last).not.toContain('Next:');
+    });
+
+    test('a swipe pages only when it moves far enough and mostly sideways; to the left is the next', () => {
+      expect(swipeStep(-30, 0)).toBe(0);
+      expect(swipeStep(-80, 70)).toBe(0);
+      expect(swipeStep(-80, 10)).toBe(1);
+      expect(swipeStep(80, -10)).toBe(-1);
+    });
   });
 });

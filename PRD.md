@@ -266,7 +266,7 @@ Owner's review of the running app on a large screen, 2026-12-28. Where this diff
 
 ### Heatmap day opens the workout window (before Phase 8)
 
-- [ ] Clicking a day in the activity heatmap opens the same workout window Workout History uses, instead of rows under the heatmap. With several workouts that day, earliest first, left and right arrows (also swipe and arrow keys) move between them, showing the position ("1 of 3") and names. One workout shows no arrows; a day without workouts opens nothing.
+- [x] Clicking a day in the activity heatmap opens the same workout window Workout History uses, instead of rows under the heatmap. With several workouts that day, earliest first, left and right arrows (also swipe and arrow keys) move between them, showing the position ("1 of 3") and names. One workout shows no arrows; a day without workouts opens nothing.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
