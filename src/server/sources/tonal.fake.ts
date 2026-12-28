@@ -12,11 +12,11 @@ import { API_BASE, AUTH_URL, CLIENT_ID, PAGE_SIZE, PATHS } from './tonal';
 export const FAKE_TONAL_USERNAME = 'owner@example.com';
 export const FAKE_TONAL_PASSWORD = 'correct-horse-battery-staple';
 export const FAKE_TONAL_USER_ID = 'tonal-user-1';
-/** The newest workout starts here; each older one a day before. */
+/** The newest of the starting workouts begins here; each older one a day before. */
 export const FAKE_TONAL_NEWEST = '2026-06-14T17:00:00.000Z';
 
 export type FakeTonalOptions = {
-  /** Workouts in the history, newest first; more than PAGE_SIZE forces paging. */
+  /** Workouts in the history, listed oldest first; more than PAGE_SIZE forces paging. */
   workouts?: number;
   /** After this many data calls, every data call answers 500. */
   failAfter?: number;
@@ -63,6 +63,9 @@ const TEMPLATES: Item[] = [
   { id: 'wk-ondemand', title: 'Upper Body Burn', type: 'ON_DEMAND' },
   { id: 'wk-custom', title: 'My Push Day', type: 'Custom', userId: FAKE_TONAL_USER_ID },
 ];
+/** The template only workouts added with `addWorkout` use, so a test can see their details arrive. */
+export const FAKE_TONAL_NEW_WORKOUT_ID = 'wk-new';
+const NEW_TEMPLATE: Item = { id: FAKE_TONAL_NEW_WORKOUT_ID, title: 'Lower Body Blast', type: 'ON_DEMAND' };
 
 function set(activityId: string, i: number, movementId: string): Item {
   const s: Item = {
@@ -118,8 +121,8 @@ export function fakeTonal(opts: FakeTonalOptions = {}) {
     dataCalls: 0,
     idToken: '',
     refreshToken: '',
-    /** Newest first, as the adapter assumes Tonal lists them. */
-    activities: Array.from({ length: opts.workouts ?? 3 }, (_, i) => activityAt(i)),
+    /** Oldest first, as Tonal lists them (observed 2026-12-28): `act-0000`, the newest, is last. */
+    activities: Array.from({ length: opts.workouts ?? 3 }, (_, i) => activityAt((opts.workouts ?? 3) - 1 - i)),
     failAfter: opts.failAfter,
     rateLimitAfter: opts.rateLimitAfter,
     refreshRejects: opts.refreshRejects ?? false,
@@ -157,7 +160,7 @@ export function fakeTonal(opts: FakeTonalOptions = {}) {
     }
     const workout = PATHS.workout.replace('{workoutId}', '');
     if (path.startsWith(workout)) {
-      const template = TEMPLATES.find((t) => t.id === decodeURIComponent(path.slice(workout.length)));
+      const template = [...TEMPLATES, NEW_TEMPLATE].find((t) => t.id === decodeURIComponent(path.slice(workout.length)));
       return () => (template ? json(200, template) : json(404, { error: 'not found' }));
     }
     if (path === PATHS.movements) return () => (opts.movements404 ? json(404, { error: 'not found' }) : json(200, MOVEMENTS));
@@ -240,9 +243,13 @@ export function fakeTonal(opts: FakeTonalOptions = {}) {
     activityCalls(): FakeTonalCall[] {
       return state.calls.filter((c) => c.path === PATHS.activities.replace('{userId}', FAKE_TONAL_USER_ID));
     },
-    /** A new workout arrives at the top of the list. */
+    /** A workout newer than all the others arrives at the end of the list. */
     addWorkout(): void {
-      state.activities.unshift({ ...activityAt(-1), id: `act-new-${state.activities.length}` });
+      state.activities.push({ ...activityAt(-1), id: `act-new-${state.activities.length}`, workoutId: FAKE_TONAL_NEW_WORKOUT_ID });
+    },
+    /** The `n` oldest workouts are deleted, so every later one moves `n` places nearer the start. */
+    deleteWorkouts(n: number): void {
+      state.activities.splice(0, n);
     },
   };
 }

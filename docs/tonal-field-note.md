@@ -26,7 +26,7 @@ From those, each sync also rebuilds:
 - `daily_scores.strength_upper`, `strength_lower`, `strength_core`: the region scores from the same entry as the overall one.
 - `muscle_scores`: each muscle's current score and region (upper, lower or core), from `strength_score_current`, replaced whole on each sync. Muscles under any other region (such as `Overall`) are skipped; with no current record the old rows stay.
 
-The workout list is walked once in full with its offset saved per page in `sync_cursors` (`tonal`, `workout_activity`). After that, each sync walks from the newest and stops at the first page with nothing new. **That assumes the list is newest first**: toneget sorts it itself, so this is unconfirmed.
+The workout list is **oldest first** (observed on the owner's account, 2026-12-28), so new workouts arrive at its end. It is walked through `sources/walk.ts` as an oldest-first list: once in full with its offset saved per page in `sync_cursors` (`tonal`, `workout_activity`), the cursor then holding where the list ended. After that, each sync reads from `TAIL_OVERLAP` (20) workouts before that saved end to the end. If the first workout it reads is not one already stored (more workouts were deleted than the overlap), it reads the list again from the start. A cursor saved by the earlier newest-first walk (`offset` 0) gives one full read, which picks up any workouts it missed.
 
 ## The fields
 
@@ -75,7 +75,7 @@ The workout list is walked once in full with its offset saved per page in `sync_
 
 Run each against `data/app.db` and fix the readers in `tonal.ts`, the fake and this note to match.
 
-- [ ] Is the workout list newest first?
+- [x] Is the workout list newest first? No: oldest first (observed 2026-12-28).
   `SELECT vendor_id, json_extract(payload, '$.beginTime') FROM raw_records WHERE source = 'tonal' AND kind = 'workout_activity' ORDER BY rowid LIMIT 5;`
 - [x] What fields does a set have? Checked on the owner's data (see the fields table): `prescribedReps`, `warmUp`, `rom`, `maxConPower`, `totalConcentricWork`, `repsInReserve`, `weightControlMode`, `inconsistencyScore`; no effort percent. Still open:
   - the units of `rom`, `maxConPower` and `totalConcentricWork` (shown with no unit until known);
