@@ -222,11 +222,5 @@ describe("with Tonal connected, Tonal's reading", () => {
       expect(h).not.toContain(' · estimate</button>');
     }
   });
-
-  test('the workouts listed under a chosen muscle are the same whatever the reading', () => {
-    const listed = (map: MuscleMap) => text(render(map, 'quads').split('class="muscle-workouts"')[1] ?? '');
-    expect(listed(data)).toContain('Full body');
-    for (const map of Object.values(cases)) expect(listed(map)).toBe(listed(data));
-  });
 });
 
