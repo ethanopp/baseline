@@ -9,7 +9,9 @@
 // phone; when any chart's drawing is not as wide as the chart; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
 // chart, or tapping one shows no values (or the wrong ones); or when the heatmap has no January
-// label. `--shots=DIR` also saves a screenshot of each view there.
+// label, or scrolls sideways at 1440x900, or cuts off its newest week at 390 px or 800 px (on load,
+// after a reload, or after the window narrows from 1440 px). `--shots=DIR` also saves a screenshot
+// of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -205,6 +207,17 @@ async function main(): Promise<number> {
     await Bun.sleep(100);
   };
   const shot = (name: string) => measure(page, `${current}-${name}`, ROWS[current]);
+  /** Fails unless the heatmap shows its newest week: scrolled to its right end, or not scrolling at all. */
+  const newestWeek = async (name: string) => {
+    // A moment for a resize to reach the heatmap's scroller.
+    await Bun.sleep(100);
+    const s = await page.evaluate<{ left: number; width: number; scrollWidth: number }>(`(() => {
+      const el = document.querySelector('.heatmap-scroll');
+      return { left: Math.round(el.scrollLeft), width: el.clientWidth, scrollWidth: el.scrollWidth };
+    })()`);
+    lines.push(`${`${name} heatmap`.padEnd(30)} scrolled ${s.left} of ${s.scrollWidth - s.width} (${s.width} of ${s.scrollWidth} px shown)`);
+    if (s.left + s.width < s.scrollWidth - 1) failures.push(`${name}: the heatmap's newest week is cut off (scrolled ${s.left} of ${s.scrollWidth - s.width})`);
+  };
 
   console.log(`Cardio page and Overview on the fit fixture (${CONNECTED.join(', ')}), server time ${NOW.toISOString()}`);
   const lines: string[] = [];
@@ -272,6 +285,13 @@ async function main(): Promise<number> {
 
   await open('overview', ONE_SCREEN.width, ONE_SCREEN.height, false);
   report('Overview 1440x900', await shot('1440x900'), 'height');
+  const wide = await page.evaluate<number>(`(() => { const el = document.querySelector('.heatmap-scroll'); return el.scrollWidth - el.clientWidth; })()`);
+  if (wide > 0) failures.push(`Overview 1440x900: the heatmap scrolls sideways by ${wide} px`);
+  // A window narrowed (or a phone turned) after the Overview loaded still shows the newest week.
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await newestWeek('Overview 1440x900 then 390x844');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: ONE_SCREEN.width, height: ONE_SCREEN.height, deviceScaleFactor: 1, mobile: false });
+  await Bun.sleep(100);
   const months = await page.evaluate<string[]>(`[...document.querySelectorAll('.heatmap-month')].map((m) => m.textContent)`);
   if (!months.includes('Jan')) failures.push(`Overview: the heatmap's months have no Jan (${months.filter(Boolean).join(' ')})`);
   await focus('button.day[tabindex="0"]');
@@ -308,6 +328,14 @@ async function main(): Promise<number> {
 
   await open('overview', 390, 844, true);
   report('Overview 390x844 phone', await shot('390x844-phone'), 'width');
+  await newestWeek('Overview 390x844 phone');
+  await page.send('Page.reload');
+  await Bun.sleep(100);
+  await until(page, 'the overview page after a reload', LOADED.overview);
+  await newestWeek('Overview 390x844 reloaded');
+  await open('overview', 800, 1100, false);
+  report('Overview 800x1100', await shot('800x1100'), 'width');
+  await newestWeek('Overview 800x1100');
 
   // The charts the Cardio fixture never draws: a movement's progression and a ride's performance.
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [390, 844, true]] as const) {

@@ -1,4 +1,4 @@
-import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useRef, useState } from 'react';
 import type { ActivityDay, ActivityYear } from '../server/analytics/activity';
 import { ChartTip, type TipPoint, tipLabel } from './ChartTip';
 
@@ -40,6 +40,31 @@ export function dayPages(day: ActivityDay | undefined): { id: string; name: stri
   return (day?.workouts ?? []).filter((w) => w.opens).map((w) => ({ id: w.id, name: w.label }));
 }
 
+/**
+ * Keeps the newest weeks in view when the grid is wider than the card (a phone): pinned to the right
+ * end now, and again whenever the scroller or its grid is resized, while the person is still at that
+ * end. Once they scroll or move back, a resize leaves them where they are. On a card wide enough for
+ * every week there is nothing to scroll, and nothing changes.
+ */
+function pinNewest(el: HTMLDivElement): () => void {
+  let atEnd = true;
+  const pin = () => {
+    if (atEnd) el.scrollLeft = el.scrollWidth;
+  };
+  const onScroll = () => {
+    atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+  };
+  pin();
+  el.addEventListener('scroll', onScroll, { passive: true });
+  const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(pin);
+  observer?.observe(el);
+  if (el.firstElementChild) observer?.observe(el.firstElementChild);
+  return () => {
+    observer?.disconnect();
+    el.removeEventListener('scroll', onScroll);
+  };
+}
+
 /** Weeks as columns of seven days, Sunday first; the newest week may be short. */
 function weeksOf(days: ActivityDay[]): ActivityDay[][] {
   const weeks: ActivityDay[][] = [];
@@ -51,7 +76,8 @@ function weeksOf(days: ActivityDay[]): ActivityDay[][] {
  * The trailing 52 weeks of training, one square per day shaded by its minutes, with `figures` (the
  * Overview gives the last 30 days' tiles) beside the grid, or above it when the card is narrow.
  * Choosing a day with a workout that has a sheet opens it (`onOpenDay`), paging through that day's
- * workouts (`dayPages`); a day without one opens nothing. Absent with no workout source.
+ * workouts (`dayPages`); a day without one opens nothing. On a card narrower than the 52 weeks it
+ * scrolls, kept at the newest week (`pinNewest`). Absent with no workout source.
  */
 export function Heatmap({
   activity,
@@ -65,15 +91,20 @@ export function Heatmap({
 }) {
   // The one day in the Tab order (a roving tabindex): the last one chosen or moved to, else today.
   const [focused, setFocused] = useState<string | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+  // The scroller, which `move` scrolls and `pinNewest` keeps at the newest weeks.
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const scrollerRef = useCallback((el: HTMLDivElement | null) => {
+    scroller.current = el;
+    if (!el) return undefined;
+    const unpin = pinNewest(el);
+    return () => {
+      scroller.current = null;
+      unpin();
+    };
+  }, []);
   // The day whose values show, placed over the grid from its button's position in the card.
   const body = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<{ point: TipPoint; width: number } | null>(null);
-  // Show the newest weeks first when the grid is wider than the card (a phone).
-  useEffect(() => {
-    const el = scroller.current;
-    if (el) el.scrollLeft = el.scrollWidth;
-  }, []);
   if (!activity) return null;
 
   const all = activity.days;
@@ -113,7 +144,7 @@ export function Heatmap({
         <h2 className="label">Activity</h2>
       </div>
       <div className="heatmap-body" ref={body}>
-        <div className="heatmap-scroll" ref={scroller}>
+        <div className="heatmap-scroll" ref={scrollerRef}>
           <div className="heatmap-grid" onKeyDown={move}>
             <div className="heatmap-week" aria-hidden="true">
               <span className="heatmap-month" />
