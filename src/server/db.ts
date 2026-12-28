@@ -450,6 +450,29 @@ export function writeCursor(db: Database, source: string, stream: string, cursor
   ).run(source, stream, JSON.stringify(cursor));
 }
 
+/** One attempt in the sync log; the only writer of sync_runs. */
+export function recordSyncRun(
+  db: Database,
+  run: {
+    source: string;
+    startedAt: Date;
+    finishedAt: Date;
+    ok: boolean;
+    message: string | null;
+    /** A part of a successful run that failed while the rest was stored. */
+    error?: string | null;
+  },
+): void {
+  db.query('INSERT INTO sync_runs (source, started_at, finished_at, ok, message, error) VALUES (?, ?, ?, ?, ?, ?)').run(
+    run.source,
+    run.startedAt.toISOString(),
+    run.finishedAt.toISOString(),
+    run.ok ? 1 : 0,
+    run.message,
+    run.error ?? null,
+  );
+}
+
 export function recordEvent(db: Database, type: EventType, at: Date = new Date()): void {
   db.query('INSERT INTO events (type, at) VALUES ($type, $at)').run({ type, at: at.toISOString() });
 }
