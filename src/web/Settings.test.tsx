@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { renderToString } from 'react-dom/server';
 import type { MaxHeartRate } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import { HeartRateSetting } from './HeartRateSetting';
-import { ConnectForms, UnitsSetting } from './Settings';
+import { createQueryClient, queries } from './api';
+import { ConnectForms, SettingsView, UnitsSetting } from './Settings';
 import { WorkoutTypesSetting } from './WorkoutTypesSetting';
 
 /** The value of every checked radio. */
@@ -92,4 +94,21 @@ test('the heart rate card offers a max heart rate or a birthday and shows what t
   expect(checked(birthday)).toEqual(['lb', 'birthday']);
   expect(birthday).toMatch(/<input[^>]*type="date"[^>]*value="1985-03-02"/);
   expect(birthday).not.toMatch(/<button[^>]*disabled=""[^>]*>Clear/);
+});
+
+test('Settings opens with the Sources card (Connect and Sync), above the sign-in forms', () => {
+  const client = createQueryClient();
+  client.setQueryData(queries.sources.queryKey, statuses({ connected: true }));
+  const t = text(
+    renderToString(
+      <QueryClientProvider client={client}>
+        <SettingsView report={() => {}} />
+      </QueryClientProvider>,
+    ),
+  );
+  expect(t.indexOf(' Sources ')).toBeGreaterThan(-1);
+  expect(t.indexOf(' Sources ')).toBeLessThan(t.indexOf('Reconnect Tonal'));
+  // OAuth sources connect from the card; the password source syncs there and signs in below.
+  expect(t).toContain('Withings Connect');
+  expect(t).toMatch(/Tonal never synced Sync/);
 });

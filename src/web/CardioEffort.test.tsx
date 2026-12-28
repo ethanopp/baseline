@@ -63,6 +63,9 @@ describe('the cardio effort card', () => {
     expect(html).toContain('Usual 210–340');
     expect(html).toContain('Above your usual range');
     expect(html).not.toContain('Settings');
+    // No week's workouts are listed until a week is chosen.
+    expect(html).not.toContain('cardio-workouts');
+    expect(html).not.toContain('No cardio workouts this week');
   });
 
   test('range buttons and weeks are reachable by keyboard; 1 month shows 4 weeks', () => {
@@ -74,7 +77,8 @@ describe('the cardio effort card', () => {
     expect(targets.filter((t) => t.includes('aria-pressed="true"'))).toHaveLength(1);
   });
 
-  test("the selected week's workouts: icon, duration, heart rate, effort; another source's has none", () => {
+  test("a chosen week's workouts: icon, duration, heart rate, effort; another source's has none", () => {
+    const html = renderToString(<CardioEffortCard data={data()} initialWeek={day(7 * 25)} />);
     expect(html).toContain('45 min');
     expect(html).toContain('132 bpm');
     expect(html).toContain('<span class="chip">412</span>');
@@ -84,7 +88,7 @@ describe('the cardio effort card', () => {
 
   test('before 12 weeks there is no band and no word; an empty week says so', () => {
     const short: CardioEffort = { weeks: weeks(3), needsMaxHeartRate: false };
-    const text = renderToString(<CardioEffortCard data={short} />);
+    const text = renderToString(<CardioEffortCard data={short} initialWeek={day(14)} />);
     expect(text).toContain('Usual range after 12 weeks');
     expect(text).not.toMatch(/your usual range/);
     expect(text).not.toContain('class="band"');

@@ -11,7 +11,7 @@ import {
   MovementList,
   MovementsPage,
   NO_MUSCLE,
-  visibleEffort,
+  matchingEffort,
   visibleMovements,
 } from './Movements';
 
@@ -326,17 +326,15 @@ describe('effort by movement', () => {
     const html = renderToString(<EffortByMovementCard effort={MANY} />);
     expect(effortRows(html)).toHaveLength(EFFORT_VISIBLE_ROWS);
     expect(text(html)).toContain(`Show all (${MANY.movements.length})`);
-    expect(visibleEffort(MANY.movements, '', false).rows).toHaveLength(EFFORT_VISIBLE_ROWS);
-    expect(visibleEffort(MANY.movements, '', true).rows).toEqual(MANY.movements);
     expect(text(renderToString(<EffortByMovementCard effort={EFFORT} />))).not.toContain('Show all');
   });
 
   test('search filters by name, any case, falling back to the id label', () => {
-    const ids = (search: string) => visibleEffort(EFFORT.movements, search, false).rows.map((m) => m.id);
+    const ids = (search: string) => matchingEffort(EFFORT.movements, search).map((m) => m.id);
     expect(ids('BENCH')).toEqual(['bench']);
     expect(ids(' b ')).toEqual(['bench', 'row']);
     expect(ids('mv-squat')).toEqual(['mv-squat']);
-    expect(visibleEffort(EFFORT.movements, 'deadlift', false)).toEqual({ rows: [], matching: 0 });
-    expect(visibleEffort(MANY.movements, 'move 1', false).matching).toBe(1);
+    expect(matchingEffort(EFFORT.movements, 'deadlift')).toEqual([]);
+    expect(matchingEffort(MANY.movements, 'move 1')).toHaveLength(1);
   });
 });

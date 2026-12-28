@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
-import { type CardioRow, cardioFigures, cardioPage, type FitnessMetricId, PERSONAL_BESTS } from '../server/analytics/cardio';
+import { type CardioRow, cardioFigures, cardioPage, type FitnessMetricId } from '../server/analytics/cardio';
 import { addDays, openDb, upsertWorkoutSummary } from '../server/db';
 import { SOURCES, type SourceId } from '../server/sources';
 import { CardioView, type CardioViewProps } from './Cardio';
 import { PersonalBestsCard } from './CardioBests';
+import { VISIBLE_ROWS } from './layout';
 import { SeriesPills } from './SeriesPills';
 
 const dirs: string[] = [];
@@ -244,6 +245,6 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     // Each source's best 20 minutes: its highest output, three days ago.
     expect(data.bests.map((b) => [b.key, b.length.label, b.value]).sort()).toEqual([...connected].sort().map((k) => [k, '20 min', 103]));
     const bests = renderToString(<PersonalBestsCard bests={data.bests} units="kg" onOpen={() => {}} />);
-    expect(bests.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, PERSONAL_BESTS.visibleRows));
+    expect(bests.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, VISIBLE_ROWS));
   });
 });

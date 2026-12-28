@@ -66,7 +66,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
     if (!params.has('code') && !params.has('error') && !params.has('state')) return c.text('ok');
     const expected = getCookie(c, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: '/api/sources' });
-    const failed = (message: string) => c.redirect(`/?connect_error=${encodeURIComponent(message)}`, 302);
+    // Back to Settings, where Connect and the first sync's progress are.
+    const failed = (message: string) => c.redirect(`/?connect_error=${encodeURIComponent(message)}#settings`, 302);
     if (!expected || params.get('state') !== expected) {
       return failed('The connection could not be confirmed; click Connect again');
     }
@@ -77,7 +78,7 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
     }
     // Fill the screen without a click; Sync joins this run if pressed meanwhile.
     void syncSource(ctx, id);
-    return c.redirect('/', 302);
+    return c.redirect('/#settings', 302);
   });
 
   // Connect a source that signs in with a password (Tonal). The password is used for this one
@@ -127,9 +128,9 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
   // The Strength page: every range's figures at once, from stored data only.
   app.get('/api/strength', (c) => c.json(strengthPage(db, connectedIds(), ctx.now())));
-  // The Body page: body fat, muscle mass and bone mass trends, resolved per day through the ranking.
+  // The Body page: weight, body fat, muscle mass and bone mass trends, resolved per day through the ranking.
   app.get('/api/body', (c) => c.json(bodyPage(db, connectedIds(), ctx.now())));
-  // The Weekly view: the last 12 weeks of the connected sources' figures, side by side.
+  // Weekly figures: the last 12 weeks of the connected sources' figures, side by side; no page reads them, the assistant's tools will.
   app.get('/api/weekly', (c) => c.json(weekly(db, connectedIds(), ctx.now())));
   // The Overview's muscle load map, from stored records only; JSON null when no connected source has workouts with muscles.
   app.get('/api/muscles', (c) => c.json(muscleMap(db, connectedIds(), ctx.now())));

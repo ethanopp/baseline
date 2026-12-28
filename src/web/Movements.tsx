@@ -9,6 +9,7 @@ import {
 import { RANGES, type RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
 import { niceStep, smoothPath } from './chart';
+import { ShowAllButton, useShortList } from './ShortList';
 import { formatDay, formatWeight, toUnits } from './units';
 
 /** The muscle filter's choice for movements with no muscle group; '' is every muscle. */
@@ -272,11 +273,10 @@ function EffortRow({ m }: { m: MovementEffort }) {
   );
 }
 
-/** The rows a search shows (name, any case), cut to the first few until "Show all"; `matching` counts them all. */
-export function visibleEffort(list: readonly MovementEffort[], search: string, showAll: boolean) {
+/** The rows a search matches: name, any case. */
+export function matchingEffort(list: readonly MovementEffort[], search: string): MovementEffort[] {
   const q = search.trim().toLowerCase();
-  const matching = list.filter((m) => movementName(m).toLowerCase().includes(q));
-  return { rows: showAll ? matching : matching.slice(0, EFFORT_VISIBLE_ROWS), matching: matching.length };
+  return list.filter((m) => movementName(m).toLowerCase().includes(q));
 }
 
 /**
@@ -285,8 +285,9 @@ export function visibleEffort(list: readonly MovementEffort[], search: string, s
  */
 export function EffortByMovementCard({ effort }: { effort: EffortByMovement }) {
   const [search, setSearch] = useState('');
-  const [showAll, setShowAll] = useState(false);
-  const { rows, matching } = visibleEffort(effort.movements, search, showAll);
+  const matching = matchingEffort(effort.movements, search);
+  // Opened once, it stays open while the search changes.
+  const { rows, hidden, showAll } = useShortList(matching, 'all', EFFORT_VISIBLE_ROWS);
   return (
     <section className="card effort-card" aria-label="Effort by movement">
       <h2 className="label">Effort by movement</h2>
@@ -299,7 +300,7 @@ export function EffortByMovementCard({ effort }: { effort: EffortByMovement }) {
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
       </div>
-      {matching === 0 ? (
+      {matching.length === 0 ? (
         <p className="note">No movements match</p>
       ) : (
         <ul className="movement-rows">
@@ -308,11 +309,7 @@ export function EffortByMovementCard({ effort }: { effort: EffortByMovement }) {
           ))}
         </ul>
       )}
-      {rows.length < matching && (
-        <button type="button" className="text-button" onClick={() => setShowAll(true)}>
-          {`Show all (${matching})`}
-        </button>
-      )}
+      <ShowAllButton hidden={hidden} count={matching.length} onClick={showAll} />
     </section>
   );
 }

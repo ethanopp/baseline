@@ -4,13 +4,14 @@ import type { MeasureId } from '../server/analytics/measures';
 import type { MuscleNames } from '../server/muscles';
 import { type MaxHeartRate, type Settings, UNITS, type Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
-import { beforeSave, connectWithCredentials, queries, refreshData, saveMeasureOrder, saveSettings } from './api';
+import { beforeSave, connectWithCredentials, queries, refreshData, saveMeasureOrder, saveSettings, startSync } from './api';
 import { ConnectForm } from './ConnectForm';
 import { HeartRateSetting } from './HeartRateSetting';
 import { Loaded } from './Loaded';
 import { MeasureSources } from './MeasureSources';
 import { MuscleNamesSetting } from './MuscleNamesSetting';
 import type { Report } from './PageView';
+import { SourcesCard } from './Sources';
 import { WorkoutTypesSetting } from './WorkoutTypesSetting';
 
 /** A label for every unit; the type makes a new unit name its label here. */
@@ -70,8 +71,22 @@ export function SettingsView({ report }: { report: Report }) {
     }
   };
 
+  // Starts the run (or joins the one under way); the statuses it returns say so and are followed.
+  const sync = async (id: SourceId) => {
+    try {
+      client.setQueryData(queries.sources.queryKey, await startSync(id));
+    } catch (err) {
+      report({ title: 'Sync failed', message: `The sync could not start: ${String(err)}` });
+    }
+  };
+
+  // Every source connects and syncs here: OAuth sources from the Sources card, password sources
+  // from their forms below it.
   return (
     <>
+      <Loaded label="Sources" results={[sources]}>
+        {(s) => <SourcesCard sources={s} onSync={(id) => void sync(id)} />}
+      </Loaded>
       <Loaded label="Connect" results={[sources]}>
         {(s) => <ConnectForms sources={s} connecting={connecting} onConnect={connect} />}
       </Loaded>
@@ -103,7 +118,7 @@ export function SettingsView({ report }: { report: Report }) {
   );
 }
 
-/** Sources that sign in with a password connect here; OAuth sources connect from the Overview. */
+/** The sign-in forms of the sources that connect with a password, below the Sources card. */
 export function ConnectForms({
   sources,
   connecting,

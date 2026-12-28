@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { PERSONAL_BESTS, type PersonalBest } from '../server/analytics/cardio';
+import type { PersonalBest } from '../server/analytics/cardio';
 import type { Units } from '../server/settings';
+import { ShowAllButton, useShortList } from './ShortList';
 import { formatDay, formatPace } from './units';
 
 /** A best's value: output as History shows it, pace in the person's units. */
@@ -8,12 +8,11 @@ const shownValue = (b: PersonalBest, units: Units) => (b.measure === 'output' ? 
 
 /**
  * Personal bests: each cardio type's best workout at each standard length, as the server picked
- * them, with its value, date and name, which opens its sheet when it has one. The first
- * PERSONAL_BESTS.visibleRows, then 'Show all'.
+ * them, with its value, date and name, which opens its sheet when it has one; a long list is cut
+ * (`useShortList`).
  */
 export function PersonalBestsCard({ bests, units, onOpen }: { bests: readonly PersonalBest[]; units: Units; onOpen: (id: string) => void }) {
-  const [showAll, setShowAll] = useState(false);
-  const rows = showAll ? bests : bests.slice(0, PERSONAL_BESTS.visibleRows);
+  const { rows, hidden, showAll } = useShortList(bests, 'bests');
   return (
     <section className="card cardio" aria-label="Personal bests">
       <h2 className="label">Personal bests</h2>
@@ -35,11 +34,7 @@ export function PersonalBestsCard({ bests, units, onOpen }: { bests: readonly Pe
           </li>
         ))}
       </ul>
-      {rows.length < bests.length && (
-        <button type="button" className="text-button" onClick={() => setShowAll(true)}>
-          {`Show all (${bests.length})`}
-        </button>
-      )}
+      <ShowAllButton hidden={hidden} count={bests.length} onClick={showAll} />
     </section>
   );
 }

@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
-import { PERSONAL_BESTS, type PersonalBest } from '../server/analytics/cardio';
+import type { PersonalBest } from '../server/analytics/cardio';
 import type { Units } from '../server/settings';
 import { PersonalBestsCard } from './CardioBests';
+import { VISIBLE_ROWS } from './layout';
 import { formatDay } from './units';
 
 const best = (over: Partial<PersonalBest>): PersonalBest => ({
@@ -53,10 +54,10 @@ test('a name is a button only when its workout has a sheet', () => {
   expect(html.match(/<button/g)).toHaveLength(1);
 });
 
-test(`the first ${PERSONAL_BESTS.visibleRows} rows, then Show all`, () => {
-  const many = Array.from({ length: PERSONAL_BESTS.visibleRows + 2 }, (_, i) => best({ key: `k${i}`, label: `Type ${i}` }));
+test(`the first ${VISIBLE_ROWS} rows, then Show all`, () => {
+  const many = Array.from({ length: VISIBLE_ROWS + 2 }, (_, i) => best({ key: `k${i}`, label: `Type ${i}` }));
   const html = render(many);
-  expect(html.match(/<li/g)).toHaveLength(PERSONAL_BESTS.visibleRows);
+  expect(html.match(/<li/g)).toHaveLength(VISIBLE_ROWS);
   expect(text(html)).toContain(`Show all (${many.length})`);
-  expect(text(render(many.slice(0, PERSONAL_BESTS.visibleRows)))).not.toContain('Show all');
+  expect(text(render(many.slice(0, VISIBLE_ROWS)))).not.toContain('Show all');
 });

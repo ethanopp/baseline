@@ -3,6 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ActivityYear } from './analytics/activity';
 import type { CardioPage } from './analytics/cardio';
 import type { EffortByMovement } from './analytics/effort-by-movement';
 import type { MovementProgress, MovementRow } from './analytics/movements';
@@ -98,7 +99,7 @@ describe('app', () => {
   test('GET /api/activity is null until a connected source records a workout', async () => {
     const db = openDb(tempDir());
     const app = createApp(ctxFor(db));
-    const get = async () => (await app.request('/api/activity')).json() as Promise<{ counts: { week: number } } | null>;
+    const get = async () => (await app.request('/api/activity')).json() as Promise<ActivityYear | null>;
     upsertWorkoutSummary(db, {
       source: 'oura',
       vendorId: 'w1',
@@ -123,7 +124,7 @@ describe('app', () => {
     });
     expect(await get()).toBeNull();
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
-    expect((await get())?.counts.week).toBe(1);
+    expect((await get())?.days.at(-1)?.workouts).toHaveLength(1);
   });
 
   test('GET /api/strength reads stored data: scores are null while Tonal is not connected', async () => {
@@ -257,6 +258,7 @@ describe('connecting Withings', () => {
     });
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toStartWith('/?connect_error=');
+    expect(res.headers.get('location')).toEndWith('#settings');
     expect(db.query('SELECT count(*) AS n FROM connections').get()).toEqual({ n: 0 });
   });
 
@@ -275,7 +277,7 @@ describe('connecting Withings', () => {
 
     const back = await connect(app);
     expect(back.status).toBe(302);
-    expect(back.headers.get('location')).toBe('/');
+    expect(back.headers.get('location')).toBe('/#settings');
 
     const synced = await app.request('/api/sources/withings/sync', { method: 'POST' });
     expect(synced.status).toBe(200);
@@ -299,7 +301,7 @@ describe('connecting Oura', () => {
     expect(start.headers.get('location')).toStartWith('https://cloud.ouraring.com/oauth/authorize?');
 
     const back = await connect(app, 'good-code', 'oura');
-    expect(back.headers.get('location')).toBe('/');
+    expect(back.headers.get('location')).toBe('/#settings');
     expect(await syncEnded(app, 'oura')).toMatchObject({
       connected: true,
       lastError: null,

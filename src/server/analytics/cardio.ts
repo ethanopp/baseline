@@ -325,13 +325,11 @@ export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<st
  * - `tolerance`: a workout matches a length when within this share of it either side, bounds
  *   included (±10%: 27 to 33 minutes for 30). The windows of these lengths never overlap, so a
  *   workout matches at most one length of each kind.
- * - `visibleRows`: rows the card shows before 'Show all'.
  */
 export const PERSONAL_BESTS = {
   minutes: [20, 30, 45, 60],
   km: [5, 10],
   tolerance: 0.1,
-  visibleRows: 4,
 } as const;
 
 /** One personal best: a type's best workout at one standard length. */

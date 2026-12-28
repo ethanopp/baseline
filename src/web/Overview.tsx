@@ -1,61 +1,90 @@
 import type { ReactNode } from 'react';
-import type { WeightReading } from '../server/analytics/measures';
+import type { ActivityYear } from '../server/analytics/activity';
 import type { KpiSection } from '../server/analytics/overview';
 import type { Units } from '../server/settings';
-import type { SourceStatus } from '../server/sources';
-import { Dashboard } from './Dashboard';
-import { KpiBar } from './KpiBar';
+import { Heatmap } from './Heatmap';
+import { KpiBar, KpiTiles } from './KpiBar';
+
+/** The KPI section shown in the activity card, beside the heatmap it describes, not in the KPI bar. */
+const ACTIVITY_SECTION: KpiSection['id'] = 'last30';
+
+/** The KPI bar: every section but the one the activity card shows (Latest). */
+export function KeyFigures({ kpis, units }: { kpis: KpiSection[]; units: Units }) {
+  return <KpiBar sections={kpis.filter((s) => s.id !== ACTIVITY_SECTION)} units={units} />;
+}
+
+/** The activity card: the heatmap, with the last 30 days' tiles at its head. */
+export function ActivityCard({ activity, kpis, units }: { activity: ActivityYear | null; kpis: KpiSection[]; units: Units }) {
+  const near = kpis.find((s) => s.id === ACTIVITY_SECTION);
+  const figures = near && (
+    <div className="heatmap-figures">
+      <h3 className="label">{near.label}</h3>
+      <KpiTiles tiles={near.tiles} units={units} />
+    </div>
+  );
+  return <Heatmap activity={activity} figures={figures} />;
+}
+
+/** What the Overview shows with no source connected: where to connect one. */
+export function NothingConnected() {
+  return (
+    <section className="card">
+      <h2 className="label">Connect a source</h2>
+      <p className="note">
+        Connect your sources in <a href="#settings">Settings</a> and your figures appear here.
+      </p>
+    </section>
+  );
+}
 
 type Slots = {
-  /** The KPI bar. */
+  /** The KPI bar (Latest). */
   kpis: ReactNode;
-  /** The full-width activity heatmap, when there is one. */
-  heatmap?: ReactNode;
+  /** The full-width activity card, when there is one. */
+  activity?: ReactNode;
   /** The half-width pair: the muscle soreness map, then the cardio effort chart. A lone card fills the row. */
   soreness?: ReactNode;
   cardio?: ReactNode;
-  /** The sources and their controls, then the latest weights. */
-  sources: ReactNode;
 };
 
 /**
- * The shared home, built from measures: the KPI bar, the heatmap, then the soreness and cardio
- * pair. A part with nothing to show is absent. The sources and their controls follow.
+ * The shared home, built from measures: the KPI bar (Latest), the activity card with the last 30
+ * days' tiles beside the heatmap, then the soreness and cardio pair. A part with nothing to show is
+ * absent. Sources connect and sync in Settings.
  */
-export function OverviewLayout({ kpis, heatmap, soreness, cardio, sources }: Slots) {
+export function OverviewLayout({ kpis, activity, soreness, cardio }: Slots) {
   return (
     <>
       {kpis}
-      {heatmap}
+      {activity}
       {(soreness || cardio) && (
         <div className="card-pair">
           {soreness}
           {cardio}
         </div>
       )}
-      {sources}
     </>
   );
 }
 
-type Props = Omit<Slots, 'kpis' | 'sources'> & {
+type Props = Omit<Slots, 'kpis' | 'activity'> & {
   kpis: KpiSection[];
-  sources: SourceStatus[];
-  weights?: WeightReading[];
   units: Units;
-  onSync?: (id: SourceStatus['id']) => void;
-  now?: Date;
+  /** Whether any source is connected; with none the Overview points to Settings. */
+  anyConnected: boolean;
+  /** The heatmap's year, when a connected source records workouts. */
+  activity: ActivityYear | null;
 };
 
 /** The Overview from its figures, every one already read. */
-export function Overview({ kpis, units, heatmap, soreness, cardio, ...dashboard }: Props) {
+export function Overview({ kpis, units, anyConnected, activity, soreness, cardio }: Props) {
+  if (!anyConnected) return <NothingConnected />;
   return (
     <OverviewLayout
-      kpis={<KpiBar sections={kpis} units={units} />}
-      heatmap={heatmap}
+      kpis={<KeyFigures kpis={kpis} units={units} />}
+      activity={<ActivityCard activity={activity} kpis={kpis} units={units} />}
       soreness={soreness}
       cardio={cardio}
-      sources={<Dashboard units={units} {...dashboard} />}
     />
   );
 }

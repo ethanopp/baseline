@@ -44,6 +44,11 @@ body {
   min-width: 0;
 }
 
+/* The Overview's frame grows with the screen, so its three shelves fit one screen (design.md, Layout). */
+.page.wide {
+  max-width: 1600px;
+}
+
 .topbar {
   display: flex;
   flex-wrap: wrap;
@@ -166,28 +171,6 @@ body {
 
 .note.failed {
   color: var(--decrease);
-}
-
-.readings {
-  list-style: none;
-  margin: 16px 0 0;
-  padding: 0;
-}
-
-.readings li {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
-
-.readings time {
-  color: var(--muted);
-}
-
-.reading {
-  font-weight: 600;
 }
 
 .unit {
@@ -339,26 +322,55 @@ button:disabled {
   border: 0;
 }
 
-/* The KPI bar: four tiles to a row, two on a phone; more wrap onto further rows. */
-.kpis ul {
+/* The KPI bar is a slim shelf: a little less padding above and below than other cards. */
+.card.kpis {
+  padding-block: 16px;
+}
+
+/* The KPI bar: one slim row, the section label on the left and its tiles beside it; the tiles wrap
+   onto more rows only when the screen is narrow. On a phone the label sits above two columns. */
+.kpis .kpi-section {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px 24px;
+}
+
+.kpis .kpi-tiles {
   list-style: none;
-  margin: 16px 0 0;
+  margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 20px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px 16px;
 }
 
 .kpi-section + .kpi-section {
-  margin-top: 20px;
-  padding-top: 20px;
+  margin-top: 16px;
+  padding-top: 16px;
   border-top: 1px solid var(--border);
 }
 
 @media (max-width: 600px) {
-  .kpis ul {
+  .kpis .kpi-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kpis .kpi-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* The Overview's figures are a size smaller than a page's own tiles, and still well above body text. */
+.kpis .kpi .kpi-value,
+.heatmap-side .kpi .kpi-value {
+  margin-top: 2px;
+  font-size: 1.4rem;
+}
+
+.kpis .kpi .change,
+.heatmap-side .kpi .change {
+  margin-top: 2px;
 }
 
 .kpi {
@@ -434,6 +446,21 @@ button:disabled {
   margin: 0;
 }
 
+/* The heading and the range control share a row; the control drops below it when the card is narrow. */
+.cardio-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.cardio-top .segmented {
+  flex: 1 1 16rem;
+  max-width: 22rem;
+}
+
 .segmented {
   display: flex;
   gap: 4px;
@@ -489,6 +516,11 @@ button:disabled {
 .cardio-chart {
   display: block;
   height: auto;
+}
+
+/* On the Overview the chart's height is capped and its drawing letterboxed, so the axis text keeps its size. */
+.page.wide .cardio-chart {
+  max-height: 190px;
 }
 
 .cardio-chart .grid {
@@ -627,6 +659,28 @@ button:disabled {
   display: block;
   height: auto;
   max-height: 320px;
+}
+
+/* On the Overview the figures are smaller, letterboxed by their viewBox, with the level tags beside
+   them on a computer and below them on a phone. */
+.page.wide .muscle-figure {
+  max-height: 260px;
+}
+
+@media (min-width: 1240px) {
+  .page.wide .muscle-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+}
+
+.muscle-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
 .muscle-figure .body {
@@ -1342,19 +1396,59 @@ button:disabled {
 .heatmap-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 4px 16px;
+  gap: 12px 16px;
 }
 
-.heatmap-counts {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--muted);
+/* The grid, with the last 30 days' tiles beside it on a computer; above it when the card is narrower,
+   in two columns on a phone. The DOM order stays grid first. */
+.heatmap-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+  min-width: 0;
+}
+
+.heatmap-side {
+  order: -1;
+  min-width: 0;
+}
+
+.heatmap-side .kpi-tiles {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  /* Capped, so a long per-source line wraps rather than taking the grid's width. */
+  grid-template-columns: repeat(3, minmax(6rem, 9rem));
+  justify-content: start;
+  gap: 12px 24px;
+  min-width: 0;
+}
+
+/* Wide enough for 52 eleven-pixel weeks beside the tiles. */
+@media (min-width: 1240px) {
+  .heatmap-body {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .heatmap-side {
+    order: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .heatmap-side .kpi-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 16px;
+  }
 }
 
 .heatmap-scroll {
-  margin-top: 16px;
   overflow-x: auto;
   padding: 2px;
 }
@@ -1362,7 +1456,8 @@ button:disabled {
 .heatmap-grid {
   /* Fills the card; scrolls inside it only when the card is narrower than 52 eleven-pixel weeks. */
   display: grid;
-  grid-template-columns: 14px repeat(52, minmax(11px, 1fr));
+  grid-template-columns: 14px repeat(52, minmax(11px, 18px));
+  justify-content: start;
   grid-template-rows: 16px repeat(7, auto);
   gap: 3px;
   min-width: min-content;
@@ -1722,48 +1817,6 @@ button:disabled {
   font-size: 0.72rem;
   font-weight: 600;
   background: var(--border);
-}
-
-/* The Weekly page: a table whose columns size to their words and share the card, so nothing scrolls sideways at 390 px. */
-.weekly-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  /* Should a wider font ever push the table past the card, it scrolls here, never the page. */
-  overflow-x: auto;
-}
-
-.weekly-table {
-  width: 100%;
-  min-width: 0;
-  border-collapse: collapse;
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.weekly-table th,
-.weekly-table td {
-  min-width: 0;
-  padding: 8px 2px;
-  text-align: right;
-  border-bottom: 1px solid var(--border);
-}
-
-.weekly-table thead th {
-  font-size: 0.62rem;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.weekly-table th[scope='row'],
-.weekly-table thead th:first-child {
-  text-align: left;
-  font-weight: 500;
-}
-
-.weekly-table tbody tr:last-child > * {
-  border-bottom: none;
 }
 
 /* Settings' Muscle names: the body figure and muscle tags, the chosen muscle's names as pills, then the

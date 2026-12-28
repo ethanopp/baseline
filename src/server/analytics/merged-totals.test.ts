@@ -53,8 +53,8 @@ function totals(db: Database, connected: SourceId[]) {
     // KPI bar: workouts and training time over the last 30 days.
     kpiWorkouts: tile(kpis, 'workouts'),
     kpiTrainingTime: tile(kpis, 'trainingTime'),
-    // Heatmap: this month's workouts, and the day's minutes.
-    heatmapMonth: year?.counts.month ?? null,
+    // Heatmap: the workouts its days list, and the day's minutes.
+    heatmapWorkouts: year ? sum(year.days.map((d) => d.workouts.length)) || null : null,
     heatmapMinutes: year?.days.find((d) => d.day === SESSION_DAY)?.minutes ?? null,
     // Cardio effort: the last complete week's cardio workouts, charted once a workout is scored.
     cardioWeek: effort ? (effort.weeks.at(-1)?.workouts.length ?? 0) : null,
@@ -77,7 +77,7 @@ function expectedTotals(sessions: ExpectedSession[], connected: SourceId[]): Ret
   return {
     kpiWorkouts: count,
     kpiTrainingTime: minutes,
-    heatmapMonth: count,
+    heatmapWorkouts: count,
     heatmapMinutes: minutes === null ? null : Math.round(minutes / 60),
     cardioWeek: charted ? ofType('cardio') : null,
     muscleWorkouts: sessions.filter((s) => s.loadsMuscles).length,
@@ -89,7 +89,7 @@ function expectedTotals(sessions: ExpectedSession[], connected: SourceId[]): Ret
 }
 
 /** The counts among the totals, each one per workout. */
-const COUNTS = ['kpiWorkouts', 'heatmapMonth', 'cardioWeek', 'muscleWorkouts', 'history', 'weeklyWorkouts'] as const;
+const COUNTS = ['kpiWorkouts', 'heatmapWorkouts', 'cardioWeek', 'muscleWorkouts', 'history', 'weeklyWorkouts'] as const;
 const BOTH: HandChoices = { split: true, merge: true };
 /** Which records form each workout. */
 const groupings = (db: Database) => mergedWorkoutList(db, IDS).map((w) => w.members.map((m) => `${m.source}:${m.vendorId}`));
@@ -243,7 +243,7 @@ test('a record shorter than the minimum length is in no total, list or chart, an
   expect(totals(db, IDS)).toEqual(before);
   writeSettings(db, { minWorkoutMinutes: 0 });
   const shown = totals(db, IDS);
-  for (const count of ['history', 'weeklyWorkouts', 'heatmapMonth', 'kpiWorkouts'] as const) {
+  for (const count of ['history', 'weeklyWorkouts', 'heatmapWorkouts', 'kpiWorkouts'] as const) {
     expect(shown[count]).toBe((before[count] ?? 0) + 1);
   }
 });

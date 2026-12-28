@@ -1,0 +1,9 @@
+/**
+ * What one screen is on a computer: the Overview fits this viewport without scrolling down. A page
+ * that cannot fit it without clutter raises the element with the owner rather than shrinking it
+ * (design.md, Layout). On a phone the page scrolls down and cards stack.
+ */
+export const ONE_SCREEN = { width: 1440, height: 900 } as const;
+
+/** Rows a long list shows before "Show all (n)". */
+export const VISIBLE_ROWS = 5;
