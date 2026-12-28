@@ -139,8 +139,8 @@ test('the Cardio page shows its personal bests under the pair, in the units of t
   const best = { key: 'running', label: 'Running', length: { by: 'km' as const, value: 5, label: '5 km' }, measure: 'pace' as const, value: 0.3, id: 'oura:r1', name: 'Morning run', day: '2026-12-20', opens: true };
   client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), bests: [best] });
   client.setQueryData(queries.cardioEffort.queryKey, null);
-  client.setQueryData(queries.settings.queryKey, settings);
+  client.setQueryData(queries.settings.queryKey, { ...settings, units: 'lb' });
   const html = render(client, <PageView id="cardio" report={() => {}} />);
   expect(html).toMatch(/<\/div><section class="card cardio" aria-label="Personal bests">/);
-  expect(html).toContain('5:00 /km');
+  expect(html).toContain('8:03 /mi');
 });
