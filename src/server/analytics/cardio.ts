@@ -229,15 +229,31 @@ export const FITNESS_METRICS = [
 export type FitnessMetricId = (typeof FITNESS_METRICS)[number]['id'];
 
 /**
- * A workout's value for a fitness metric, or null when it lacks what the metric needs (a zero
- * counts as missing): output per heartbeat (kJ per bpm), output (kJ), or pace (seconds per metre,
- * lower is faster). The one rule for which workouts a fitness line counts.
+ * Values no person can produce. A workout past one has no value for the metrics that use it, so it
+ * never becomes a best or moves a trend line. Drafts, to tune on real data.
+ * - `maxWatts`: the highest average power (output over duration); output without a duration is kept.
+ * - `maxSpeedMps`: the highest average speed (distance over duration), in metres per second.
+ * - `heartRate`: the average heart rate range, in bpm, that output per heartbeat accepts.
+ */
+export const PLAUSIBLE = { maxWatts: 600, maxSpeedMps: 20, heartRate: { min: 30, max: 230 } } as const;
+
+/**
+ * A workout's value for a fitness metric, or null when it lacks what the metric needs: output per
+ * heartbeat (kJ per bpm), output (kJ), or pace (seconds per metre, lower is faster). A zero or a
+ * physically impossible value counts as missing (`PLAUSIBLE`). The one rule for which workouts a
+ * fitness line, a best or a trend counts, and so the one guard against a bad source value.
  */
 export function metricValue(r: CardioRow, m: FitnessMetricId): number | null {
   const has = (n: number | null): n is number => n !== null && n > 0;
-  if (m === 'perBeat') return has(r.output) && has(r.avgHr) ? r.output / r.avgHr : null;
-  if (m === 'output') return has(r.output) ? r.output : null;
-  return has(r.distanceM) && has(r.durationS) ? r.durationS / r.distanceM : null;
+  // Output is kJ, so kJ × 1000 over seconds is watts.
+  const output = has(r.output) && !(has(r.durationS) && (r.output * 1000) / r.durationS > PLAUSIBLE.maxWatts) ? r.output : null;
+  if (m === 'output') return output;
+  if (m === 'perBeat') {
+    const hr = has(r.avgHr) && r.avgHr >= PLAUSIBLE.heartRate.min && r.avgHr <= PLAUSIBLE.heartRate.max ? r.avgHr : null;
+    return output !== null && hr !== null ? output / hr : null;
+  }
+  if (!has(r.distanceM) || !has(r.durationS) || r.distanceM / r.durationS > PLAUSIBLE.maxSpeedMps) return null;
+  return r.durationS / r.distanceM;
 }
 
 export type FitnessLine = {
@@ -266,8 +282,8 @@ export type FitnessTrend = {
   lines: Record<CardioRangeId, Record<FitnessMetricId, FitnessLine[]>>;
 };
 
-/** The Cardio page: its fitness trend and its personal bests. */
-export type CardioPage = FitnessTrend & { bests: PersonalBest[] };
+/** The Cardio page: its fitness trend and its repeated workouts. */
+export type CardioPage = FitnessTrend & { workouts: RepeatedWorkout[] };
 
 const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
 /** A type's on-screen label: its Settings label (`labels`, by `nameKey`), else its `kindLabel`. */
@@ -329,118 +345,182 @@ export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<st
 }
 
 /**
- * Personal bests' standard lengths and how a workout matches one. Drafts, to tune on real data.
- *
- * - `minutes`: lengths by time; a type's best there is its highest output (kJ).
- * - `km`: lengths by distance; a type's best there is its fastest pace.
- * - `tolerance`: a workout matches a length when within this share of it either side, bounds
- *   included (±10%: 27 to 33 minutes for 30). The windows of these lengths never overlap, so a
- *   workout matches at most one length of each kind.
+ * "Your workouts": what makes workouts the same, and how a row reads. Drafts, to tune on real data.
+ * - `minutes`: lengths by time (Peloton's class lengths). A workout is that length when its duration
+ *   is within `tolerance` of it either side, bounds included (27:00 to 33:00 for 30). The windows
+ *   never overlap, so a workout has at most one length; a duration between them (24 min) has none
+ *   and is in no row. A workout with distance and no output is grouped by its time too, and ranked by pace.
+ * - `minTimes`: attempts a type and length needs before it is a row.
+ * - `trendAttempts`: the trend compares the mean of the newest this-many valued attempts with the
+ *   mean of the this-many before (fewer, half each, when there are not twice as many).
+ * - `steadyPercent`: a trend inside ± this percent is steady.
  */
-export const PERSONAL_BESTS = {
-  minutes: [20, 30, 45, 60],
-  km: [5, 10],
+export const YOUR_WORKOUTS = {
+  minutes: [5, 10, 15, 20, 30, 45, 60, 90],
   tolerance: 0.1,
+  minTimes: 2,
+  trendAttempts: 3,
+  steadyPercent: 2,
 } as const;
 
-/** One personal best: a type's best workout at one standard length. */
-export type PersonalBest = {
-  /** The type's `nameKey`. */
-  key: string;
-  /** The type's label, as the fitness trend's. */
-  label: string;
-  /** The standard length, as `PERSONAL_BESTS` gives it, with its name ('30 min', '5 km'). */
-  length: { by: 'minutes' | 'km'; value: number; label: string };
-  /** What ranks it: output for a time length, pace for a distance length. */
-  measure: 'output' | 'pace';
-  /** Output in kJ (highest wins), or pace in seconds per metre (lowest wins); from `metricValue`. */
-  value: number;
+/** A workout's length: the `YOUR_WORKOUTS.minutes` its duration is within tolerance of, else null. */
+export function lengthOf(r: CardioRow): number | null {
+  const s = r.durationS;
+  if (s === null) return null;
+  return YOUR_WORKOUTS.minutes.find((m) => Math.abs(s - m * 60) <= YOUR_WORKOUTS.tolerance * m * 60) ?? null;
+}
+
+/** What a best is chosen among: a workout with its value at the row's measure. */
+type Valued = { id: string; startedAt: string; value: number };
+
+/**
+ * Whether `a` beats `b` at a measure: higher output or lower pace; on a tie the earlier workout,
+ * then the lower id. The one place the tie rule lives.
+ */
+export function beats(a: Valued, b: Valued, measure: 'output' | 'pace'): boolean {
+  if (a.value !== b.value) return measure === 'output' ? a.value > b.value : a.value < b.value;
+  return a.startedAt < b.startedAt || (a.startedAt === b.startedAt && a.id < b.id);
+}
+
+/** One attempt at a repeated workout. */
+export type Attempt = {
   /** The merged workout's id, which its sheet opens. */
   id: string;
   name: string;
   /** The server-local day it started. */
   day: string;
+  startedAt: string;
+  durationS: number | null;
+  avgHr: number | null;
+  /** Its value at the row's measure (`metricValue`): kJ, or seconds per metre; null without one. */
+  value: number | null;
   /** It has a sheet (`hasSheet`), so its name opens it. */
   opens: boolean;
 };
 
-/** Each standard length: what it is measured by, the workout's actual amount of it, and what ranks it. */
-const LENGTHS = [
-  ...PERSONAL_BESTS.minutes.map((value) => ({
-    length: { by: 'minutes' as const, value, label: `${value} min` },
-    actual: (r: CardioRow) => (r.durationS === null ? null : r.durationS / 60),
-    measure: 'output' as const,
-  })),
-  ...PERSONAL_BESTS.km.map((value) => ({
-    length: { by: 'km' as const, value, label: `${value} km` },
-    actual: (r: CardioRow) => (r.distanceM === null ? null : r.distanceM / 1000),
-    measure: 'pace' as const,
-  })),
-];
+/** One repeated workout: a type at one length, done at least `YOUR_WORKOUTS.minTimes` times. */
+export type RepeatedWorkout = {
+  /** `${type} ${minutes}`. */
+  key: string;
+  /** The type's `nameKey`. */
+  type: string;
+  /** The type's label, as the fitness trend's. */
+  label: string;
+  minutes: number;
+  /** '30 min'. */
+  lengthLabel: string;
+  /** What ranks it: output when any attempt has it, else pace when any has distance, else nothing (no best). */
+  measure: 'output' | 'pace' | null;
+  times: number;
+  /** The whole mean of the attempts' average heart rates; null when none has one. */
+  avgHr: number | null;
+  /** Every attempt, oldest first. */
+  attempts: Attempt[];
+  latest: Attempt;
+  /** The best attempt (`beats`); null without a measure. */
+  best: Attempt | null;
+  /** The best of the attempts before the best was set; null when it was the first valued one. */
+  previousBest: Attempt | null;
+  /** Whole percent change of the newest valued attempts against those before; null with fewer than two. */
+  trend: { change: number; direction: 'better' | 'worse' | 'steady' } | null;
+};
 
-/** Whether an amount is within PERSONAL_BESTS.tolerance of a length, bounds included. */
-const matchesLength = (actual: number, length: number) =>
-  Math.abs(actual - length) <= PERSONAL_BESTS.tolerance * length;
+const byStart = (a: { startedAt: string; id: string }, b: { startedAt: string; id: string }) =>
+  a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+/** The trend of valued attempts, oldest first (`YOUR_WORKOUTS.trendAttempts`, `steadyPercent`). */
+function trendOf(values: readonly number[], measure: 'output' | 'pace'): RepeatedWorkout['trend'] {
+  const k = Math.min(YOUR_WORKOUTS.trendAttempts, Math.floor(values.length / 2));
+  if (k === 0) return null;
+  // metricValue is never 0, so the earlier mean is above 0 and the change is a number.
+  const change = percentChange(mean(values.slice(-k)), mean(values.slice(-2 * k, -k))) ?? 0;
+  if (Math.abs(change) < YOUR_WORKOUTS.steadyPercent) return { change, direction: 'steady' };
+  return { change, direction: change > 0 === (measure === 'output') ? 'better' : 'worse' };
+}
 
 /**
- * Each type's best workout at each standard length (`PERSONAL_BESTS`), from counted cardio rows:
- * the highest output at a time length, the fastest pace at a distance length, each value from
- * `metricValue`, so a workout without it is left out. What a type is ranked by comes from its
- * workouts' data, never its source or name: one with output and distance can have both. On a tie
- * the earlier workout keeps the record, then the lower id. Types most counted workouts first, then
- * by label; within a type, time lengths then distance lengths, each shortest first. A length no
- * workout matches has no entry.
+ * "Your workouts" from counted cardio rows: one row per type (`nameKey`) and length (`lengthOf`)
+ * done at least `YOUR_WORKOUTS.minTimes` times, with every attempt, the latest, the best and the
+ * best before it (`beats` on `metricValue`, so an impossible value is never a best), and the trend.
+ * `type`, a `nameKey`, keeps one type; null keeps all. `opens` says, by merged id, whether a workout
+ * has a sheet. Most done first, then the latest newest, then by label, then shortest.
  */
-export function personalBests(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>): Omit<PersonalBest, 'opens'>[] {
-  const counts = new Map<string, number>();
-  for (const r of rows) counts.set(nameKey(r.kind), (counts.get(nameKey(r.kind)) ?? 0) + 1);
-  // By type, then by its position in LENGTHS: the record holder and its value.
-  const best = new Map<string, Map<number, { r: CardioRow; value: number }>>();
+export function yourWorkouts(
+  rows: readonly CardioRow[],
+  labels: ReadonlyMap<string, string>,
+  opens: (id: string) => boolean,
+  type: string | null = null,
+): RepeatedWorkout[] {
+  const groups = new Map<string, { type: string; minutes: number; rows: CardioRow[] }>();
   for (const r of rows) {
-    LENGTHS.forEach((l, slot) => {
-      const actual = l.actual(r);
-      const value = metricValue(r, l.measure);
-      if (actual === null || value === null || !matchesLength(actual, l.length.value)) return;
-      const type = best.get(nameKey(r.kind)) ?? new Map<number, { r: CardioRow; value: number }>();
-      best.set(nameKey(r.kind), type);
-      const kept = type.get(slot);
-      const tie = kept !== undefined && value === kept.value;
-      if (
-        !kept ||
-        (l.measure === 'output' ? value > kept.value : value < kept.value) ||
-        (tie && (r.startedAt < kept.r.startedAt || (r.startedAt === kept.r.startedAt && r.id < kept.r.id)))
-      ) {
-        type.set(slot, { r, value });
-      }
-    });
+    const key = nameKey(r.kind);
+    const minutes = lengthOf(r);
+    if (minutes === null || (type !== null && key !== type)) continue;
+    const group = groups.get(`${key} ${minutes}`) ?? { type: key, minutes, rows: [] };
+    group.rows.push(r);
+    groups.set(`${key} ${minutes}`, group);
   }
-  return [...best]
-    .map(([key, type]) => ({ key, type, label: typeLabel([...type.values()][0]?.r.kind ?? key, labels) }))
-    .sort((a, b) => (counts.get(b.key) ?? 0) - (counts.get(a.key) ?? 0) || a.label.localeCompare(b.label))
-    .flatMap(({ key, type, label }) =>
-      LENGTHS.flatMap((l, slot) => {
-        const kept = type.get(slot);
-        if (!kept) return [];
-        const { r, value } = kept;
-        return [{ key, label, length: l.length, measure: l.measure, value, id: r.id, name: displayName(r.name, r.kind), day: dayOf(r) }];
-      }),
+  return [...groups]
+    .flatMap(([key, g]): RepeatedWorkout[] => {
+      if (g.rows.length < YOUR_WORKOUTS.minTimes) return [];
+      const sorted = [...g.rows].sort(byStart);
+      const measure = (['output', 'pace'] as const).find((m) => sorted.some((r) => metricValue(r, m) !== null)) ?? null;
+      const attempts = sorted.map(
+        (r): Attempt => ({
+          id: r.id,
+          name: displayName(r.name, r.kind),
+          day: dayOf(r),
+          startedAt: r.startedAt,
+          durationS: r.durationS,
+          avgHr: r.avgHr,
+          value: measure === null ? null : metricValue(r, measure),
+          opens: opens(r.id),
+        }),
+      );
+      const latest = attempts.at(-1);
+      if (!latest) return [];
+      const valued = attempts.filter((a): a is Attempt & Valued => a.value !== null);
+      const bestOf = (as: (Attempt & Valued)[]) =>
+        measure === null ? null : as.reduce<(Attempt & Valued) | null>((b, a) => (b === null || beats(a, b, measure) ? a : b), null);
+      const best = bestOf(valued);
+      const hrs = attempts.flatMap((a) => (a.avgHr !== null && a.avgHr > 0 ? [a.avgHr] : []));
+      return [
+        {
+          key,
+          type: g.type,
+          label: typeLabel(g.rows[0]?.kind ?? g.type, labels),
+          minutes: g.minutes,
+          lengthLabel: `${g.minutes} min`,
+          measure,
+          times: attempts.length,
+          avgHr: hrs.length === 0 ? null : Math.round(mean(hrs)),
+          attempts,
+          latest,
+          best,
+          previousBest: best === null ? null : bestOf(valued.slice(0, valued.indexOf(best))),
+          trend: measure === null ? null : trendOf(valued.map((a) => a.value), measure),
+        },
+      ];
+    })
+    .sort(
+      (a, b) =>
+        b.times - a.times ||
+        b.latest.startedAt.localeCompare(a.latest.startedAt) ||
+        a.label.localeCompare(b.label) ||
+        a.minutes - b.minutes,
     );
 }
 
 /**
  * The Cardio page, from every counted cardio record of the connected sources: the fitness trend
- * (whose lines keep to their ranges) and the personal bests, over all time. `opens` says, by
+ * (whose lines keep to their ranges) and the repeated workouts, over all time. `opens` says, by
  * merged id, whether a workout has a sheet (`opensSheet` in workouts.ts).
  */
 export function cardioPage(db: Database, connected: readonly SourceId[], now: Date): CardioPage {
   const labels = new Map(workoutKinds(db, connected).map((k) => [k.key, k.label]));
-  // From the start ('' sorts before every time): bests are all time; the trend keeps to its ranges.
+  // From the start ('' sorts before every time): repeated workouts are all time; the trend keeps to its ranges.
   const rows = cardioRows(db, connected, '');
-  const opens = opensSheet(db, connected);
-  return {
-    ...cardioFigures(rows, labels, localDate(now)),
-    bests: personalBests(rows, labels).map((b) => ({ ...b, opens: opens(b.id) })),
-  };
+  return { ...cardioFigures(rows, labels, localDate(now)), workouts: yourWorkouts(rows, labels, opensSheet(db, connected)) };
 }
 
 /** Calendar days in a body signal's trailing mean, the day itself included. A draft, to tune on real data. */
