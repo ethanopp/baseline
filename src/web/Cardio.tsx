@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type CardioPage, type CardioRangeId, FITNESS_METRICS, type FitnessMetricId } from '../server/analytics/cardio';
+import { type CardioRangeId, FITNESS_METRICS, type FitnessMetricId, type FitnessTrend } from '../server/analytics/cardio';
 import { seriesTone } from './chart';
 import { SeriesPills, toggleShown } from './SeriesPills';
 import { TrendChart } from './TrendChart';
@@ -14,7 +14,7 @@ const NEEDS: Record<FitnessMetricId, string> = {
 const percent = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n)}%`;
 
 export type CardioViewProps = {
-  data: CardioPage;
+  data: FitnessTrend;
   range: CardioRangeId;
   metric: FitnessMetricId;
   /** The keys of the types the person has hidden. */
@@ -77,7 +77,7 @@ export function CardioView({ data, range: rangeId, metric, hidden, onRange, onMe
 }
 
 /** The fitness trend with its chosen range, metric and hidden types, which only change what is shown. */
-export function Cardio({ data }: { data: CardioPage }) {
+export function Cardio({ data }: { data: FitnessTrend }) {
   const [range, setRange] = useState<CardioRangeId>('90d');
   const [metric, setMetric] = useState<FitnessMetricId>('perBeat');
   // Hidden rather than shown, so a type that appears on switching range is shown.

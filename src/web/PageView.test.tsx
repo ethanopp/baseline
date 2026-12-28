@@ -28,7 +28,7 @@ const EXPECTED: Record<PageId, string[]> = {
   // `movement` is asked for once the list names one to show.
   movements: ['effortByMovement', 'movement', 'movements', 'settings'],
   strength: ['settings', 'strength'],
-  cardio: ['cardio', 'cardioEffort'],
+  cardio: ['cardio', 'cardioEffort', 'settings'],
   workouts: ['settings', 'workouts'],
 };
 
@@ -120,14 +120,27 @@ test('with no source connected the Overview points to Settings', () => {
 
 test("the Cardio page shows the fitness trend beside the Overview's weekly effort card, from the same cached read", () => {
   const client = createQueryClient();
-  client.setQueryData(queries.cardio.queryKey, cardioFigures([], new Map(), '2026-12-27'));
+  client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), bests: [] });
   client.setQueryData(queries.cardioEffort.queryKey, { weeks: [], needsMaxHeartRate: true });
   const html = render(client, <PageView id="cardio" report={() => {}} />);
   expect(html).toMatch(/^<div class="card-pair"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">/);
+  // With no qualifying workout the personal bests are absent.
+  expect(html).not.toContain('Personal bests');
 
   // As on the Overview, the effort card is absent when the server says it has nothing to show.
   client.setQueryData(queries.cardioEffort.queryKey, null);
   const without = render(client, <PageView id="cardio" report={() => {}} />);
   expect(without).toContain('aria-label="Fitness trend"');
   expect(without).not.toContain('Cardio effort');
+});
+
+test('the Cardio page shows its personal bests under the pair, in the units of the settings', () => {
+  const client = createQueryClient();
+  const best = { key: 'running', label: 'Running', length: { by: 'km' as const, value: 5, label: '5 km' }, measure: 'pace' as const, value: 0.3, id: 'oura:r1', name: 'Morning run', day: '2026-12-20', opens: true };
+  client.setQueryData(queries.cardio.queryKey, { ...cardioFigures([], new Map(), '2026-12-27'), bests: [best] });
+  client.setQueryData(queries.cardioEffort.queryKey, null);
+  client.setQueryData(queries.settings.queryKey, { ...settings, units: 'lb' });
+  const html = render(client, <PageView id="cardio" report={() => {}} />);
+  expect(html).toMatch(/<\/div><section class="card cardio" aria-label="Personal bests">/);
+  expect(html).toContain('8:03 /mi');
 });

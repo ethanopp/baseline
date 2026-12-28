@@ -585,6 +585,42 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+/* Personal bests: type and length, value, then the workout's name and date; wraps on a phone. */
+.cardio-bests {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cardio-bests li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.cardio-best-what {
+  flex: 1 1 10em;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.cardio-best-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.cardio-best-when {
+  display: flex;
+  flex: 1 1 12em;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .chip {
   min-width: 2.5em;
   padding: 2px 8px;
