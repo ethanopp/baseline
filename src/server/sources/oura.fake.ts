@@ -73,7 +73,7 @@ export function fakeOura(opts: FakeOuraOptions = {}) {
     average_hrv: 40 + (i % 8),
     total_sleep_duration: 27_000,
   }));
-  // On the newest day, a shorter second long sleep and a nap, both lower: neither is that night's.
+  // On the newest day, a shorter second long sleep and a longer nap, both lower: neither is that night's.
   state.collections.sleep?.push({
     id: `sleep-${FAKE_OURA_LAST_DAY}-short`,
     day: FAKE_OURA_LAST_DAY,
@@ -89,7 +89,8 @@ export function fakeOura(opts: FakeOuraOptions = {}) {
     type: 'late_nap',
     lowest_heart_rate: 45,
     average_hrv: 70,
-    total_sleep_duration: 1800,
+    // Longer than the night's long sleep, so only its type keeps it out.
+    total_sleep_duration: 40_000,
   });
 
   state.collections.workout = [
