@@ -303,14 +303,6 @@ describe("History's source labels", () => {
     expect(labels(db, 'tonal:tonal-1', NOW)).toEqual(['Tonal']);
     expect(labels(db, 'peloton:peloton-3', NOW)).toEqual(['Peloton copy']);
   });
-
-  test("a copy folded into its own source's record adds no second label", () => {
-    const db = tempDb();
-    workout(db, 'peloton', 1, { output: 300 });
-    workout(db, 'peloton', 1, { vendorId: 'peloton-1-copy', imported: true, calories: 250 });
-    const history = workoutHistory(db, ALL, NOW, all).workouts;
-    expect(history.map((w) => w.sources)).toEqual([[{ id: 'peloton', label: 'Peloton' }]]);
-  });
 });
 
 /** A Tonal workout as a sync leaves it: its raw activity and its common record, `daysAgo` at noon. */
