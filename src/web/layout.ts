@@ -5,6 +5,12 @@
  */
 export const ONE_SCREEN = { width: 1440, height: 900 } as const;
 
+/**
+ * The owner's large window (PRD, Screen use and chart fixes): the Overview fills it, as wide and as
+ * tall, with no empty bottom or sides.
+ */
+export const LARGE_SCREEN = { width: 2000, height: 1650 } as const;
+
 /** Rows a long list shows before "Show all (n)". */
 export const VISIBLE_ROWS = 5;
 

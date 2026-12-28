@@ -149,7 +149,7 @@ describe('the muscle load card', () => {
       expect(body).not.toContain('nowrap');
     }
     expect(css).toMatch(/\.muscle-figures\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
-    expect(html).toMatch(/<svg class="muscle-figure" viewBox="0 0 100 210" width="100%"/);
+    expect(html).toMatch(/<svg class="muscle-figure" viewBox="0 0 100 210"[^>]* width="100%"/);
     expect(html).not.toContain('style=');
   });
 });

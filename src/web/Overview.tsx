@@ -49,12 +49,12 @@ type Slots = {
 
 /**
  * The shared home, built from measures: the KPI bar (Latest), the activity card with the last 30
- * days' tiles beside the heatmap, then the soreness and cardio pair. A part with nothing to show is
- * absent. Sources connect and sync in Settings.
+ * days' tiles beside the heatmap, then the soreness and cardio pair, which takes the rest of the
+ * window's height on a computer. A part with nothing to show is absent. Sources connect and sync in Settings.
  */
 export function OverviewLayout({ kpis, activity, soreness, cardio }: Slots) {
   return (
-    <>
+    <div className="overview">
       {kpis}
       {activity}
       {(soreness || cardio) && (
@@ -63,7 +63,7 @@ export function OverviewLayout({ kpis, activity, soreness, cardio }: Slots) {
           {cardio}
         </div>
       )}
-    </>
+    </div>
   );
 }
 

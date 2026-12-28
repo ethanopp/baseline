@@ -253,12 +253,12 @@ Owner approved a mock-up on 2026-12-27. It replaces the Cardio lines in Visual r
 
 Owner's review of the running app on a large screen, 2026-12-28. Where this differs from an earlier line, this section wins.
 
-- [ ] Overview uses the whole screen: on a large window its width and card heights grow with it instead of leaving the bottom and sides empty; smaller screens still scroll and phones still stack.
-- [ ] Every chart fills the width of its card, the cardio effort line chart in particular.
-- [ ] Body page: two charts per row (weight with body fat, muscle mass with bone mass), one per row on a phone.
-- [ ] Movements page: the Movements list and Effort by movement are one card with one row per movement holding both sets of figures; a movement without effort data keeps its row.
-- [ ] Every chart on every page shows its values on hover (a tap on touch screens, focus with the keyboard), without needing a click. Clicking keeps doing what it does today.
-- [ ] The activity heatmap labels every month in view, including January at the start of the range.
+- [x] Overview uses the whole screen: on a large window its width and card heights grow with it instead of leaving the bottom and sides empty; smaller screens still scroll and phones still stack.
+- [x] Every chart fills the width of its card, the cardio effort line chart in particular.
+- [x] Body page: two charts per row (weight with body fat, muscle mass with bone mass), one per row on a phone.
+- [x] Movements page: the Movements list and Effort by movement are one card with one row per movement holding both sets of figures; a movement without effort data keeps its row.
+- [x] Every chart on every page shows its values on hover (a tap on touch screens, focus with the keyboard), without needing a click. Clicking keeps doing what it does today.
+- [x] The activity heatmap labels every month in view, including January at the start of the range.
 
 ### Which source each workout came from (before Phase 8)
 

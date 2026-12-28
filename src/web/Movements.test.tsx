@@ -2,18 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import type { EffortByMovement, MovementEffort } from '../server/analytics/effort-by-movement';
-import { EFFORT_VISIBLE_ROWS, EFFORT_WINDOW_DAYS } from '../server/analytics/effort-zones';
+import { EFFORT_WINDOW_DAYS } from '../server/analytics/effort-zones';
 import type { MovementProgress, MovementRow } from '../server/analytics/movements';
 import type { Units } from '../server/settings';
-import {
-  EffortByMovementCard,
-  type MovementFilter,
-  MovementList,
-  MovementsPage,
-  NO_MUSCLE,
-  matchingEffort,
-  visibleMovements,
-} from './Movements';
+import { type MovementFilter, MovementList, MovementsPage, NO_MUSCLE, movementLines, visibleMovements } from './Movements';
 
 const BENCH: MovementRow = {
   id: 'bench',
@@ -96,10 +88,21 @@ function page(
   );
 }
 
-const list = (filter: Partial<MovementFilter>, units: Units = 'kg') =>
+const list = (filter: Partial<MovementFilter>, effort: EffortByMovement | null = null) =>
   renderToString(
-    <MovementList movements={LIST} filter={{ ...ALL, ...filter }} onFilter={() => {}} selected={null} onSelect={() => {}} units={units} />,
+    <MovementList
+      movements={LIST}
+      effort={effort}
+      filter={{ ...ALL, ...filter }}
+      onFilter={() => {}}
+      selected={null}
+      onSelect={() => {}}
+      units="kg"
+    />,
   );
+/** The ids a filter shows, from the list's rows and no effort. */
+const visible = (filter: MovementFilter, movements: MovementRow[] = LIST) =>
+  visibleMovements(movementLines(movements, null), filter).map((m) => m.id);
 
 /** The text of the page: tags dropped, entities decoded. */
 const text = (html: string) =>
@@ -139,24 +142,24 @@ describe('the movement list', () => {
   });
 
   test('search narrows the list, by name in any case, or by id when there is no name', () => {
-    expect(visibleMovements(LIST, { ...ALL, search: 'BEN' }).map((m) => m.id)).toEqual(['row', 'bench']);
-    expect(visibleMovements(LIST, { ...ALL, search: ' press ' }).map((m) => m.id)).toEqual(['bench']);
-    expect(visibleMovements(LIST, { ...ALL, search: 'squat' }).map((m) => m.id)).toEqual(['mv-squat']);
+    expect(visible({ ...ALL, search: 'BEN' })).toEqual(['row', 'bench']);
+    expect(visible({ ...ALL, search: ' press ' })).toEqual(['bench']);
+    expect(visible({ ...ALL, search: 'squat' })).toEqual(['mv-squat']);
     expect(rows(list({ search: 'press' }))).toHaveLength(1);
     expect(text(list({ search: 'deadlift' }))).toContain('No movements match');
   });
 
   test('the muscle filter matches any of a movement\'s groups, and "No muscle group" those without', () => {
-    expect(visibleMovements(LIST, { ...ALL, muscle: 'Triceps' }).map((m) => m.id)).toEqual(['bench']);
-    expect(visibleMovements(LIST, { ...ALL, muscle: NO_MUSCLE }).map((m) => m.id)).toEqual(['mv-squat']);
+    expect(visible({ ...ALL, muscle: 'Triceps' })).toEqual(['bench']);
+    expect(visible({ ...ALL, muscle: NO_MUSCLE })).toEqual(['mv-squat']);
     const options = [...list({}).matchAll(/<option[^>]*>([^<]+)</g)].map((m) => m[1]);
     expect(options).toEqual(['All muscles', 'Back', 'Chest', 'Triceps', 'No muscle group', 'Recently trained', 'Name']);
     expect(rows(list({ muscle: 'Back' }))).toHaveLength(1);
   });
 
   test('sorted by most recently trained, or by name', () => {
-    expect(visibleMovements([BENCH, ROW, SQUAT], ALL).map((m) => m.id)).toEqual(['mv-squat', 'row', 'bench']);
-    expect(visibleMovements(LIST, { ...ALL, sort: 'name' }).map((m) => m.id)).toEqual(['bench', 'row', 'mv-squat']);
+    expect(visible(ALL, [BENCH, ROW, SQUAT])).toEqual(['mv-squat', 'row', 'bench']);
+    expect(visible({ ...ALL, sort: 'name' })).toEqual(['bench', 'row', 'mv-squat']);
   });
 
   test('the chosen movement is marked', () => {
@@ -253,13 +256,10 @@ test('at 390 px wide: list and chart stack, rows wrap and nothing sets a width w
     expect(body).not.toContain('nowrap');
   }
   expect(page(BENCH_PROGRESS)).not.toContain('style=');
-  // Effort by movement spans the row; its header wraps and its bar can shrink. Its only inline widths are percents.
-  expect(rule('.effort-card')).toContain('grid-column: 1 / -1');
-  expect(rule('.effort-head')).toContain('flex-wrap: wrap');
-  for (const selector of ['.effort-card', '.effort-head', '.effort-row', '.effort-bar']) expect(rule(selector)).toContain('min-width: 0');
-  for (const [, width] of renderToString(<EffortByMovementCard effort={EFFORT} />).matchAll(/style="width:([^"]*)"/g)) {
-    expect(width).toMatch(/^[\d.]+%$/);
-  }
+  // A row's effort wraps under its name, and its only inline widths are percents.
+  expect(rule('.movement-effort-text')).toContain('flex-wrap: wrap');
+  for (const selector of ['.movement-effort', '.effort-bar']) expect(rule(selector)).toContain('min-width: 0');
+  for (const [, width] of page(null, { effort: EFFORT }).matchAll(/style="width:([^"]*)"/g)) expect(width).toMatch(/^[\d.]+%$/);
 });
 
 const effortRow = (id: string, name: string | null, zones: { easy: number; optimal: number; max: number }, roomToPush = false): MovementEffort => ({
@@ -270,71 +270,98 @@ const effortRow = (id: string, name: string | null, zones: { easy: number; optim
   ...zones,
   roomToPush,
 });
+/** Effort for Bench Press and the unnamed squat, none for Bent Over Row, and Plank, which has effort but no best value. */
 const EFFORT: EffortByMovement = {
   since: '2026-06-01',
   movements: [
     effortRow('bench', 'Bench Press', { easy: 7, optimal: 4, max: 1 }, true),
-    effortRow('row', 'Bent Over Row', { easy: 0, optimal: 3, max: 0 }),
+    effortRow('plank', 'Plank', { easy: 0, optimal: 3, max: 0 }),
     effortRow('mv-squat', null, { easy: 1, optimal: 1, max: 1 }),
   ],
 };
-/** More movements than are shown before "Show all". */
-const MANY: EffortByMovement = {
-  since: '2026-06-01',
-  movements: Array.from({ length: EFFORT_VISIBLE_ROWS + 2 }, (_, i) => effortRow(`mv-${i}`, `Move ${i}`, { easy: 1, optimal: 1, max: 1 })),
-};
-const effortCard = (html: string) => html.slice(html.indexOf('aria-label="Effort by movement"'));
-/** Each effort row's text, in order. */
-const effortRows = (html: string) => html.split('<li class="effort-row">').slice(1).map(text);
+/** Each list row's text by its movement's name. */
+const rowByName = (html: string) => Object.fromEntries(rows(html).map((r) => [r.trim().split(' ').slice(0, 2).join(' '), r]));
 
-describe('effort by movement', () => {
-  test('absent when the server has nothing to show', () => {
-    expect(page(BENCH_PROGRESS)).not.toContain('Effort by movement');
+describe('effort in the movement rows', () => {
+  test('one line per movement: both parts together, a best without effort, effort without a best', () => {
+    const lines = movementLines(LIST, EFFORT);
+    expect(lines.map((l) => [l.id, l.row?.id ?? null, l.effort?.id ?? null])).toEqual([
+      ['mv-squat', 'mv-squat', 'mv-squat'],
+      ['row', 'row', null],
+      ['bench', 'bench', 'bench'],
+      ['plank', null, 'plank'],
+    ]);
+    expect(lines.find((l) => l.id === 'plank')?.name).toBe('Plank');
+    expect(movementLines(LIST, null).every((l) => l.effort === null)).toBe(true);
   });
 
-  test("on the page, saying it is Tonal's estimate of reps left over the window", () => {
-    const t = text(effortCard(page(BENCH_PROGRESS, { effort: EFFORT })));
-    expect(t).toContain('Effort by movement');
+  test('one card, Movements, and no separate Effort by movement card', () => {
+    const html = page(BENCH_PROGRESS, { effort: EFFORT });
+    expect(html.match(/aria-label="Movements"/g)).toHaveLength(1);
+    expect(html).not.toContain('Effort by movement');
+    expect(html.match(/<section/g)).toHaveLength(2);
+  });
+
+  test("a row with effort holds its best and its effort figures; the tag only where the server set it", () => {
+    const r = rowByName(page(null, { effort: EFFORT }));
+    expect(r['Bench Press']).toContain('60.0 kg');
+    expect(r['Bench Press']).toContain('Est. 1RM · Jun 5');
+    expect(r['Bench Press']).toContain('Easy 58% · Optimal 33% · Max 8%');
+    expect(r['Bench Press']).toContain('3 sessions · 12 sets');
+    expect(r['Bench Press']).toContain('Room to push');
+    expect(r['Movement mv-squat']).toContain('80.0 kg');
+    expect(r['Movement mv-squat']).toContain('Easy 33% · Optimal 33% · Max 33%');
+    expect(r['Movement mv-squat']).not.toContain('Room to push');
+  });
+
+  test('a row without effort keeps its best and shows no effort', () => {
+    const r = rowByName(page(null, { effort: EFFORT }));
+    expect(r['Bent Over']).toContain('45.0 kg');
+    expect(r['Bent Over']).not.toContain('Easy');
+    expect(r['Bent Over']).not.toContain('session');
+  });
+
+  test('a movement with effort and no best has a row that is not a button, with a dash for its best', () => {
+    const html = page(null, { effort: EFFORT });
+    const plank = html.split('<li>').find((li) => li.includes('Plank')) ?? '';
+    expect(plank).not.toContain('<button');
+    expect(text(plank)).toContain('—');
+    expect(text(plank)).toContain('Easy 0% · Optimal 100% · Max 0%');
+    // It has no muscle group, and it comes last in Recently trained.
+    expect(rows(html).at(-1)).toContain('Plank');
+    expect(visibleMovements(movementLines(LIST, EFFORT), { ...ALL, muscle: NO_MUSCLE }).map((l) => l.id)).toEqual(['mv-squat', 'plank']);
+  });
+
+  test('search, the muscle filter and the sort apply to the merged rows', () => {
+    const ids = (filter: Partial<MovementFilter>) => visibleMovements(movementLines(LIST, EFFORT), { ...ALL, ...filter }).map((l) => l.id);
+    expect(ids({ search: 'PLA' })).toEqual(['plank']);
+    expect(ids({ search: 'mv-squat' })).toEqual(['mv-squat']);
+    expect(ids({ muscle: 'Chest' })).toEqual(['bench']);
+    expect(ids({ sort: 'name' })).toEqual(['bench', 'row', 'mv-squat', 'plank']);
+    expect(rows(list({ search: 'plank' }, EFFORT))).toHaveLength(1);
+  });
+
+  test("the note says it is Tonal's estimate of reps left over the window, only with effort", () => {
+    const t = text(page(BENCH_PROGRESS, { effort: EFFORT }));
     expect(t).toContain(`Tonal's estimate of reps left in each set (reps in reserve), last ${EFFORT_WINDOW_DAYS} days`);
     expect(t).toContain('Warm-up sets and sets without an estimate are left out');
+    expect(text(page(BENCH_PROGRESS))).not.toContain('reps in reserve');
   });
 
-  test('each row: name, the tag only where the server set it, counts, the bar and its percentages', () => {
-    const r = effortRows(effortCard(page(null, { effort: EFFORT })));
-    expect(r).toHaveLength(3);
-    expect(r[0]).toContain('Bench Press Room to push 3 sessions · 12 sets');
-    expect(r[0]).toContain('Easy 58% · Optimal 33% · Max 8%');
-    expect(r[1]).not.toContain('Room to push');
-    expect(r[1]).toContain('Easy 0% · Optimal 100% · Max 0%');
-    expect(r[2]).toContain('Movement mv-squat');
-    expect(r[2]).not.toContain('Room to push');
-  });
-
-  test('the bar: one segment per zone with sets, sized by its share, and labelled with the shares', () => {
-    const html = renderToString(<EffortByMovementCard effort={EFFORT} />);
-    const bars = html.split('class="effort-bar"').slice(1).map((b) => b.slice(0, b.indexOf('</div>')));
-    expect(bars[0]).toContain('aria-label="Bench Press: Easy 58% · Optimal 33% · Max 8%"');
-    expect([...(bars[0] ?? '').matchAll(/class="effort-(\w+)" style="width:([\d.]+)%"/g)].map((m) => [m[1], Number(m[2])])).toEqual([
+  test('the bar: one segment per zone with sets, sized by its share, hidden from screen readers as the words say it', () => {
+    const html = page(null, { effort: EFFORT });
+    const bars = html.split('class="effort-bar"').slice(1).map((b) => b.slice(0, b.indexOf('</span></span>') + 7));
+    expect(bars).toHaveLength(3);
+    expect(html).toContain('class="effort-bar" aria-hidden="true"');
+    const squat = bars[0] ?? '';
+    const bench = bars[1] ?? '';
+    expect([...bench.matchAll(/class="effort-(\w+)" style="width:([\d.]+)%"/g)].map((m) => [m[1], Number(m[2])])).toEqual([
       ['easy', (7 / 12) * 100],
       ['optimal', (4 / 12) * 100],
       ['max', (1 / 12) * 100],
     ]);
-    expect([...(bars[1] ?? '').matchAll(/class="effort-(\w+)"/g)].map((m) => m[1])).toEqual(['optimal']);
-  });
-
-  test(`the first ${EFFORT_VISIBLE_ROWS} rows, then all after "Show all"`, () => {
-    const html = renderToString(<EffortByMovementCard effort={MANY} />);
-    expect(effortRows(html)).toHaveLength(EFFORT_VISIBLE_ROWS);
-    expect(text(html)).toContain(`Show all (${MANY.movements.length})`);
-    expect(text(renderToString(<EffortByMovementCard effort={EFFORT} />))).not.toContain('Show all');
-  });
-
-  test('search filters by name, any case, falling back to the id label', () => {
-    const ids = (search: string) => matchingEffort(EFFORT.movements, search).map((m) => m.id);
-    expect(ids('BENCH')).toEqual(['bench']);
-    expect(ids(' b ')).toEqual(['bench', 'row']);
-    expect(ids('mv-squat')).toEqual(['mv-squat']);
-    expect(matchingEffort(EFFORT.movements, 'deadlift')).toEqual([]);
-    expect(matchingEffort(MANY.movements, 'move 1')).toHaveLength(1);
+    expect([...squat.matchAll(/class="effort-(\w+)"/g)].map((m) => m[1])).toEqual(['easy', 'optimal', 'max']);
+    const plank = bars[2] ?? '';
+    expect([...plank.matchAll(/class="effort-(\w+)"/g)].map((m) => m[1])).toEqual(['optimal']);
   });
 });

@@ -129,7 +129,15 @@ export function BodyFigure({
     }
   };
   return (
-    <svg className="muscle-figure" viewBox="0 0 100 210" width="100%" role="group" aria-label={`${view === 'front' ? 'Front' : 'Back'} of the body`}>
+    <svg
+      className="muscle-figure"
+      viewBox="0 0 100 210"
+      // Held to the top when its box is taller than its shape (the Overview's figures fill their card).
+      preserveAspectRatio="xMidYMin meet"
+      width="100%"
+      role="group"
+      aria-label={`${view === 'front' ? 'Front' : 'Back'} of the body`}
+    >
       <Paths shape={BODY} className="body" />
       {muscles.map((m) => {
         const shape = SHAPES[m.id][view];

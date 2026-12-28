@@ -44,9 +44,28 @@ body {
   min-width: 0;
 }
 
-/* The Overview's frame grows with the screen, so its three shelves fit one screen (design.md, Layout). */
+/* The Overview's and the Cardio page's frame is the whole window, as wide and at least as tall
+   (design.md, Layout). */
 .page.wide {
-  max-width: 1600px;
+  max-width: none;
+  min-height: 100dvh;
+}
+
+/* The Overview fills the window's height: its last row, the soreness and cardio pair, takes what the
+   other rows leave (at least 400 px), and each card's chart or figure grows into it. On a phone
+   nothing stretches and the cards stack. */
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (min-width: 600px) {
+  .overview > .card-pair {
+    flex: 1 1 400px;
+  }
 }
 
 .topbar {
@@ -434,7 +453,7 @@ button:disabled {
   min-width: 0;
 }
 
-/* The cardio cards: everything shrinks to the card, and the chart scales by its viewBox. */
+/* The cardio cards: everything shrinks to the card, and the chart draws at its box's size. */
 .cardio {
   display: flex;
   flex-direction: column;
@@ -513,14 +532,22 @@ button:disabled {
   font-size: 0.9rem;
 }
 
-.cardio-chart {
-  display: block;
-  height: auto;
+/* The effort chart takes its box's size, so its svg sits over the box rather than sizing it: 150 px
+   high, and on the Overview whatever height its card has left. */
+.cardio-chart-box {
+  height: 150px;
 }
 
-/* On the Overview the chart's height is capped and its drawing letterboxed, so the axis text keeps its size. */
-.page.wide .cardio-chart {
-  max-height: 190px;
+.overview .cardio-chart-box {
+  flex: 1 1 150px;
+  height: auto;
+  min-height: 150px;
+}
+
+.cardio-chart {
+  position: absolute;
+  inset: 0;
+  display: block;
 }
 
 .cardio-chart .grid {
@@ -696,10 +723,31 @@ button:disabled {
   max-height: 320px;
 }
 
-/* On the Overview the figures are smaller, letterboxed by their viewBox, with the level tags beside
-   them on a computer and below them on a phone. */
-.page.wide .muscle-figure {
+/* On the Overview the figures are smaller on a phone, letterboxed by their viewBox. On a computer
+   they take the card's height that is left, at least 160 px, kept in shape by their viewBox and held
+   to the top; their own size never sizes the card (contain), so the card follows its row. The level
+   tags sit beside them on a wide card and below them otherwise. */
+.overview .muscle-figure {
   max-height: 260px;
+}
+
+@media (min-width: 600px) {
+  .overview .muscle-body {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .overview .muscle-figures {
+    flex: 1 1 0;
+    align-self: stretch;
+    min-height: 160px;
+    contain: size;
+  }
+
+  .overview .muscle-figure {
+    height: 100%;
+    max-height: none;
+  }
 }
 
 @media (min-width: 1240px) {
@@ -1439,6 +1487,7 @@ button:disabled {
 /* The grid, with the last 30 days' tiles beside it on a computer; above it when the card is narrower,
    in two columns on a phone. The DOM order stays grid first. */
 .heatmap-body {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -1489,9 +1538,10 @@ button:disabled {
 }
 
 .heatmap-grid {
-  /* Fills the card; scrolls inside it only when the card is narrower than 52 eleven-pixel weeks. */
+  /* Fills the card, its days growing with it; scrolls inside it only when the card is narrower than
+     52 eleven-pixel weeks. */
   display: grid;
-  grid-template-columns: 14px repeat(52, minmax(11px, 18px));
+  grid-template-columns: 14px repeat(52, minmax(11px, 1fr));
   justify-content: start;
   grid-template-rows: 16px repeat(7, auto);
   gap: 3px;
@@ -1931,44 +1981,22 @@ button:disabled {
   font-size: 0.8rem;
 }
 
-/* Effort by movement: the whole row under the list and chart; one segmented bar per movement. */
-.effort-card {
-  grid-column: 1 / -1;
+/* A movement's effort under its name in the Movements card: the bar across the row, then its
+   shares, counts and tag, which wrap on a phone. */
+.movement-effort {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-.effort-card p {
-  margin: 0;
-}
-
-.effort-row {
-  display: flex;
+  flex: 1 1 100%;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  padding: 10px 8px;
 }
 
-/* The counts sit at the right, and drop under the name when there is no room (390 px). */
-.effort-head {
+.movement-effort-text {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: baseline;
   gap: 4px 12px;
   min-width: 0;
-}
-
-.effort-head .movement-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .effort-tag {
@@ -2197,11 +2225,6 @@ button:disabled {
 }
 
 
-/* On the Cardio page the effort chart is letterboxed lower, so the middle row fits one screen. */
-.cardio-page .cardio-middle .cardio-chart {
-  max-height: 150px;
-}
-
 /* Body signals in a quarter card: each signal's name over its change on the left, its value on the
    right, then its chart across the card. */
 .cardio-page .body-card {
@@ -2294,4 +2317,76 @@ button:disabled {
   .cardio-bottom .your-workouts-times {
     order: 2;
   }
+}
+
+/* Every chart sits in a box that is as wide as its card; it draws at the box's measured size, and
+   its tip floats over it. A sideways drag on a touch screen moves the tip; up and down still scroll. */
+.chart-box {
+  position: relative;
+  min-width: 0;
+}
+
+.chart-box svg {
+  touch-action: pan-y;
+}
+
+.chart-box svg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A chart point's values: just above the point, never taking the pointer. */
+.chart-tip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: 220px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+.chart-tip[hidden] {
+  display: none;
+}
+
+.chart-tip-title {
+  color: var(--muted);
+}
+
+.chart-guide line {
+  stroke: var(--muted);
+  stroke-opacity: 0.5;
+}
+
+.chart-guide circle {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+}
+
+/* Body: two measure cards to a row, one on a phone; a lone card fills its row. */
+.body-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+@media (min-width: 600px) {
+  .body-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.body-grid > :only-child {
+  grid-column: 1 / -1;
 }

@@ -51,6 +51,7 @@ function MeasureCard({ m, units, range }: { m: BodyMeasure; units: Units; range:
         lines={[{ key: m.id, label: m.label, tone: seriesTone(0), points: shown }]}
         label={`${m.label} over ${range.label.toLowerCase()}`}
         format={tick}
+        valueText={(n) => `${n.toFixed(1)} ${unit}`}
         minStep={0.1}
       />
       <p className="note">{summary(m, shown, range, unit)}</p>
@@ -61,8 +62,9 @@ function MeasureCard({ m, units, range }: { m: BodyMeasure; units: Units; range:
 export type BodyViewProps = { data: BodyPage; units: Units; range: RangeId; onRange: (id: RangeId) => void };
 
 /**
- * The Body page: one trend card per body measure the scale reports, weight first, mass in the
- * person's units. One range governs every card. Every number comes from the server.
+ * The Body page: one trend card per body measure the scale reports, weight first, two to a row
+ * (one on a phone), mass in the person's units. One range governs every card. Every number comes
+ * from the server.
  */
 export function BodyView({ data, units, range: rangeId, onRange }: BodyViewProps) {
   const range = data.ranges.find((r) => r.id === rangeId) ?? data.ranges[0];
@@ -86,9 +88,13 @@ export function BodyView({ data, units, range: rangeId, onRange }: BodyViewProps
           <p className="note">Body fat, muscle mass and bone mass appear here once your scale reports them.</p>
         )}
       </section>
-      {data.measures.map((m) => (
-        <MeasureCard key={m.id} m={m} units={units} range={range} />
-      ))}
+      {data.measures.length > 0 && (
+        <div className="body-grid">
+          {data.measures.map((m) => (
+            <MeasureCard key={m.id} m={m} units={units} range={range} />
+          ))}
+        </div>
+      )}
     </>
   );
 }
