@@ -938,6 +938,8 @@ button:disabled {
   align-items: flex-end;
   gap: 2px;
   min-width: 0;
+  /* Stays at the right edge when a long source label wraps it onto a line of its own. */
+  margin-left: auto;
   text-align: right;
 }
 
@@ -947,6 +949,8 @@ button:disabled {
   font-size: 0.72rem;
   color: var(--muted);
   background: var(--border);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .workouts-more {
@@ -957,9 +961,10 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-/* A merged workout's sources, stacked small labels. */
+/* A workout's sources, stacked small labels: the main source first, then what the others supplied. */
 .workout-sources {
   display: flex;
+  max-width: 100%;
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;

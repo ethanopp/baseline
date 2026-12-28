@@ -127,6 +127,9 @@ const SOURCE_IDS: readonly SourceId[] = SOURCES.map((s) => s.id);
 const isSourceId = (id: string): id is SourceId => (SOURCE_IDS as readonly string[]).includes(id);
 const measureOf = (id: string): Measure | undefined => MEASURES.find((m) => m.id === id);
 
+/** A measure's name as people read it ("Heart rate"). */
+export const measureLabel = (id: MeasureId): string => measureOf(id)?.label ?? id;
+
 /** Whether a measure's change is good, bad or neither (see ChangeTone). */
 export const toneOf = (id: MeasureId): ChangeTone => measureOf(id)?.tone ?? 'normal';
 
