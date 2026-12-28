@@ -17,6 +17,7 @@ import { Cardio } from './Cardio';
 import { PersonalBestsCard } from './CardioBests';
 import { CardioEffortCard } from './CardioEffort';
 import { CardioSignalsCard } from './CardioSignals';
+import { HeartRateZonesCard } from './CardioZones';
 import { Loaded, type Read } from './Loaded';
 import { MovementsPage } from './Movements';
 import { MuscleMapCard } from './MuscleMap';
@@ -119,8 +120,9 @@ function StrengthPageView() {
 
 /**
  * The fitness trend beside the Overview's weekly effort card, from the same cached read, then the
- * body signals, then the personal bests, whose names open a workout's sheet; each absent when it
- * has nothing to show.
+ * body signals, then the heart rate zones, then the personal bests, whose names open a workout's
+ * sheet. The heart rate zones card is always there (it says when it has nothing to show); the
+ * others are absent when they have nothing to show.
  */
 function CardioView({ report }: { report: Report }) {
   const cardio = useQuery(queries.cardio);
@@ -145,6 +147,9 @@ function CardioView({ report }: { report: Report }) {
           {(s) => s && <CardioSignalsCard data={s} />}
         </Loaded>
       )}
+      <Loaded label="Heart rate zones" results={[cardio]}>
+        {(c) => <HeartRateZonesCard data={c.heartRateZones} />}
+      </Loaded>
       {cardio.data?.bests.length !== 0 && (
         <Loaded label="Personal bests" results={[cardio, settings]}>
           {(c, s) => (

@@ -4,7 +4,7 @@ import { nameKey } from '../muscles';
 import { SOURCES, type SourceId } from '../sources';
 import { displayName, kindLabel } from '../workout-types';
 import { type MaxHeartRate, readSettings } from '../settings';
-import { heartRateEffort } from './cardio-zones';
+import { CARDIO_ZONES, heartRateEffort, timeInZones } from './cardio-zones';
 import {
   type ChangeTone,
   type DailyMeasureId,
@@ -94,7 +94,8 @@ export type CardioRow = {
 
 /**
  * The counted cardio workouts of the connected sources, from `from` (an ISO time) on. The one
- * selection of cardio records: the effort card and the Cardio page read it.
+ * selection of cardio records: the effort card and the Cardio page (its fitness trend, personal
+ * bests and heart rate zones) read it.
  */
 function cardioRows(db: Database, connected: readonly SourceId[], from: string): CardioRow[] {
   const w = countedWorkouts(db, connected);
@@ -266,8 +267,20 @@ export type FitnessTrend = {
   lines: Record<CardioRangeId, Record<FitnessMetricId, FitnessLine[]>>;
 };
 
-/** The Cardio page: its fitness trend and its personal bests. */
-export type CardioPage = FitnessTrend & { bests: PersonalBest[] };
+/** The Heart rate zones card's figure (`heartRateZones`). */
+export type HeartRateZones = {
+  /** The window's first day (RANGES' 30 days); today is its last. */
+  since: string;
+  /** Seconds in each CARDIO_ZONES entry, in its order, with its lower bound; null when no max heart rate is set. */
+  zones: { from: number; seconds: number }[] | null;
+  /** Workout time no heart-rate sample covers: a workout without samples, and what samples leave uncovered. */
+  noHeartRateS: number;
+  /** Every counted second: the zones' seconds plus noHeartRateS. */
+  totalS: number;
+};
+
+/** The Cardio page: its fitness trend, its personal bests and its heart rate zones. */
+export type CardioPage = FitnessTrend & { bests: PersonalBest[]; heartRateZones: HeartRateZones };
 
 const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
 /** A type's on-screen label: its Settings label (`labels`, by `nameKey`), else its `kindLabel`. */
@@ -428,9 +441,44 @@ export function personalBests(rows: readonly CardioRow[], labels: ReadonlyMap<st
 }
 
 /**
+ * Time in each heart-rate zone over the last 30 days (RANGES' '30d'), from counted cardio rows'
+ * samples (`timeInZones`), each workout against the max heart rate of its day (`maxHrOn`). A
+ * workout's duration its samples do not cover, all of it when it has none, is time without heart
+ * rate; a workout with neither duration nor samples adds nothing. `type`, a kind's `nameKey` (as
+ * FitnessTrend's types), keeps one type; all types without it.
+ */
+export function heartRateZones(
+  rows: readonly CardioRow[],
+  maxHeartRate: MaxHeartRate | null,
+  today: string,
+  type?: string,
+): HeartRateZones {
+  const since = rangeSince(today, RANGES.find((r) => r.id === '30d') ?? RANGES[0]) ?? today;
+  const seconds = CARDIO_ZONES.map(() => 0);
+  let noHeartRateS = 0;
+  for (const r of rows) {
+    const day = dayOf(r);
+    if (day < since || day > today || (type !== undefined && nameKey(r.kind) !== type)) continue;
+    if (!r.hrSeries?.length) {
+      noHeartRateS += r.durationS ?? 0;
+      continue;
+    }
+    const maxHr = maxHrOn(maxHeartRate, day);
+    if (maxHr === null) continue;
+    const zoned = timeInZones(r.hrSeries, r.durationS, maxHr);
+    zoned.forEach((s, i) => {
+      seconds[i] = (seconds[i] ?? 0) + s;
+    });
+    noHeartRateS += Math.max(0, (r.durationS ?? 0) - zoned.reduce((a, b) => a + b, 0));
+  }
+  const zones = maxHeartRate === null ? null : CARDIO_ZONES.map((z, i) => ({ from: z.from, seconds: seconds[i] ?? 0 }));
+  return { since, zones, noHeartRateS, totalS: (zones ?? []).reduce((a, z) => a + z.seconds, noHeartRateS) };
+}
+
+/**
  * The Cardio page, from every counted cardio record of the connected sources: the fitness trend
- * (whose lines keep to their ranges) and the personal bests, over all time. `opens` says, by
- * merged id, whether a workout has a sheet (`opensSheet` in workouts.ts).
+ * (whose lines keep to their ranges), the personal bests over all time, and the last 30 days' heart
+ * rate zones. `opens` says, by merged id, whether a workout has a sheet (`opensSheet` in workouts.ts).
  */
 export function cardioPage(db: Database, connected: readonly SourceId[], now: Date): CardioPage {
   const labels = new Map(workoutKinds(db, connected).map((k) => [k.key, k.label]));
@@ -440,6 +488,7 @@ export function cardioPage(db: Database, connected: readonly SourceId[], now: Da
   return {
     ...cardioFigures(rows, labels, localDate(now)),
     bests: personalBests(rows, labels).map((b) => ({ ...b, opens: opens(b.id) })),
+    heartRateZones: heartRateZones(rows, readSettings(db).maxHeartRate, localDate(now)),
   };
 }
 

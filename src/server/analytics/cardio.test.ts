@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addDays, openDb, upsertDailyScores, upsertWorkoutSummary } from '../db';
 import { type MaxHeartRate, writeSettings } from '../settings';
-import { CARDIO_ZONES } from './cardio-zones';
+import { CARDIO_ZONES, HR_SAMPLE_MAX_S } from './cardio-zones';
 import { workoutHistory } from './workouts';
 import type { SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
@@ -23,6 +23,7 @@ import {
   cardioFigures,
   cardioPage,
   cardioScore,
+  heartRateZones,
   personalBests,
   cardioSignalFigures,
   cardioSignals,
@@ -566,6 +567,74 @@ describe('personalBests', () => {
   });
 });
 
+describe('heartRateZones', () => {
+  const seconds = (z: ReturnType<typeof heartRateZones>) => z.zones?.map((x) => x.seconds);
+
+  test('time split across the five zones; exactly 65% is the second and exactly 95% the fifth', () => {
+    const hrSeries: [number, number][] = [
+      [0, 129],
+      [60, 130],
+      [120, 150],
+      [180, 170],
+      [240, 190],
+    ];
+    const z = heartRateZones([row('oura', TODAY, null, { durationS: 300, hrSeries })], MAX_200, TODAY);
+    expect(z.zones).toEqual(CARDIO_ZONES.map((c) => ({ from: c.from, seconds: 60 })));
+    expect(z).toMatchObject({ since: addDays(TODAY, -29), noHeartRateS: 0, totalS: 300 });
+  });
+
+  test("each workout's zones use the max heart rate of its own day", () => {
+    // Born 1996-06-05: 29 on June 1 (max 191: 162 bpm is 84.8%), 30 on June 12 (max 190: 85.3%).
+    const rows = [
+      row('oura', '2026-06-01', null, { durationS: 60, hrSeries: steady(1, 162) }),
+      row('oura', '2026-06-12', null, { durationS: 60, hrSeries: steady(1, 162) }),
+    ];
+    expect(seconds(heartRateZones(rows, { kind: 'birthday', date: '1996-06-05' }, TODAY))).toEqual([0, 0, 60, 60, 0]);
+    expect(seconds(heartRateZones(rows, { kind: 'max', bpm: 190 }, TODAY))).toEqual([0, 0, 0, 120, 0]);
+  });
+
+  test('a gap longer than HR_SAMPLE_MAX_S and a sample past the end: the uncovered time is without heart rate', () => {
+    const hrSeries: [number, number][] = [
+      [0, 160],
+      [600, 160],
+      [700, 190],
+    ];
+    const z = heartRateZones([row('oura', TODAY, null, { durationS: 650, hrSeries })], MAX_200, TODAY);
+    expect(seconds(z)).toEqual([0, 0, HR_SAMPLE_MAX_S + 50, 0, 0]);
+    expect(z.noHeartRateS).toBe(650 - HR_SAMPLE_MAX_S - 50);
+    expect(z.totalS).toBe(650);
+  });
+
+  test('a workout without samples is all time without heart rate; one without duration or samples adds nothing', () => {
+    const z = heartRateZones(
+      [row('peloton', TODAY, null, { durationS: 1800 }), row('peloton', TODAY, null, { durationS: null })],
+      MAX_200,
+      TODAY,
+    );
+    expect(seconds(z)).toEqual([0, 0, 0, 0, 0]);
+    expect(z).toMatchObject({ noHeartRateS: 1800, totalS: 1800 });
+  });
+
+  test('no max heart rate: no zones; sampled workouts are not counted as without heart rate', () => {
+    const rows = [row('oura', TODAY, null, { durationS: 600, hrSeries: steady(10, 150) }), row('peloton', TODAY, null, { durationS: 1800 })];
+    expect(heartRateZones(rows, null, TODAY)).toEqual({ since: addDays(TODAY, -29), zones: null, noHeartRateS: 1800, totalS: 1800 });
+  });
+
+  test("a type keeps that type's workouts; only the last 30 days count", () => {
+    const rows = [
+      row('oura', TODAY, null, { durationS: 600, hrSeries: steady(10, 150) }),
+      row('oura', TODAY, null, { kind: 'Walking', durationS: 1200 }),
+      row('oura', addDays(TODAY, -29), null, { durationS: 60, hrSeries: steady(1, 190) }),
+      row('oura', addDays(TODAY, -30), null, { durationS: 600, hrSeries: steady(10, 190) }),
+      row('oura', addDays(TODAY, 1), null, { durationS: 600, hrSeries: steady(10, 190) }),
+    ];
+    expect(heartRateZones(rows, MAX_200, TODAY)).toMatchObject({ noHeartRateS: 1200, totalS: 1860 });
+    expect(seconds(heartRateZones(rows, MAX_200, TODAY))).toEqual([0, 0, 600, 0, 60]);
+    expect(heartRateZones(rows, MAX_200, TODAY, 'cycling')).toMatchObject({ noHeartRateS: 0, totalS: 660 });
+    expect(heartRateZones(rows, MAX_200, TODAY, 'walking')).toMatchObject({ noHeartRateS: 1200, totalS: 1200 });
+  });
+});
+
 describe('cardioPage: personal bests', () => {
   type Rec = { source: SourceId; vendorId: string; start: string; minutes: number; output: number | null; kind?: string; name?: string | null; avgHr?: number | null; plannedS?: number };
   function rec(db: Database, w: Rec) {
@@ -717,6 +786,17 @@ describe('cardioPage', () => {
     expect(cardioPage(db, ['oura'], NOW).types.map((t) => t.key)).toEqual(['cycling']);
     writeSettings(db, { excludedKinds: [] });
     expect(cardioPage(db, ['oura'], NOW).types.map((t) => t.key)).toEqual(['cycling', 'walking']);
+  });
+
+  test('heart rate zones read the same selection: one merged session once, strength and unticked kinds out', () => {
+    const db = fixture();
+    const zones = (connected: SourceId[]) => cardioPage(db, connected, NOW).heartRateZones;
+    // No samples in the fixture: every counted minute is without heart rate. Within 30 days: weeks 0..2.
+    expect(zones(['oura', 'peloton', 'tonal']).zones).toBeNull();
+    expect(zones(['oura', 'peloton', 'tonal']).noHeartRateS).toBe(6 * 1800);
+    writeSettings(db, { excludedKinds: ['walking'], maxHeartRate: MAX_200 });
+    expect(zones(['oura', 'peloton', 'tonal'])).toMatchObject({ noHeartRateS: 3 * 1800, totalS: 3 * 1800 });
+    expect(zones(['oura', 'peloton', 'tonal']).zones?.map((z) => z.seconds)).toEqual([0, 0, 0, 0, 0]);
   });
 
   test('nothing connected: no types and every line list empty, not an error', () => {

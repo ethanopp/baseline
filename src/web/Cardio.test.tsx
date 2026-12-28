@@ -7,9 +7,11 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { type CardioRow, cardioFigures, cardioPage, type FitnessMetricId } from '../server/analytics/cardio';
 import { addDays, openDb, upsertWorkoutSummary } from '../server/db';
+import { writeSettings } from '../server/settings';
 import { SOURCES, type SourceId } from '../server/sources';
 import { CardioView, type CardioViewProps } from './Cardio';
 import { PersonalBestsCard } from './CardioBests';
+import { HeartRateZonesCard } from './CardioZones';
 import { VISIBLE_ROWS } from './layout';
 import { SeriesPills } from './SeriesPills';
 
@@ -204,8 +206,9 @@ const IDS: SourceId[] = SOURCES.map((s) => s.id);
 const COMBOS: SourceId[][] = IDS.reduce<SourceId[][]>((acc, id) => [...acc, ...acc.map((c) => [...c, id])], [[]]);
 
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected: %s', (_, connected) => {
-  test('renders, with a line and personal bests only for the connected sources', () => {
+  test('renders, with a line, personal bests and heart rate zones only for the connected sources', () => {
     const db = tempDb();
+    writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 190 } });
     for (const [i, source] of IDS.entries()) {
       // Each source's own kind, three days running, an hour apart from the others, so no two are one session.
       for (const day of [1, 2, 3]) {
@@ -246,5 +249,9 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     expect(data.bests.map((b) => [b.key, b.length.label, b.value]).sort()).toEqual([...connected].sort().map((k) => [k, '20 min', 103]));
     const bests = renderToString(<PersonalBestsCard bests={data.bests} units="kg" onOpen={() => {}} />);
     expect(bests.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, VISIBLE_ROWS));
+    // No samples here: each connected source's three 20-minute workouts are without heart rate.
+    const zones = text(renderToString(<HeartRateZonesCard data={data.heartRateZones} />));
+    const minutes = connected.length * 3 * 20;
+    expect(zones).toContain(connected.length === 0 ? 'No cardio workouts in the last 30 days' : `${minutes} min of ${minutes} min without heart rate`);
   });
 });

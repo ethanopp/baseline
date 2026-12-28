@@ -7,15 +7,17 @@
  */
 
 /**
- * Each zone's lower bound, a fraction of max heart rate (inclusive: exactly 65% is the second zone),
- * and its points per minute. Peloton's zones 4 (85–95%) and 5 (95%+) both earn 2.4, so one entry
- * covers 85% and up; four entries are the whole formula, not a missing fifth.
+ * Peloton's five heart-rate zones: each one's lower bound, a fraction of max heart rate (inclusive:
+ * exactly 65% is the second zone, exactly 95% the fifth), and its points per minute. Zones 4
+ * (85–95%) and 5 (95%+) both earn 2.4. The Cardio page's Heart rate zones card shows time in each
+ * entry, so this is the one table of zone bounds for both.
  */
 export const CARDIO_ZONES = [
   { from: 0, perMinute: 0.3 },
   { from: 0.65, perMinute: 0.6 },
   { from: 0.75, perMinute: 1.2 },
   { from: 0.85, perMinute: 2.4 },
+  { from: 0.95, perMinute: 2.4 },
 ] as const;
 
 /**
@@ -25,30 +27,53 @@ export const CARDIO_ZONES = [
  */
 export const HR_SAMPLE_MAX_S = 60;
 
-/** Points per minute at `bpm`: the rate of the highest zone whose lower bound it reaches. */
-export function pointsPerMinute(bpm: number, maxHr: number): number {
+type Series = readonly (readonly [number, number])[];
+
+/** The index in CARDIO_ZONES of the highest zone whose lower bound `bpm` reaches. */
+export function zoneOf(bpm: number, maxHr: number): number {
   const share = bpm / maxHr;
-  let rate: number = CARDIO_ZONES[0].perMinute;
-  for (const zone of CARDIO_ZONES) if (share >= zone.from) rate = zone.perMinute;
-  return rate;
+  let zone = 0;
+  CARDIO_ZONES.forEach((z, i) => {
+    if (share >= z.from) zone = i;
+  });
+  return zone;
+}
+
+/** Points per minute at `bpm`: the rate of its zone. */
+export function pointsPerMinute(bpm: number, maxHr: number): number {
+  return CARDIO_ZONES[zoneOf(bpm, maxHr)]?.perMinute ?? CARDIO_ZONES[0].perMinute;
 }
 
 /**
- * A workout's score from its heart-rate samples ([seconds from start, bpm], in time order as every
- * source stores them); null without samples.
- * Each sample counts from its own time until the next sample, at most HR_SAMPLE_MAX_S and never past
- * `durationS`; time before the first sample is not counted.
+ * The seconds each heart-rate sample ([seconds from start, bpm], in time order as every source
+ * stores them) stands for, in order. Each sample counts from its own time until the next sample, at
+ * most HR_SAMPLE_MAX_S and never past `durationS`; time before the first sample is not counted.
  */
-export function heartRateEffort(
-  series: readonly (readonly [number, number])[],
-  durationS: number | null,
-  maxHr: number,
-): number | null {
-  if (series.length === 0) return null;
-  let points = 0;
-  series.forEach(([t, bpm], i) => {
+export function sampleSeconds(series: Series, durationS: number | null): number[] {
+  return series.map(([t], i) => {
     const end = Math.min(series[i + 1]?.[0] ?? Number.POSITIVE_INFINITY, t + HR_SAMPLE_MAX_S, durationS ?? Number.POSITIVE_INFINITY);
-    points += (Math.max(0, end - t) / 60) * pointsPerMinute(bpm, maxHr);
+    return Math.max(0, end - t);
+  });
+}
+
+/** A workout's score from its heart-rate samples (`sampleSeconds` at each one's zone rate); null without samples. */
+export function heartRateEffort(series: Series, durationS: number | null, maxHr: number): number | null {
+  if (series.length === 0) return null;
+  const seconds = sampleSeconds(series, durationS);
+  let points = 0;
+  series.forEach(([, bpm], i) => {
+    points += ((seconds[i] ?? 0) / 60) * pointsPerMinute(bpm, maxHr);
   });
   return points;
+}
+
+/** Seconds in each CARDIO_ZONES entry, in its order, from the samples (`sampleSeconds`). */
+export function timeInZones(series: Series, durationS: number | null, maxHr: number): number[] {
+  const zones = CARDIO_ZONES.map(() => 0);
+  const seconds = sampleSeconds(series, durationS);
+  series.forEach(([, bpm], i) => {
+    const z = zoneOf(bpm, maxHr);
+    zones[z] = (zones[z] ?? 0) + (seconds[i] ?? 0);
+  });
+  return zones;
 }
