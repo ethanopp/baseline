@@ -10,6 +10,7 @@ import {
   daysUsed,
   openDb,
   recordEvent,
+  replaceMuscleReadiness,
   replaceMuscleScores,
   replaceWorkoutSets,
   upsertDailyScores,
@@ -86,6 +87,7 @@ describe('schema', () => {
       'daily_scores',
       'events',
       'movements',
+      'muscle_readiness',
       'muscle_scores',
       'raw_records',
       'settings',
@@ -196,6 +198,26 @@ describe('writers', () => {
     expect(db.query('SELECT muscle FROM muscle_scores ORDER BY muscle').all()).toEqual([{ muscle: 'Chest' }, { muscle: 'Quads' }]);
     replaceMuscleScores(db, 'tonal', [chest]);
     expect(db.query('SELECT muscle FROM muscle_scores').all()).toEqual([{ muscle: 'Chest' }]);
+  });
+
+  test("a source's muscle readiness is replaced whole, with its read time, and leaves muscle scores alone", () => {
+    const db = openDb(tempDir());
+    replaceMuscleScores(db, 'tonal', [{ muscle: 'Chest', region: 'upper', score: 520, updatedAt: null }]);
+    const rows = [
+      { muscle: 'Chest', score: 85 },
+      { muscle: 'Quads', score: 42 },
+    ];
+    replaceMuscleReadiness(db, 'tonal', rows, '2026-06-15T12:00:00.000Z');
+    replaceMuscleReadiness(db, 'tonal', rows, '2026-06-15T12:00:00.000Z');
+    expect(db.query('SELECT muscle, score, read_at FROM muscle_readiness ORDER BY muscle').all()).toEqual([
+      { muscle: 'Chest', score: 85, read_at: '2026-06-15T12:00:00.000Z' },
+      { muscle: 'Quads', score: 42, read_at: '2026-06-15T12:00:00.000Z' },
+    ]);
+    replaceMuscleReadiness(db, 'tonal', [{ muscle: 'Chest', score: 90 }], '2026-06-16T12:00:00.000Z');
+    expect(db.query('SELECT muscle, score, read_at FROM muscle_readiness').all()).toEqual([
+      { muscle: 'Chest', score: 90, read_at: '2026-06-16T12:00:00.000Z' },
+    ]);
+    expect(db.query('SELECT score FROM muscle_scores').all()).toEqual([{ score: 520 }]);
   });
 });
 

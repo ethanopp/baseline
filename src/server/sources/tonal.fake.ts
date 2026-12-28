@@ -3,7 +3,8 @@
  * memory. Per-set names and shapes follow the owner's real data (see docs/tonal-field-note.md);
  * `timeUnderTension` is the one per-set name only the fake uses. Other shapes follow toneget's
  * README sample (`totalVolume` in pounds; strength-score regions with `familyActivity`); movements
- * follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`, `offMachineAccessory`); the
+ * follow ts-tonal-client's movement type (`onMachine`, `onMachineInfo`, `offMachineAccessory`) and
+ * muscle readiness its `TonalMuscleReadiness` (one object of eleven muscle names to 0–100); the
  * remaining guessed names are listed in docs/tonal-field-note.md.
  * No test talks to the real one.
  */
@@ -26,6 +27,8 @@ export type FakeTonalOptions = {
   refreshRejects?: boolean;
   /** The movements endpoint answers 404. */
   movements404?: boolean;
+  /** The muscle readiness endpoint answers this status (403, 404, 500…) instead of a reading. */
+  readinessStatus?: number;
   /** Every call, sign-in and data, answers 503. */
   errorsEverything?: boolean;
 };
@@ -56,6 +59,21 @@ const MOVEMENTS: Item[] = [
   // No set uses it.
   { id: 'mv-pushup', name: 'Push Up', muscleGroups: ['Chest'], onMachine: false, offMachineAccessory: '' },
 ];
+
+/** ts-tonal-client's eleven names (it has no Forearms), across all three levels. */
+export const FAKE_TONAL_READINESS = {
+  Chest: 85,
+  Shoulders: 92,
+  Back: 64,
+  Triceps: 80,
+  Biceps: 71.5,
+  Abs: 100,
+  Obliques: 59,
+  Quads: 42,
+  Glutes: 60,
+  Hamstrings: 35,
+  Calves: 97,
+};
 
 /** Templates the activities refer to; the last is the person's own. */
 const TEMPLATES: Item[] = [
@@ -188,6 +206,9 @@ export function fakeTonal(opts: FakeTonalOptions = {}) {
           { strengthBodyRegion: 'Lower', score: 445, familyActivity: [{ strengthFamily: 'Quads', score: 450.1 }] },
           { strengthBodyRegion: 'Core', score: 398, familyActivity: [] },
         ]);
+    }
+    if (path === user(PATHS.readiness)) {
+      return () => (opts.readinessStatus ? json(opts.readinessStatus, { error: 'refused' }) : json(200, FAKE_TONAL_READINESS));
     }
     return null;
   };

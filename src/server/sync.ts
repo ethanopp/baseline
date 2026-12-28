@@ -34,8 +34,9 @@ async function runOnce(ctx: SourceContext, id: SourceId): Promise<void> {
   const startedAt = ctx.now();
   let ok = true;
   let message: string | null;
+  let error: string | null = null;
   try {
-    ({ message } = await adapter.sync(ctx));
+    ({ message, error = null } = await adapter.sync(ctx));
   } catch (err) {
     ok = false;
     // Adapters build messages from the vendor's status fields only, never tokens or bodies.
@@ -43,8 +44,8 @@ async function runOnce(ctx: SourceContext, id: SourceId): Promise<void> {
   }
   try {
     ctx.db
-      .query('INSERT INTO sync_runs (source, started_at, finished_at, ok, message) VALUES (?, ?, ?, ?, ?)')
-      .run(id, startedAt.toISOString(), ctx.now().toISOString(), ok ? 1 : 0, message);
+      .query('INSERT INTO sync_runs (source, started_at, finished_at, ok, message, error) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, startedAt.toISOString(), ctx.now().toISOString(), ok ? 1 : 0, message, error);
   } catch (err) {
     // The data is already saved; a missing log row must not turn that into a failure.
     console.error(`failed to record the ${id} sync`, err);
