@@ -4,14 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { activity } from '../analytics/activity';
 import { movementList } from '../analytics/movements';
+import { countedWorkouts } from '../analytics/workout-records';
 import { workoutHistory } from '../analytics/workouts';
 import { createApp } from '../app';
-import { openDb, readCursor, upsertMovement, upsertRaw } from '../db';
+import { openDb, readCursor, upsertMovement, upsertRaw, writeCursor } from '../db';
 import { syncSource } from '../sync';
-import { type SourceContext, sourceStatuses } from './index';
+import { type SourceContext, rebuildFromRaw, sourceStatuses } from './index';
 import { PAGE_SIZE, readTonalActivity, tonalAdapter } from './tonal';
 import {
+  FAKE_TONAL_NEW_WORKOUT_ID,
   FAKE_TONAL_PASSWORD,
+  FAKE_TONAL_READINESS,
   FAKE_TONAL_USER_ID,
   FAKE_TONAL_USERNAME,
   type FakeTonalOptions,
@@ -62,6 +65,7 @@ const everything = (ctx: SourceContext) => ({
   scores: ctx.db.query('SELECT * FROM daily_scores ORDER BY day').all(),
   workouts: ctx.db.query('SELECT * FROM workout_summaries ORDER BY vendor_id').all(),
   muscles: ctx.db.query('SELECT * FROM muscle_scores ORDER BY muscle').all(),
+  readiness: ctx.db.query('SELECT * FROM muscle_readiness ORDER BY muscle').all(),
   workoutSets: ctx.db.query('SELECT * FROM workout_sets ORDER BY vendor_id, idx').all(),
   sets: ctx.db.query('SELECT * FROM strength_sets ORDER BY activity_id, position').all(),
   movements: ctx.db.query('SELECT * FROM movements ORDER BY vendor_id').all(),
@@ -116,7 +120,7 @@ describe('connecting', () => {
 describe('sync', () => {
   test('stores every kind as received, with each set inline and every set field kept', async () => {
     const { ctx, fake } = await connected();
-    expect(await tonalAdapter.sync(ctx)).toEqual({ message: null });
+    expect(await tonalAdapter.sync(ctx)).toEqual({ message: null, error: null });
     expect({
       user: rawCount(ctx, 'user'),
       profile: rawCount(ctx, 'profile'),
@@ -125,6 +129,7 @@ describe('sync', () => {
       movement: rawCount(ctx, 'movement'),
       strength_score_history: rawCount(ctx, 'strength_score_history'),
       strength_score_current: rawCount(ctx, 'strength_score_current'),
+      muscle_readiness: rawCount(ctx, 'muscle_readiness'),
     }).toEqual({
       user: 1,
       profile: 1,
@@ -133,9 +138,10 @@ describe('sync', () => {
       movement: 4,
       strength_score_history: 3,
       strength_score_current: 1,
+      muscle_readiness: 1,
     });
     // Byte for byte what the fake served, every set field and all.
-    expect(raw(ctx, 'workout_activity', 'act-0000')).toEqual(fake.state.activities[0] as object);
+    expect(raw(ctx, 'workout_activity', 'act-0000')).toEqual(fake.state.activities.find((a) => a.id === 'act-0000') as object);
     expect(raw(ctx, 'workout_activity', 'act-0000').workoutSetActivity[0]).toMatchObject({
       movementId: 'mv-bench',
       weight: 60,
@@ -169,23 +175,63 @@ describe('sync', () => {
     await tonalAdapter.sync(ctx);
     expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['0', '100', '200']);
     expect(rawCount(ctx, 'workout_activity')).toBe(205);
-    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 0, complete: true });
+    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: 205, complete: true, reconciledAt: NOW.toISOString() });
     const first = everything(ctx);
 
     fake.state.calls.length = 0;
     await tonalAdapter.sync(ctx);
     expect(everything(ctx)).toEqual(first);
-    // Nothing new on the newest page, so the walk stops there; no details are fetched again.
-    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['0']);
+    // The list is oldest first, so the walk reads only its tail, from a little before where it ended;
+    // no details are fetched again.
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['185']);
     expect(fake.state.calls.filter((c) => c.path.startsWith('/v6/workouts/'))).toEqual([]);
   });
 
-  test('a new workout is picked up from the newest page', async () => {
+  test('a workout added after a complete import arrives with its details', async () => {
     const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
     await tonalAdapter.sync(ctx);
     fake.addWorkout();
+    fake.state.calls.length = 0;
     await tonalAdapter.sync(ctx);
     expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 6);
+    expect(raw(ctx, 'workout', FAKE_TONAL_NEW_WORKOUT_ID)).toMatchObject({ id: FAKE_TONAL_NEW_WORKOUT_ID });
+    // One request from near the end of the list, not the whole history again.
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['85']);
+  });
+
+  test("workouts an existing install missed arrive on the next sync, from the cursor it saved", async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    // What the newest-first walk left behind once it had read the list to the end.
+    writeCursor(ctx.db, 'tonal', 'workout_activity', { offset: 0, complete: true });
+    fake.addWorkout();
+    fake.addWorkout();
+    await tonalAdapter.sync(ctx);
+    expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 7);
+    expect(readCursor(ctx.db, 'tonal', 'workout_activity')).toEqual({ offset: PAGE_SIZE + 7, complete: true, reconciledAt: NOW.toISOString() });
+  });
+
+  test('a new workout arrives when a few old ones were deleted since the last sync', async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    fake.deleteWorkouts(5);
+    fake.addWorkout();
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 6);
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['85']);
+  });
+
+  test('a new workout arrives when more old ones were deleted than the walk looks back', async () => {
+    const { ctx, fake } = await connected({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    fake.deleteWorkouts(30);
+    fake.addWorkout();
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(rawCount(ctx, 'workout_activity')).toBe(PAGE_SIZE + 6);
+    // The tail no longer starts on a stored workout, so the list is read again from the start.
+    expect(fake.activityCalls().map((c) => c.headers['pg-offset'])).toEqual(['85', '0']);
   });
 
   test('an interrupted first sync resumes from its checkpoint, without starting over or duplicating', async () => {
@@ -199,7 +245,7 @@ describe('sync', () => {
     fake.state.failAfter = undefined;
     fake.state.calls.length = 0;
     await tonalAdapter.sync(ctx);
-    expect(fake.activityCalls()[0]?.headers['pg-offset']).toBe('200');
+    expect(fake.activityCalls()[0]?.headers['pg-offset']).toBe('180');
 
     const clean = await connected({ workouts: PAGE_SIZE * 3 + 7 });
     await tonalAdapter.sync(clean.ctx);
@@ -215,9 +261,123 @@ describe('sync', () => {
 
   test('movements Tonal does not offer are named, and the run still succeeds, its sets with no muscles', async () => {
     const { ctx } = await connected({ movements404: true });
-    expect(await tonalAdapter.sync(ctx)).toEqual({ message: 'not offered: movements' });
+    expect(await tonalAdapter.sync(ctx)).toEqual({ message: 'not offered: movements', error: null });
     expect(rawCount(ctx, 'strength_score_current')).toBe(1);
     expect(setsOf(ctx, 'act-0000').map(([, muscles]) => muscles)).toEqual([[], [], [], []]);
+  });
+});
+
+describe('muscle readiness', () => {
+  const readiness = (ctx: SourceContext) =>
+    ctx.db.query("SELECT muscle, score, read_at FROM muscle_readiness WHERE source = 'tonal' ORDER BY muscle").all();
+  const expected = Object.entries(FAKE_TONAL_READINESS)
+    .map(([muscle, score]) => ({ muscle, score, read_at: NOW.toISOString() }))
+    .sort((a, b) => a.muscle.localeCompare(b.muscle));
+
+  test('a sync stores the reading as received, when it was fetched, and a row per muscle as Tonal named it', async () => {
+    const { ctx } = await connected();
+    await syncSource(ctx, 'tonal');
+    expect(lastRun(ctx)).toEqual({ ok: 1, message: null });
+    expect(raw(ctx, 'muscle_readiness', FAKE_TONAL_USER_ID)).toEqual(FAKE_TONAL_READINESS);
+    expect(
+      ctx.db.query("SELECT fetched_at FROM raw_records WHERE source = 'tonal' AND kind = 'muscle_readiness'").get(),
+    ).toEqual({ fetched_at: NOW.toISOString() });
+    expect(readiness(ctx)).toEqual(expected);
+  });
+
+  test.each([403, 404])('a %i is named as not offered, and the run succeeds with no error on the status line', async (status) => {
+    const { ctx } = await connected({ readinessStatus: status });
+    await syncSource(ctx, 'tonal');
+    expect(lastRun(ctx)).toEqual({ ok: 1, message: 'not offered: muscle readiness' });
+    expect(readiness(ctx)).toEqual([]);
+    expect(sourceStatuses(ctx.db, {}).find((s) => s.id === 'tonal')?.lastError).toBeNull();
+  });
+
+  test("any other failure keeps the rest of the sync and shows on Tonal's status line", async () => {
+    const { ctx } = await connected({ readinessStatus: 500 });
+    await syncSource(ctx, 'tonal');
+    expect(lastRun(ctx)).toEqual({ ok: 1, message: null });
+    expect({
+      workouts: count(ctx, "SELECT count(*) AS n FROM workout_summaries WHERE source = 'tonal'"),
+      scores: count(ctx, "SELECT count(*) AS n FROM daily_scores WHERE source = 'tonal'"),
+      muscleScores: count(ctx, "SELECT count(*) AS n FROM muscle_scores WHERE source = 'tonal'"),
+      movements: count(ctx, "SELECT count(*) AS n FROM movements WHERE source = 'tonal'"),
+      readiness: readiness(ctx).length,
+    }).toEqual({ workouts: 3, scores: 2, muscleScores: 3, movements: 4, readiness: 0 });
+    const tonal = sourceStatuses(ctx.db, {}).find((s) => s.id === 'tonal');
+    expect(tonal?.lastError).toBe('muscle readiness: Tonal: HTTP 500 (/v6/users/{userId}/muscle-readiness/current)');
+    expect(tonal?.lastSuccessfulSyncAt).toBe(NOW.toISOString());
+  });
+
+  test('the rows are rebuilt from the raw record, with its read time', async () => {
+    const { ctx } = await connected();
+    await tonalAdapter.sync(ctx);
+    ctx.db.run('DELETE FROM muscle_readiness');
+    rebuildFromRaw(ctx.db);
+    expect(readiness(ctx)).toEqual(expected);
+  });
+});
+
+describe('workouts deleted on Tonal', () => {
+  /** A Tonal set up with a clock that can be moved forward. */
+  async function clocked(opts: FakeTonalOptions) {
+    const s = await connected(opts);
+    let now = NOW;
+    s.ctx.now = () => now;
+    return { ...s, later: (hours: number) => void (now = new Date(now.getTime() + hours * 3_600_000)) };
+  }
+  const counted = (ctx: SourceContext) => {
+    const w = countedWorkouts(ctx.db, ['tonal']);
+    return (ctx.db.query(`SELECT count(*) AS n FROM ${w.sql} w`).get(...w.params) as { n: number }).n;
+  };
+  const shown = (ctx: SourceContext) =>
+    workoutHistory(ctx.db, ['tonal'], NOW, { type: null, source: null, limit: 1000 }).workouts.map((w) => w.id);
+  const offsets = (fake: ReturnType<typeof fakeTonal>) => fake.activityCalls().map((c) => c.headers['pg-offset']);
+
+  test('a day after deleting 3 and adding 1 of 250, 248 count and the deleted ones are not shown, for 3 list requests', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: 250 });
+    await tonalAdapter.sync(ctx);
+    expect(counted(ctx)).toBe(250);
+    const deleted = fake.deleteWorkouts(3);
+    fake.addWorkout();
+    later(21);
+    fake.state.calls.length = 0;
+    await tonalAdapter.sync(ctx);
+    expect(offsets(fake)).toEqual(['0', '100', '200']);
+    expect(counted(ctx)).toBe(248);
+    expect(shown(ctx)).toHaveLength(248);
+    for (const id of deleted) expect(shown(ctx)).not.toContain(`tonal:${id}`);
+    // Nothing stored is deleted.
+    expect(rawCount(ctx, 'workout_activity')).toBe(251);
+  }, 30_000);
+
+  test('one deleted from the middle is hidden, and shows and counts again, unchanged, once Tonal lists it again', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    const summary = () => ctx.db.query("SELECT * FROM workout_summaries WHERE vendor_id = 'act-0050'").get();
+    const before = summary();
+    fake.deleteWorkout('act-0050');
+    later(21);
+    await tonalAdapter.sync(ctx);
+    expect(counted(ctx)).toBe(PAGE_SIZE + 4);
+    expect(shown(ctx)).not.toContain('tonal:act-0050');
+
+    fake.relist('act-0050');
+    later(21);
+    await tonalAdapter.sync(ctx);
+    expect(counted(ctx)).toBe(PAGE_SIZE + 5);
+    expect(shown(ctx)).toContain('tonal:act-0050');
+    expect(summary()).toEqual(before);
+  });
+
+  test('a workout that arrived late, where the tail never reaches, is stored by the daily read', async () => {
+    const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE + 5 });
+    await tonalAdapter.sync(ctx);
+    const late = fake.insertWorkoutAt(10);
+    later(21);
+    await tonalAdapter.sync(ctx);
+    expect(raw(ctx, 'workout_activity', late)).toMatchObject({ id: late });
+    expect(counted(ctx)).toBe(PAGE_SIZE + 6);
   });
 });
 
@@ -225,7 +385,7 @@ describe('tokens', () => {
   test('a token Tonal stops accepting is refreshed once; the refresh token it did not rotate is kept', async () => {
     const { ctx, fake } = await connected();
     fake.expireIdToken();
-    expect(await tonalAdapter.sync(ctx)).toEqual({ message: null });
+    expect(await tonalAdapter.sync(ctx)).toEqual({ message: null, error: null });
     expect(ctx.db.query('SELECT access_token, refresh_token FROM connections').get()).toEqual({
       access_token: 'tonal-id-2',
       refresh_token: 'tonal-refresh-1',

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb } from '../db';
+import { countedWorkouts } from '../analytics/workout-records';
+import { openDb, readCursor, writeCursor } from '../db';
 import { syncSource } from '../sync';
 import { type SourceContext, sourceStatuses } from './index';
 import { SCOPES, ouraAdapter } from './oura';
@@ -399,5 +400,147 @@ describe('sync', () => {
     // Full history: nothing was saved for them while refused, so they start from the beginning.
     expect(fake.callsOf('daily_resilience')[resilienceBefore]?.params.start_date).toBe('2015-01-01');
     expect(fake.callsOf('ring_battery_level')[batteryBefore]?.params.start_datetime).toBe(firstHeartrate);
+  });
+});
+
+describe('deletions at the source', () => {
+  const hoursAfter = (h: number) => new Date(NOW.getTime() + h * 3_600_000);
+  const gone = (ctx: SourceContext) =>
+    ctx.db.query("SELECT kind, vendor_id FROM gone_at_source WHERE source = 'oura' ORDER BY vendor_id").all();
+  /** Takes a document out of the fake's collection; the function returned puts it back. */
+  const remove = (fake: ReturnType<typeof fakeOura>, endpoint: string, id: string) => {
+    const docs = fake.state.collections[endpoint] ?? [];
+    const [doc] = docs.splice(
+      docs.findIndex((d) => d.id === id),
+      1,
+    );
+    return () => void (doc && docs.push(doc));
+  };
+  const counted = (ctx: SourceContext) => {
+    const c = countedWorkouts(ctx.db, ['oura']);
+    return ctx.db
+      .query<{ vendor_id: string }, string[]>(`SELECT vendor_id FROM ${c.sql} ORDER BY vendor_id`)
+      .all(...c.params)
+      .map((r) => r.vendor_id);
+  };
+  const dayRow = (ctx: SourceContext, day: string) =>
+    ctx.db
+      .query('SELECT sleep_score, readiness_score, activity_score, resting_hr, hrv FROM daily_scores WHERE source = ? AND day = ?')
+      .get('oura', day);
+  const syncAt = async (ctx: SourceContext, h: number) => {
+    ctx.now = () => hoursAfter(h);
+    await syncSource(ctx, 'oura');
+  };
+  /** Connected and fully imported at NOW, as a first sync leaves it. */
+  async function imported(opts: FakeOuraOptions = {}) {
+    const s = await connected(opts);
+    await ouraAdapter.sync(s.ctx);
+    return s;
+  }
+
+  test('a due sync hides a removed workout and daily documents, keeping their records; returned, they come back', async () => {
+    const { ctx, fake } = await imported();
+    expect(counted(ctx)).toEqual(['w-lift', 'w-run', 'w-yoga']);
+    const putBack = [
+      remove(fake, 'workout', 'w-yoga'),
+      remove(fake, 'daily_sleep', 'daily_sleep-2026-05-25'),
+      // The newest night's main sleep: its shorter long sleep (48 bpm, 60 ms) becomes the night's.
+      remove(fake, 'sleep', 'sleep-2026-06-01'),
+    ];
+
+    await syncAt(ctx, 20);
+    expect(lastRun(ctx)).toEqual({ ok: 1, message: null });
+    expect(gone(ctx)).toEqual([
+      { kind: 'record', vendor_id: 'daily_sleep-2026-05-25' },
+      { kind: 'record', vendor_id: 'sleep-2026-06-01' },
+      { kind: 'workout', vendor_id: 'w-yoga' },
+    ]);
+    // Only the reconciled streams asked from the start; the others asked from a week before.
+    expect(fake.callsOf('workout').at(-1)?.params.start_date).toBe('2015-01-01');
+    expect(fake.callsOf('daily_stress').at(-1)?.params.start_date).toBe('2026-06-08');
+    expect(counted(ctx)).toEqual(['w-lift', 'w-run']);
+    // Hidden, not erased.
+    expect(count(ctx, "SELECT count(*) AS n FROM raw_records WHERE vendor_id IN ('w-yoga', 'daily_sleep-2026-05-25', 'sleep-2026-06-01')")).toBe(3);
+    expect(count(ctx, "SELECT count(*) AS n FROM workout_summaries WHERE vendor_id = 'w-yoga'")).toBe(1);
+    // The day loses only the gone document's figure.
+    expect(dayRow(ctx, '2026-05-25')).toMatchObject({ sleep_score: null, readiness_score: 77, activity_score: 67 });
+    expect(dayRow(ctx, '2026-06-01')).toMatchObject({ sleep_score: 80, resting_hr: 48, hrv: 60 });
+
+    for (const put of putBack) put();
+    await syncAt(ctx, 40);
+    expect(gone(ctx)).toEqual([]);
+    expect(counted(ctx)).toEqual(['w-lift', 'w-run', 'w-yoga']);
+    expect(dayRow(ctx, '2026-05-25')).toMatchObject({ sleep_score: 73, readiness_score: 77, activity_score: 67 });
+    expect(dayRow(ctx, '2026-06-01')).toMatchObject({ resting_hr: 52, hrv: 40 });
+  });
+
+  test('a day whose documents are all gone has no row', async () => {
+    const { ctx, fake } = await imported();
+    fake.state.collections.vO2_max = [{ id: 'v-1', day: '2026-05-01', vo2_max: 44.5 }];
+    await syncAt(ctx, 20);
+    expect(dayRow(ctx, '2026-05-01')).toMatchObject({ sleep_score: 79 });
+    for (const endpoint of ['daily_sleep', 'daily_readiness', 'daily_activity', 'sleep']) {
+      remove(fake, endpoint, `${endpoint}-2026-05-01`);
+    }
+    fake.state.collections.vO2_max = [{ id: 'v-2', day: '2026-05-31', vo2_max: 45 }];
+    await syncAt(ctx, 40);
+    expect(dayRow(ctx, '2026-05-01')).toBeNull();
+    expect(count(ctx, "SELECT count(*) AS n FROM daily_scores WHERE source = 'oura'")).toBe(39);
+  });
+
+  test('within 20 hours of the last complete read a sync asks from a week before and marks nothing', async () => {
+    const { ctx, fake } = await imported();
+    remove(fake, 'workout', 'w-yoga');
+    await syncAt(ctx, 19);
+    expect(fake.callsOf('workout').at(-1)?.params.start_date).toBe('2026-06-08');
+    expect(gone(ctx)).toEqual([]);
+    expect(counted(ctx)).toEqual(['w-lift', 'w-run', 'w-yoga']);
+  });
+
+  test.each([500, 429])(
+    'a read whose second page answers %i marks nothing; the resumed pass marks nothing; the run after reads whole and marks',
+    async (status) => {
+      const { ctx, fake } = await imported();
+      remove(fake, 'daily_sleep', 'daily_sleep-2026-05-25');
+      fake.state.failPage = { endpoint: 'daily_sleep', token: 'page-10', status };
+      await syncAt(ctx, 20);
+      expect(lastRun(ctx).ok).toBe(0);
+      expect(gone(ctx)).toEqual([]);
+      expect(readCursor(ctx.db, 'oura', 'daily_sleep')).toMatchObject({ nextToken: 'page-10', reconciledAt: NOW.toISOString() });
+
+      fake.state.failPage = undefined;
+      await syncAt(ctx, 21);
+      expect(fake.callsOf('daily_sleep').at(-1)?.params).toMatchObject({ start_date: '2015-01-01' });
+      expect(gone(ctx)).toEqual([]);
+      expect(readCursor(ctx.db, 'oura', 'daily_sleep')).toMatchObject({ reconciledAt: NOW.toISOString() });
+
+      await syncAt(ctx, 22);
+      expect(gone(ctx)).toEqual([{ kind: 'record', vendor_id: 'daily_sleep-2026-05-25' }]);
+      expect(dayRow(ctx, '2026-05-25')).toMatchObject({ sleep_score: null });
+    },
+  );
+
+  test('a pass restarted after a rejected saved next_token reads to the end but marks nothing', async () => {
+    const { ctx, fake } = await imported();
+    remove(fake, 'daily_sleep', 'daily_sleep-2026-05-25');
+    writeCursor(ctx.db, 'oura', 'daily_sleep', {
+      since: '2026-06-15',
+      nextToken: 'expired',
+      pendingStart: '2015-01-01',
+      pendingSince: '2026-06-16',
+      reconciledAt: NOW.toISOString(),
+    });
+    await syncAt(ctx, 20);
+    expect(lastRun(ctx)).toEqual({ ok: 1, message: null });
+    expect(fake.callsOf('daily_sleep').at(-1)?.params).toMatchObject({ start_date: '2015-01-01' });
+    expect(gone(ctx)).toEqual([]);
+    expect(readCursor(ctx.db, 'oura', 'daily_sleep')).toEqual({ since: '2026-06-16', reconciledAt: NOW.toISOString() });
+  });
+
+  test('a whole read that lists nothing marks nothing', async () => {
+    const { ctx, fake } = await imported();
+    fake.state.collections.vO2_max = [];
+    await syncAt(ctx, 20);
+    expect(gone(ctx)).toEqual([]);
   });
 });

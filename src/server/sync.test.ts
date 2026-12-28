@@ -71,6 +71,21 @@ describe('syncSource and syncAll', () => {
     ]);
   });
 
+  test("a part that failed while the rest was stored shows on the source's status, and the run still counts as a success", async () => {
+    const ctx = context();
+    let error: string | null = 'muscle readiness: Tonal: HTTP 500';
+    useAdapter(ctx, 'tonal', async () => ({ message: null, error }));
+    await syncSource(ctx, 'tonal');
+    expect(runs(ctx)).toEqual([{ source: 'tonal', ok: 1, message: null }]);
+    const tonal = () => sourceStatuses(ctx.db, ctx.env).find((s) => s.id === 'tonal');
+    expect(tonal()?.lastError).toBe('muscle readiness: Tonal: HTTP 500');
+    expect(tonal()?.lastSuccessfulSyncAt).not.toBeNull();
+
+    error = null;
+    await syncSource(ctx, 'tonal');
+    expect(tonal()?.lastError).toBeNull();
+  });
+
   test('a source that is not connected or lacks its variables is not synced', async () => {
     const ctx = context();
     await syncSource(ctx, 'withings');

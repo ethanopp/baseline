@@ -2,11 +2,19 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb } from '../db';
+import { openDb, readCursor } from '../db';
 import { resolvedWeights } from '../analytics/measures';
+import { measureReadings } from '../analytics/overview';
 import { syncSource } from '../sync';
-import { type SourceContext, sourceStatuses } from './index';
-import { REQUEST_BUDGET_PER_RUN, SCOPES, withingsAdapter } from './withings';
+import { type SourceContext, rebuildFromRaw, sourceStatuses } from './index';
+import {
+  RECONCILE_KEEP_BUDGET,
+  RECONCILE_RECENT_DAYS,
+  RECONCILE_SWEEP_DAYS,
+  REQUEST_BUDGET_PER_RUN,
+  SCOPES,
+  withingsAdapter,
+} from './withings';
 import { FAKE_BASE_S, FAKE_WITHINGS_ENV, type FakeWithingsOptions, fakeWithings } from './withings.fake';
 
 const dirs: string[] = [];
@@ -35,6 +43,9 @@ async function connected(opts: FakeWithingsOptions = {}) {
 }
 
 const count = (ctx: SourceContext, sql: string) => (ctx.db.query(sql).get() as { n: number }).n;
+/** The incremental (lastupdate) calls of one action, leaving out the reconcile's range reads. */
+const incremental = (fake: ReturnType<typeof fakeWithings>, action: string) =>
+  fake.callsOf(action).filter((c) => 'lastupdate' in c.params);
 const lastRun = (ctx: SourceContext) =>
   ctx.db.query('SELECT ok, message FROM sync_runs ORDER BY id DESC LIMIT 1').get() as { ok: number; message: string | null };
 
@@ -121,7 +132,7 @@ describe('sync', () => {
     const { ctx, fake } = await connected();
     expect(await withingsAdapter.sync(ctx)).toEqual({ message: null });
 
-    expect(fake.callsOf('getmeas').map((c) => [c.params.lastupdate, c.params.offset])).toEqual([
+    expect(incremental(fake, 'getmeas').map((c) => [c.params.lastupdate, c.params.offset])).toEqual([
       ['0', undefined],
       ['0', '10'],
       ['0', '20'],
@@ -247,10 +258,10 @@ describe('sync', () => {
     expect(count(ctx, "SELECT count(*) AS n FROM raw_records WHERE kind = 'measure_group'")).toBe(20);
 
     fake.state.rateLimitAfter = undefined;
-    const before = fake.callsOf('getmeas').length;
+    const before = incremental(fake, 'getmeas').length;
     await syncSource(ctx, 'withings');
     expect(lastRun(ctx)).toEqual({ ok: 1, message: null });
-    const resumed = fake.callsOf('getmeas').slice(before);
+    const resumed = incremental(fake, 'getmeas').slice(before);
     expect(resumed.map((c) => `${c.params.lastupdate}@${c.params.offset}`)).toEqual(['0@20', '0@30']);
     expect(resolvedWeights(ctx.db, 30)).toHaveLength(30);
   });
@@ -260,7 +271,8 @@ describe('sync', () => {
     await syncSource(ctx, 'withings');
     const windowCalls = fake.callsOf('getintradayactivity').length;
     const dataCalls = fake.state.calls.filter((c) => c.path !== '/v2/oauth2').length;
-    expect(dataCalls).toBe(REQUEST_BUDGET_PER_RUN);
+    // The windows spend what is left, a day (two calls) at a time.
+    expect(REQUEST_BUDGET_PER_RUN - dataCalls).toBeLessThan(2);
     // 200 days of activity up to the base date, plus the 14 days to "today".
     expect(lastRun(ctx)).toEqual({ ok: 1, message: `history backfill: ${214 - windowCalls} days left` });
 
@@ -276,5 +288,215 @@ describe('sync', () => {
     await withingsAdapter.sync(ctx);
     expect(fake.callsOf('getintradayactivity')).toHaveLength(0);
     expect(fake.callsOf('get').filter((c) => c.path === '/v2/sleep')).toHaveLength(0);
+  });
+});
+
+describe('gone at source', () => {
+  /** Hours between due passes: past the daily reconcile cadence. */
+  const DUE_H = 21;
+  const later = (clock: { t: Date }, hours: number) => void (clock.t = new Date(clock.t.getTime() + hours * 3_600_000));
+  /** A Withings with its full history imported (the first sync also reconciles once). */
+  async function imported(opts: FakeWithingsOptions = {}) {
+    const s = await connected(opts);
+    await syncSource(s.ctx, 'withings');
+    expect(lastRun(s.ctx)).toEqual({ ok: 1, message: null });
+    return s;
+  }
+  const gone = (ctx: SourceContext) => ctx.db.query('SELECT kind, vendor_id FROM gone_at_source ORDER BY kind, vendor_id').all();
+  const rawCount = (ctx: SourceContext, kind: string, id: unknown) =>
+    count(ctx, `SELECT count(*) AS n FROM raw_records WHERE kind = '${kind}' AND vendor_id = '${String(id)}'`);
+  const weighInOn = (day: string) => (g: Record<string, unknown>) =>
+    g.category === 1 && new Date(Number(g.date) * 1000).toISOString().startsWith(day);
+  const weightReadings = (ctx: SourceContext) =>
+    measureReadings(ctx.db, { table: 'body_measures', type: 1 }, ['withings'], {
+      since: '2026-01-01',
+      today: '2026-12-31',
+      fetchFrom: '2026-01-01T00:00:00.000Z',
+    }).map((r) => r.at);
+  const reconciledAt = (ctx: SourceContext, stream: string) =>
+    readCursor<{ reconciledAt?: string }>(ctx.db, 'withings', `reconcile:${stream}`)?.reconciledAt;
+
+  test('a weigh-in deleted in Withings leaves the body measures after the next due sync; its raw record stays', async () => {
+    const { ctx, fake, clock } = await imported();
+    const group = fake.remove('measure', weighInOn('2026-05-30'));
+    const at = new Date(Number(group.date) * 1000).toISOString();
+    expect(resolvedWeights(ctx.db, 50).map((w) => w.measuredAt)).toContain(at);
+
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings');
+
+    expect(gone(ctx)).toEqual([{ kind: 'record', vendor_id: String(group.grpid) }]);
+    expect(rawCount(ctx, 'measure_group', group.grpid)).toBe(1);
+    expect(resolvedWeights(ctx.db, 50).map((w) => w.measuredAt)).not.toContain(at);
+    expect(weightReadings(ctx)).not.toContain(at);
+    expect(resolvedWeights(ctx.db, 50)).toHaveLength(35);
+  });
+
+  test("a workout deleted in Withings is marked gone under the shared 'workout' family and kept", async () => {
+    const s = await connected();
+    // A second workout, so the range read still lists something (an empty read hides nothing).
+    s.fake.state.workouts.push({ id: 43, date: '2026-05-31', data: {}, modified: FAKE_BASE_S });
+    await syncSource(s.ctx, 'withings');
+    const { ctx, fake, clock } = s;
+    fake.remove('workout', (w) => w.id === 42);
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings');
+    // Withings builds no workout_summaries, so no counted figure changes; the mark is what is reflected.
+    expect(gone(ctx)).toEqual([{ kind: 'workout', vendor_id: '42' }]);
+    expect(rawCount(ctx, 'workout', 42)).toBe(1);
+  });
+
+  test('deleted sleep and activity records stop feeding the daily figures; a day with all gone has no row', async () => {
+    const { ctx, fake, clock } = await imported();
+    fake.remove('sleep', (s) => s.date === '2026-06-01');
+    fake.remove('activity', (a) => a.date === '2026-06-01');
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings');
+    expect(ctx.db.query("SELECT day, sleep_score, steps FROM daily_scores WHERE source = 'withings' ORDER BY day").all()).toEqual([
+      { day: '2026-05-30', sleep_score: null, steps: 8002 },
+      { day: '2026-05-31', sleep_score: 81, steps: 8001 },
+    ]);
+    expect(rawCount(ctx, 'sleep_summary', 700)).toBe(1);
+  });
+
+  test('a heart record deleted in Withings is marked gone and kept', async () => {
+    const { ctx, fake, clock } = await imported();
+    const heart = fake.remove('heart', (h) => h.timestamp === FAKE_BASE_S - 7200);
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings');
+    expect(gone(ctx)).toEqual([{ kind: 'record', vendor_id: String(heart.timestamp) }]);
+    expect(rawCount(ctx, 'heart_record', heart.timestamp)).toBe(1);
+  });
+
+  test('a failed range read hides nothing and the stream stays due', async () => {
+    const { ctx, fake, clock } = await imported();
+    const stamped = reconciledAt(ctx, 'measures');
+    const group = fake.remove('measure', weighInOn('2026-05-30'));
+    fake.state.failWhen = (c) => 'startdate' in c.params && c.action === 'getmeas';
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings');
+    expect(lastRun(ctx)).toEqual({ ok: 0, message: 'Withings: fake failure (status 503, getmeas)' });
+    expect(gone(ctx)).toEqual([]);
+    expect(reconciledAt(ctx, 'measures')).toBe(stamped);
+
+    // The very next run, with no wait, reads it again.
+    fake.state.failWhen = undefined;
+    await syncSource(ctx, 'withings');
+    expect(gone(ctx)).toEqual([{ kind: 'record', vendor_id: String(group.grpid) }]);
+  });
+
+  test('a range read stopped part way by a rate limit hides nothing', async () => {
+    const { ctx, fake, clock } = await imported();
+    fake.remove('measure', weighInOn('2026-05-30'));
+    later(clock, DUE_H);
+    // Five incremental calls and the recent range's first page; its second page is refused.
+    fake.state.rateLimitAfter = fake.state.dataCalls + 6;
+    await syncSource(ctx, 'withings');
+    expect(lastRun(ctx).message).toContain('rate limit');
+    expect(fake.callsOf('getmeas').at(-1)?.params.offset).toBe('10');
+    expect(gone(ctx)).toEqual([]);
+  });
+
+  test('a range read stopped by the budget floor hides nothing, leaves the budget, and stays due', async () => {
+    // 100 more weigh-ins inside the sweep window, so read one a page the sweep outruns the budget.
+    const s = await connected();
+    for (let i = 0; i < 100; i++) {
+      const date = FAKE_BASE_S - (60 + i) * 86_400;
+      s.fake.state.measuregrps.push({ grpid: 5000 + i, date, modified: date, category: 1, measures: [{ value: 75_000, type: 1, unit: -3 }] });
+    }
+    await syncSource(s.ctx, 'withings');
+    const { ctx, fake, clock } = s;
+    const stamped = reconciledAt(ctx, 'activity');
+    fake.remove('activity', (a) => a.date === '2026-05-30');
+    fake.state.pageSize = 1;
+    later(clock, DUE_H);
+    const before = fake.state.dataCalls;
+    await syncSource(ctx, 'withings');
+    expect(lastRun(ctx).ok).toBe(1);
+    expect(gone(ctx)).toEqual([]);
+    expect(reconciledAt(ctx, 'activity')).toBe(stamped);
+    // The run kept its floor for the devices, heart signals and history windows.
+    expect(fake.callsOf('getdevice')).toHaveLength(2);
+    expect(fake.state.dataCalls - before).toBeLessThanOrEqual(REQUEST_BUDGET_PER_RUN);
+    expect(fake.state.dataCalls - before).toBeGreaterThan(REQUEST_BUDGET_PER_RUN - RECONCILE_KEEP_BUDGET - 1);
+
+    // Activity is still due, so the next run reads it without waiting a day.
+    await syncSource(ctx, 'withings');
+    expect(gone(ctx)).toEqual([{ kind: 'record', vendor_id: '2026-05-30:tracker-1' }]);
+  });
+
+  test('a record Withings lists again comes back', async () => {
+    const { ctx, fake, clock } = await imported();
+    const group = fake.remove('measure', weighInOn('2026-05-30'));
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings');
+    expect(gone(ctx)).toHaveLength(1);
+
+    fake.restore('measure', group);
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings');
+    expect(gone(ctx)).toEqual([]);
+    expect(resolvedWeights(ctx.db, 50).map((w) => w.measuredAt)).toContain(new Date(Number(group.date) * 1000).toISOString());
+    expect(resolvedWeights(ctx.db, 50)).toHaveLength(36);
+  });
+
+  test('each reconcile reads a bounded range, once a day', async () => {
+    const { ctx, fake, clock } = await connected();
+    await syncSource(ctx, 'withings');
+    const unixDay = (d: string) => String(Date.parse(`${d}T00:00:00Z`) / 1000);
+    const reads = fake.callsOf('getmeas').filter((c) => !('lastupdate' in c.params));
+    // Today is 2026-06-15: the recent range and the sweep below it, a day more each side,
+    // the sweep from the earliest weigh-in (2026-04-27), never from 0.
+    expect(RECONCILE_RECENT_DAYS).toBe(30);
+    expect(reads.map((c) => [c.params.startdate, c.params.enddate, c.params.offset])).toEqual([
+      [unixDay('2026-05-15'), unixDay('2026-06-17'), undefined],
+      [unixDay('2026-05-15'), unixDay('2026-06-17'), '10'],
+      [unixDay('2026-04-26'), unixDay('2026-05-17'), undefined],
+      [unixDay('2026-04-26'), unixDay('2026-05-17'), '10'],
+    ]);
+    expect(fake.callsOf('getactivity').find((c) => 'startdateymd' in c.params)?.params).toMatchObject({
+      startdateymd: '2026-05-15',
+      enddateymd: '2026-06-16',
+    });
+    expect(fake.callsOf('list').filter((c) => c.params.startdate === '0')).toHaveLength(1); // the incremental first pass only
+
+    // Before the cadence, a run reads no range.
+    const total = fake.state.calls.length;
+    later(clock, 19);
+    await syncSource(ctx, 'withings');
+    expect(fake.state.calls.slice(total).filter((c) => 'startdateymd' in c.params || (c.action === 'getmeas' && 'startdate' in c.params))).toEqual([]);
+  });
+
+  test('a deletion older than the sweep window is reflected only once the sweep reaches it', async () => {
+    const { ctx, fake, clock } = await connected();
+    // Two years before today: past the recent range and the first sweep window.
+    const oldDate = Date.UTC(2024, 5, 1) / 1000;
+    expect(RECONCILE_SWEEP_DAYS).toBe(365);
+    for (const [grpid, date] of [[9001, oldDate], [9002, oldDate + 30 * 86_400]]) {
+      fake.state.measuregrps.push({ grpid, date, modified: date, category: 1, measures: [{ value: 90_000, type: 1, unit: -3 }] });
+    }
+    await syncSource(ctx, 'withings'); // reads the recent range and the sweep from 2025-05-16
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings'); // the sweep reaches 2024-06-01 and starts again
+    fake.remove('measure', (g) => g.grpid === 9001);
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings'); // the sweep is back below the recent range
+    expect(gone(ctx)).toEqual([]);
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings');
+    expect(gone(ctx)).toEqual([{ kind: 'record', vendor_id: '9001' }]);
+    expect(fake.callsOf('getmeas').some((c) => c.params.startdate === '0')).toBe(false);
+  });
+
+  test('the startup rebuild keeps a gone weigh-in hidden and the rest of the body measures', async () => {
+    const { ctx, fake, clock } = await imported();
+    fake.remove('measure', weighInOn('2026-05-30'));
+    later(clock, DUE_H);
+    await syncSource(ctx, 'withings');
+    const rows = ctx.db.query("SELECT * FROM body_measures WHERE source = 'withings' ORDER BY group_id, type").all();
+    expect(rows).toHaveLength(39);
+    ctx.db.run('DELETE FROM body_measures');
+    rebuildFromRaw(ctx.db);
+    expect(ctx.db.query("SELECT * FROM body_measures WHERE source = 'withings' ORDER BY group_id, type").all()).toEqual(rows);
   });
 });

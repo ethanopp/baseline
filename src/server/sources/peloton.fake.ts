@@ -329,6 +329,10 @@ export function fakePeloton(opts: FakePelotonOptions = {}) {
     addWorkout(): void {
       state.workouts.unshift({ ...workoutAt(-1, opts.joinedRideScore), id: `wo-new-${state.workouts.length}` });
     },
+    /** The workouts with these ids are deleted from the list. */
+    deleteWorkouts(ids: readonly string[]): void {
+      state.workouts = state.workouts.filter((w) => !ids.includes(String(w.id)));
+    },
     /** The newest workout finishes. */
     completeNewest(): void {
       if (state.workouts[0]) state.workouts[0] = workoutAt(0, opts.joinedRideScore);

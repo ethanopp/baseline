@@ -3,8 +3,9 @@ import { daysBetween, localDate, placeWorkouts } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { type PerformanceMetric, storedPerformance } from '../sources/peloton';
 import { displayName, kindLabel, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
-import { type FigureColumn, type Member, type MergedWorkout, canMergeByHand } from './merge';
+import { type FigureColumn, type Member, type MergedWorkout, RESOLVED, type ResolvedColumn, canMergeByHand } from './merge';
 import { MERGE_RULES } from './merge-rules';
+import { measureLabel } from './measures';
 import { workoutSources } from './overview';
 import { type TonalSection, tonalSection } from './tonal-workout';
 import { mergedWorkoutList, mergedWorkouts } from './workout-records';
@@ -21,10 +22,12 @@ export const HISTORY_MAX_PAGES = 50;
 export type HistoryWorkout = {
   /** The merged workout's id. */
   id: string;
-  /** The lead record's source. */
+  /** The lead record's source: the one that names the workout. */
   source: SourceId;
-  sourceLabel: string;
-  /** The sources that recorded it, one per member, in member order. */
+  /**
+   * The workout's sources as labels (`sourceChips`): the lead first, then the others with what each
+   * supplied; one entry for a workout of one record.
+   */
   sources: SourceLabel[];
   /** The workout's display name (displayName). */
   name: string;
@@ -64,6 +67,35 @@ type SourceLabel = { id: SourceId; label: string };
 const labelled = (members: readonly { source: SourceId }[]): SourceLabel[] =>
   members.map((m) => ({ id: m.source, label: sourceLabel(m.source) }));
 
+/** The columns naming which member supplied each resolved column, as the History query selects them. */
+const SOURCE_COLUMNS = Object.keys(RESOLVED).map((c) => `${c}_source`);
+
+/** What `sourceChips` reads of a merged workout: its lead's source, its members and who supplied each resolved column. */
+type Supplied = { source: SourceId; members: readonly Pick<Member, 'source' | 'imported'>[] } & {
+  [C in `${ResolvedColumn}_source`]: SourceId | null;
+};
+
+/**
+ * A workout's sources as History labels: the lead (the source that names it) first, then each other
+ * member in member order with the measures merging took from it ("Oura: heart rate, calories").
+ * An imported copy reads "Peloton copy". Only reads what mergeWorkouts decided, never ranks again.
+ */
+export function sourceChips(w: Supplied): SourceLabel[] {
+  const leads = (m: { source: SourceId }) => m.source === w.source;
+  const suppliedBy = (source: SourceId) => [
+    ...new Set(
+      Object.entries(RESOLVED)
+        .filter(([column]) => w[`${column as ResolvedColumn}_source`] === source)
+        .map(([, measure]) => measureLabel(measure).toLowerCase()),
+    ),
+  ];
+  return [...w.members.filter(leads), ...w.members.filter((m) => !leads(m))].map((m) => {
+    const base = `${sourceLabel(m.source)}${m.imported ? ' copy' : ''}`;
+    const supplied = leads(m) ? [] : suppliedBy(m.source);
+    return { id: m.source, label: supplied.length ? `${base}: ${supplied.join(', ')}` : base };
+  });
+}
+
 type Row = {
   id: string;
   source: SourceId;
@@ -79,7 +111,7 @@ type Row = {
   volumeKg: number | null;
   output: number | null;
   excluded: number;
-};
+} & { [C in `${ResolvedColumn}_source`]: SourceId | null };
 
 /**
  * The newest `limit` merged workouts of the connected sources, optionally of one type or one that
@@ -103,7 +135,8 @@ export function workoutHistory(
   const rows = db
     .query<Row, (string | number)[]>(
       `SELECT id, source, members, started_at AS startedAt, kind, workout_type AS workoutType, name,
-         duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg, output, excluded
+         duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg, output, excluded,
+         ${SOURCE_COLUMNS.join(', ')}
        FROM ${w.sql} w
        ${where}
        ORDER BY started_at DESC, id
@@ -118,8 +151,7 @@ export function workoutHistory(
     return {
       id: r.id,
       source: r.source,
-      sourceLabel: sourceLabel(r.source),
-      sources: labelled(members),
+      sources: sourceChips({ ...r, members }),
       name: displayName(r.name, r.kind),
       kind: kindLabel(r.kind),
       custom: r.custom === null ? null : r.custom === 1,

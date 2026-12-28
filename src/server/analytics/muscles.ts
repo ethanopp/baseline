@@ -26,6 +26,7 @@ import {
   ZONE_POINTS_PER_MIN,
   levelOf,
 } from './muscle-load';
+import { type MuscleReadinessView, READINESS_SOURCE, muscleReadiness } from './readiness';
 import { type Relation, connectedWorkouts, countedWorkouts } from './workout-records';
 
 /**
@@ -51,14 +52,35 @@ export type MuscleLoad = {
   label: string;
   /** Sets over the window, to one decimal. */
   sets: number;
-  /** From the unrounded sets. */
+  /** The readiness reading's level when `levelFrom` is 'reading', else from the unrounded sets. */
   level: Level;
+  levelFrom: LevelFrom;
+  /** The reading's score (0 to 100) when `levelFrom` is 'reading', else null. */
+  score: number | null;
   /** The workouts that loaded it, newest first. */
   workouts: MuscleWorkout[];
 };
 
-/** Every muscle in MUSCLES order. */
-export type MuscleMap = { muscles: MuscleLoad[] };
+/**
+ * Where a muscle's level came from: the readiness source's own reading, or Baseline's set-count
+ * estimate. Not MuscleBasis, which is how one workout's sets were found.
+ */
+export type LevelFrom = 'reading' | 'estimate';
+
+/** The card's account of the readiness reading; present only while the readiness source is connected. */
+export type ReadingSummary = {
+  /** The readiness source's label, so the card never names it itself. */
+  sourceLabel: string;
+  /** used: within READINESS_MAX_AGE_MS; stale: older; none: nothing stored (never read, refused or failed). */
+  state: 'used' | 'stale' | 'none';
+  /** When the source was asked; null when nothing is stored. */
+  readAt: string | null;
+  /** reading: every muscle from the reading; estimate: none; mixed: some. */
+  levels: 'reading' | 'estimate' | 'mixed';
+};
+
+/** Every muscle in MUSCLES order, and the readiness reading's account (null when its source is not connected). */
+export type MuscleMap = { muscles: MuscleLoad[]; reading: ReadingSummary | null };
 
 /** A counted (merged) workout, as `countedWorkouts` gives it. */
 export type LoadRow = {
@@ -87,6 +109,11 @@ export type LoadInput = {
   maxHeartRate: MaxHeartRate | null;
   /** Server-local `YYYY-MM-DD`. */
   today: string;
+  /**
+   * The readiness source's reading: null when that source is not connected; `view` null when it is
+   * connected with nothing stored.
+   */
+  readiness: { view: MuscleReadinessView | null } | null;
 };
 
 const DAY_MS = 86_400_000;
@@ -239,7 +266,8 @@ export function recordedSets(
 
 /**
  * Per muscle, the sets of the workouts started today or in the WINDOW_DAYS - 1 server-local days
- * before.
+ * before, and its level: the readiness reading's, as is, when the reading is not stale and scores
+ * that muscle; otherwise the estimate from those sets. Never a blend of the two.
  */
 export function muscleLoad(input: LoadInput): MuscleMap {
   const from = firstDay(input.today);
@@ -266,11 +294,25 @@ export function muscleLoad(input: LoadInput): MuscleMap {
       byMuscle.set(m, list);
     }
   }
+  const view = input.readiness?.view ?? null;
+  const muscles = MUSCLES.map((m): MuscleLoad => {
+    const sets = totals.get(m.id) ?? 0;
+    const r = view && !view.stale ? view.muscles.find((x) => x.id === m.id) : undefined;
+    const level =
+      r?.score != null && r.level != null
+        ? { level: r.level, levelFrom: 'reading' as const, score: r.score }
+        : { level: levelOf(sets), levelFrom: 'estimate' as const, score: null };
+    return { id: m.id, label: m.label, sets: oneDecimal(sets), ...level, workouts: byMuscle.get(m.id) ?? [] };
+  });
+  const fromReading = muscles.filter((m) => m.levelFrom === 'reading').length;
   return {
-    muscles: MUSCLES.map((m) => {
-      const sets = totals.get(m.id) ?? 0;
-      return { id: m.id, label: m.label, sets: oneDecimal(sets), level: levelOf(sets), workouts: byMuscle.get(m.id) ?? [] };
-    }),
+    muscles,
+    reading: input.readiness && {
+      sourceLabel: sourceLabel(READINESS_SOURCE),
+      state: view ? (view.stale ? 'stale' : 'used') : 'none',
+      readAt: view?.readAt ?? null,
+      levels: fromReading === muscles.length ? 'reading' : fromReading === 0 ? 'estimate' : 'mixed',
+    },
   };
 }
 
@@ -278,6 +320,8 @@ export function muscleLoad(input: LoadInput): MuscleMap {
  * The Overview's muscle load map from the connected sources' common records, or null when no
  * connected source has ever had a workout with muscle information (recorded sets with muscles,
  * or an activity that loads muscles); the card is then absent. A quiet week gives an all-fresh map.
+ * With the readiness source connected, its stored reading (`muscleReadiness`) is passed to
+ * `muscleLoad`, which decides each level.
  */
 export function muscleMap(db: Database, connected: readonly SourceId[], now: Date): MuscleMap | null {
   if (connected.length === 0) return null;
@@ -337,6 +381,7 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     effortHistory,
     maxHeartRate: settings.maxHeartRate,
     today,
+    readiness: connected.includes(READINESS_SOURCE) ? { view: muscleReadiness(db, now) } : null,
   });
 }
 

@@ -163,7 +163,7 @@ Replaces the Phase 4 soreness map's figure and counting. A small item of its own
 - [ ] The muscles are Tonal's twelve and no others: Chest, Shoulders, Back, Biceps, Triceps, Forearms, Abs, Obliques, Quads, Glutes, Hamstrings, Calves. Every other name from any source or class title maps into one of them (Peloton's core is abs; its lats, traps, low back and mid back are back; its hips are glutes). No other muscle names are added.
 - [ ] Settings lists every muscle name each connected source has reported, with the app muscle it counts toward, starting from the shipped mapping. A name the app does not know is flagged and left uncounted until the owner picks one of the twelve (or ignore) for it. The owner can change any mapping, and the change applies to history without a re-sync.
 - [ ] The mapping is shown as the muscle map's body figure: choosing one of the twelve muscles shows the source names counting toward it as pills, each labelled with its source. A pill is moved by tapping it and choosing another muscle (on a computer it can also be dragged). New and ignored names sit in their own area under the figure. Every one of the twelve can be chosen, and it works at 390 px wide.
-- [ ] Each muscle counts sets over the last four days: about 5 or fewer fresh, 5 to 10 recovering, more than 10 fatigued (Tonal's published rule). Tonal's recorded sets count as they are. Tonal's own readiness score is not used.
+- [ ] Each muscle counts sets over the last four days: about 5 or fewer fresh, 5 to 10 recovering, more than 10 fatigued (Tonal's published rule). Tonal's recorded sets count as they are. With Tonal connected, the muscle map's levels are Tonal's own muscle readiness reading, used as is; Baseline's set counting applies only without Tonal. The card says "From Tonal" and when it was read. The workouts listed under each muscle stay as they are. The README explains this, including that Tonal's handling of workouts done elsewhere is partial, so such a workout may not change a level.
 - [ ] Every other workout from every connected source is converted to estimated sets: from its effort score where it has one, else heart-rate zones, else its duration and intensity (easy, moderate, hard) instead of one flat value for any length. A 30 minute moderate session keeps today's value.
 - [ ] Each session counts once: where workouts from two sources overlap in time, Tonal is used first, then Peloton, then any other. Unticked workout types are left out.
 - [ ] A strength workout without recorded sets takes its muscles from its title (upper body, lower body or legs, push, pull, core = abs and obliques, arms = biceps, triceps and forearms, full body, or a muscle's name; several in one title combine). Only a title with no clue loads every muscle. The words are kept in one table.
@@ -259,6 +259,14 @@ Owner's review of the running app on a large screen, 2026-12-28. Where this diff
 - [x] Movements page: the Movements list and Effort by movement are one card with one row per movement holding both sets of figures; a movement without effort data keeps its row.
 - [x] Every chart on every page shows its values on hover (a tap on touch screens, focus with the keyboard), without needing a click. Clicking keeps doing what it does today.
 - [x] The activity heatmap labels every month in view, including January at the start of the range.
+
+### Which source each workout came from (before Phase 8)
+
+- [ ] Workout History rows show the workout's main source first (the one that gives it its name), then each other source with the measures it supplied, for example "Peloton" and "Oura: heart rate". A record that is an imported copy is labelled so ("Peloton copy"), with what it supplied if anything. How measures are chosen does not change.
+
+### Heatmap day opens the workout window (before Phase 8)
+
+- [ ] Clicking a day in the activity heatmap opens the same workout window Workout History uses, instead of rows under the heatmap. With several workouts that day, earliest first, left and right arrows (also swipe and arrow keys) move between them, showing the position ("1 of 3") and names. One workout shows no arrows; a day without workouts opens nothing.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 

@@ -41,17 +41,13 @@ function Row({ w, units, onOpen }: { w: HistoryWorkout; units: Units; onOpen: (i
       <div className="workout-when">
         <p>{formatDay(w.day)}</p>
         <p className="note">{ago(w.daysAgo)}</p>
-        {w.sources.length >= 2 ? (
-          <span className="workout-sources">
-            {w.sources.map((s) => (
-              <span key={s.id} className="workout-source">
-                {s.label}
-              </span>
-            ))}
-          </span>
-        ) : (
-          <span className="workout-source">{w.sourceLabel}</span>
-        )}
+        <span className="workout-sources">
+          {w.sources.map((s) => (
+            <span key={s.id} className="workout-source">
+              {s.label}
+            </span>
+          ))}
+        </span>
       </div>
     </li>
   );
@@ -83,7 +79,8 @@ function Filter<T extends string>({
 /**
  * Workout History: every connected training source's workouts, newest first, filterable by type,
  * and by source once two or more record workouts. A workout's name opens its sheet when the
- * server says it has one (`opens`), and a merged one lists its sources stacked. Built only from
+ * server says it has one (`opens`). Each row lists its sources stacked: the main source first, the
+ * others with what they supplied, imported copies marked (the labels come from the server). Built only from
  * the common workout records and the sources the server sends, so a new source needs no change here.
  */
 export function WorkoutHistoryCard({

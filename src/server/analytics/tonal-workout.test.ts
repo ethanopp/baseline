@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localDate, openDb, upsertMovement, upsertRaw } from '../db';
+import { tonalAdapter } from '../sources/tonal';
 import { tonalSection } from './tonal-workout';
 
 const dirs: string[] = [];
@@ -63,6 +64,8 @@ function activity(
     },
     fetchedAt: new Date(),
   });
+  // Its common record too, through which tonalActivities reads it.
+  tonalAdapter.normalize?.(db);
 }
 
 const TONAL = ['tonal'] as const;
@@ -176,6 +179,18 @@ describe("a Tonal workout's sheet part", () => {
     expect(first?.times).toEqual({ n: 1, of: 3 });
     expect(first?.last).toBeNull();
     expect(tonalSection(db, TONAL, 'other', noId)).toMatchObject({ times: { n: 1, of: 1 }, last: null });
+  });
+
+  test('a session Tonal no longer lists is neither counted nor compared with', () => {
+    const db = tempDb();
+    activity(db, 'a1', { begin: '2026-06-01T17:00:00Z', volumeKg: 900 });
+    activity(db, 'a2', { begin: '2026-06-07T17:00:00Z', volumeKg: 1000 });
+    activity(db, 'a3', { begin: '2026-06-14T17:00:00Z', volumeKg: 1100 });
+    db.run("INSERT INTO gone_at_source (source, kind, vendor_id, gone_at) VALUES ('tonal', 'workout', 'a2', '2026-06-15T00:00:00Z')");
+    expect(tonalSection(db, TONAL, 'a3', noId)).toMatchObject({
+      times: { n: 2, of: 2 },
+      last: { day: localDate(new Date('2026-06-01T17:00:00Z')), volumeChangeKg: expect.closeTo(200, 6) },
+    });
   });
 
   test('a missing volume gives a comparison with no change; a workout Tonal names no workout for is never compared', () => {

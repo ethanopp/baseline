@@ -18,7 +18,7 @@ import type { ReportedMuscles } from '../muscles';
 import { workoutType } from '../workout-types';
 import type { Credentials, SourceAdapter, SourceContext, SyncOutcome } from './index';
 import { SignInRefused, type TokenSet, TokenKeeper, saveConnection } from './tokens';
-import { walkNewestFirst } from './walk';
+import { walkList } from './walk';
 
 // ---- Constants (unofficial; from the community notes) ----------------------------
 export const AUTH_URL = 'https://auth.onepeloton.com/oauth/token';
@@ -258,9 +258,11 @@ class Run {
         notOffered.push(kind);
       }
     }
-    await walkNewestFirst(this.db, {
+    await walkList(this.db, {
       source: SOURCE,
       stream: 'workout',
+      gone: 'workout',
+      order: 'newest-first',
       fetchPage: async (offset) => {
         const body = (await this.api.json(PATHS.workouts, vars, {
           joins: JOINS,
@@ -274,7 +276,7 @@ class Run {
       store: (page) => {
         for (const w of page) this.store('workout', w, String(w.id));
       },
-    });
+    }, this.ctx.now());
     await this.eachMissing('workout_detail', WORKOUT_ID, (workoutId) =>
       this.api.json(PATHS.workout, { workoutId }, { joins: JOINS }),
     );
