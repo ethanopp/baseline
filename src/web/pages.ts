@@ -10,16 +10,19 @@ export type IconName = 'overview' | 'body' | 'settings' | 'cardio' | 'workouts' 
  */
 type Shown = { anyOf?: readonly SourceId[]; workouts?: never } | { workouts: WorkoutType | 'any'; anyOf?: never };
 
-/** A page of the app. */
-export type Page = { id: PageId; label: string; icon: IconName } & Shown;
+/**
+ * A page of the app. `wide`: its frame grows with the screen (`main.page.wide`), as a page whose
+ * rows of cards fit one screen does; other pages keep their width, as their charts grow taller when widened.
+ */
+export type Page = { id: PageId; label: string; icon: IconName; wide?: true } & Shown;
 
 /** The one list of pages, in tab order. */
 export const PAGES: readonly Page[] = [
-  { id: 'overview', label: 'Overview', icon: 'overview' },
+  { id: 'overview', label: 'Overview', icon: 'overview', wide: true },
   { id: 'body', label: 'Body', icon: 'body', anyOf: ['withings'] },
   { id: 'movements', label: 'Movements', icon: 'movements', anyOf: ['tonal'] },
   { id: 'strength', label: 'Strength', icon: 'strength', workouts: 'strength' },
-  { id: 'cardio', label: 'Cardio', icon: 'cardio', workouts: 'cardio' },
+  { id: 'cardio', label: 'Cardio', icon: 'cardio', workouts: 'cardio', wide: true },
   { id: 'workouts', label: 'Workout History', icon: 'workouts', workouts: 'any' },
 ];
 

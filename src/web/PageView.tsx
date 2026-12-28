@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { DEFAULT_MOVEMENT_RANGE, type MovementProgress } from '../server/analytics/movements';
 import type { WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
+import type { CardioFamily } from '../server/workout-types';
 import {
   chooseByHand,
   fetchWorkout,
@@ -16,6 +17,7 @@ import { Body } from './Body';
 import { Cardio } from './Cardio';
 import { CardioEffortCard } from './CardioEffort';
 import { CardioSignalsCard } from './CardioSignals';
+import { CardioStrip } from './CardioStrip';
 import { HeartRateZonesCard } from './CardioZones';
 import { Loaded, type Read } from './Loaded';
 import { MovementsPage } from './Movements';
@@ -119,48 +121,57 @@ function StrengthPageView() {
 }
 
 /**
- * The fitness trend beside the Overview's weekly effort card, from the same cached read, then the
- * body signals, then the heart rate zones, then your workouts, whose best's name opens a workout's
- * sheet. The heart rate zones card is always there (it says when it has nothing to show); the
- * others are absent when they have nothing to show.
+ * The Cardio page on one screen, narrowed by its type filter: the filter and the last 30 days' strip,
+ * then the fitness trend beside the weekly effort, then your workouts (whose best's name opens a
+ * workout's sheet) beside the heart rate zones and the body signals. One read answers every workout
+ * figure for the chosen type; the server decides which type applied, and the body figures and body
+ * signals are never narrowed. The heart rate zones card is always there (it says when it has
+ * nothing to show); the others are absent when they have nothing to show.
  */
 function CardioView({ report }: { report: Report }) {
-  const cardio = useQuery(queries.cardio);
-  const effort = useQuery(queries.cardioEffort);
+  const [type, setType] = useState<CardioFamily | null>(null);
+  const cardio = useQuery(queries.cardio(type));
   const signals = useQuery(queries.cardioSignals);
   const settings = useQuery(queries.settings);
   const workout = useWorkoutSheet(report);
+  // While a type is chosen, the body signals say they are not narrowed by it.
+  const narrowed = cardio.data !== undefined && cardio.data.filter.type !== null;
   return (
-    <>
-      <div className="card-pair">
+    <div className="cardio-page">
+      <Loaded label="Last 30 days" results={[cardio, settings]}>
+        {(c, s) => <CardioStrip data={c} units={s.units} onType={setType} />}
+      </Loaded>
+      <div className="cardio-row cardio-middle">
         <Loaded label="Fitness trend" results={[cardio]}>
           {(c) => <Cardio data={c} />}
         </Loaded>
-        {effort.data !== null && (
-          <Loaded label="Cardio effort" results={[effort]}>
-            {(e) => e && <CardioEffortCard data={e} />}
+        {cardio.data?.effort !== null && (
+          <Loaded label="Cardio effort" results={[cardio]}>
+            {(c) => c.effort && <CardioEffortCard data={c.effort} />}
           </Loaded>
         )}
       </div>
-      {signals.data !== null && (
-        <Loaded label="Body signals" results={[signals]}>
-          {(s) => s && <CardioSignalsCard data={s} />}
+      <div className="cardio-row cardio-bottom">
+        {cardio.data?.workouts.length !== 0 && (
+          <Loaded label="Your workouts" results={[cardio, settings]}>
+            {(c, s) => (
+              <>
+                <YourWorkoutsCard workouts={c.workouts} units={s.units} onOpen={workout.open} />
+                {workout.sheet(s.units)}
+              </>
+            )}
+          </Loaded>
+        )}
+        <Loaded label="Heart rate zones" results={[cardio]}>
+          {(c) => <HeartRateZonesCard data={c.heartRateZones} />}
         </Loaded>
-      )}
-      <Loaded label="Heart rate zones" results={[cardio]}>
-        {(c) => <HeartRateZonesCard data={c.heartRateZones} />}
-      </Loaded>
-      {cardio.data?.workouts.length !== 0 && (
-        <Loaded label="Your workouts" results={[cardio, settings]}>
-          {(c, s) => (
-            <>
-              <YourWorkoutsCard workouts={c.workouts} units={s.units} onOpen={workout.open} />
-              {workout.sheet(s.units)}
-            </>
-          )}
-        </Loaded>
-      )}
-    </>
+        {signals.data !== null && (
+          <Loaded label="Body signals" results={[signals]}>
+            {(s) => s && <CardioSignalsCard data={s} unfiltered={narrowed} />}
+          </Loaded>
+        )}
+      </div>
+    </div>
   );
 }
 

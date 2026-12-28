@@ -7,3 +7,6 @@ export const ONE_SCREEN = { width: 1440, height: 900 } as const;
 
 /** Rows a long list shows before "Show all (n)". */
 export const VISIBLE_ROWS = 5;
+
+/** Rows Your workouts shows before "Show all (n)": what fits the Cardio page's bottom row in one screen. */
+export const YOUR_WORKOUTS_VISIBLE_ROWS = 3;

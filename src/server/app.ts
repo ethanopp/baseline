@@ -122,9 +122,11 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
 
   app.get('/api/kpis', (c) => c.json(kpiTiles(db, connectedIds(), ctx.now())));
 
-  // The Overview's cardio effort chart; JSON null when no connected source reports effort.
+  // The Overview's cardio effort chart, over every type (the Cardio page's is part of /api/cardio);
+  // JSON null when no connected source reports effort.
   app.get('/api/cardio-effort', (c) => c.json(cardioEffort(db, connectedIds(), ctx.now())));
-  app.get('/api/cardio', (c) => c.json(cardioPage(db, connectedIds(), ctx.now())));
+  // The Cardio page, narrowed to `?type=` (a type's key) when it is one with data; any other value is every type.
+  app.get('/api/cardio', (c) => c.json(cardioPage(db, connectedIds(), ctx.now(), c.req.query('type') ?? null)));
   // The Cardio page's body signals; JSON null when no connected source reports any of them.
   app.get('/api/cardio-signals', (c) => c.json(cardioSignals(db, connectedIds(), ctx.now())));
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));

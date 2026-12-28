@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
 import type { Attempt, RepeatedWorkout } from '../server/analytics/cardio';
 import type { Units } from '../server/settings';
-import { VISIBLE_ROWS } from './layout';
+import { YOUR_WORKOUTS_VISIBLE_ROWS as VISIBLE_ROWS } from './layout';
 import { formatDay } from './units';
 import { YourWorkoutsCard } from './YourWorkouts';
 

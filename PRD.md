@@ -241,13 +241,13 @@ Owner's review of the running app. Where this differs from an earlier line in th
 
 Owner approved a mock-up on 2026-12-27. It replaces the Cardio lines in Visual revision where they differ, including the separate personal bests section.
 
-- [ ] A type filter (All, Run, Walk, Bike; only types with data) changes the whole page.
-- [ ] Top row: time, workouts, distance, output, average heart rate and resting heart rate for the last 30 days, each against the 30 days before.
-- [ ] Middle row: the fitness trend (wider) beside weekly cardio effort, which stays a line chart.
-- [ ] Bottom row: "Your workouts", heart rate zones, and resting heart rate and HRV trends.
-- [ ] Your workouts: one row per repeated workout (same activity and length) with times done, latest, best, previous best, trend and average heart rate; clicking a row charts every attempt. Workouts without output show time and heart rate. Physically impossible values never become a best.
-- [ ] Heart rate zones: time in five zones over the last 30 days, at under 65%, 65-75%, 75-85%, 85-95% and 95%+ of the max heart rate in Settings for each workout's date, from heart rate samples. The card says how much workout time has no heart rate. Without a max heart rate it says to set one.
-- [ ] The page fits 1440x900 without scrolling, is responsive (grows on bigger screens, scrolls rather than becoming unreadable on smaller ones) and stacks on a phone.
+- [x] A type filter (All, Run, Walk, Bike; only types with data) changes the whole page.
+- [x] Top row: time, workouts, distance, output, average heart rate and resting heart rate for the last 30 days, each against the 30 days before.
+- [x] Middle row: the fitness trend (wider) beside weekly cardio effort, which stays a line chart.
+- [x] Bottom row: "Your workouts", heart rate zones, and resting heart rate and HRV trends.
+- [x] Your workouts: one row per repeated workout (same activity and length) with times done, latest, best, previous best, trend and average heart rate; clicking a row charts every attempt. Workouts without output show time and heart rate. Physically impossible values never become a best.
+- [x] Heart rate zones: time in five zones over the last 30 days, at under 65%, 65-75%, 75-85%, 85-95% and 95%+ of the max heart rate in Settings for each workout's date, from heart rate samples. The card says how much workout time has no heart rate. Without a max heart rate it says to set one.
+- [x] The page fits 1440x900 without scrolling, is responsive (grows on bigger screens, scrolls rather than becoming unreadable on smaller ones) and stacks on a phone.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 

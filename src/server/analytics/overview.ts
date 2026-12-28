@@ -27,7 +27,7 @@ export const KPI_SECTIONS = [
 
 export type KpiSectionId = (typeof KPI_SECTIONS)[number]['id'];
 
-export type KpiUnit = 'count' | 'seconds' | 'kg' | 'percent' | 'score';
+export type KpiUnit = 'count' | 'seconds' | 'kg' | 'percent' | 'score' | 'metres' | 'kj' | 'bpm';
 
 /**
  * What a tile's change is measured against: `average` is the current window's mean from the same
@@ -42,6 +42,9 @@ type Figure =
   | { kind: 'workouts'; agg: 'sum'; measure: 'duration' | 'volume' }
   /** One measure's newest reading in the current window, from the winning source. */
   | { kind: 'measure'; measure: MeasureId; agg: 'latest' };
+
+/** How a window's readings become its figure: the mean, the newest, the sum or how many. */
+export type Agg = keyof typeof AGGREGATE;
 
 type TileSpec = {
   id: string;
@@ -174,7 +177,18 @@ export type Reading = { source: string; day: string; at: string; value: number }
  * both end before or on `today`. `fetchFrom` is an instant a day before `since`, so a DST shift
  * never drops a timed reading; the day filter is exact.
  */
-type Windows = { since: string; current: string; today: string; fetchFrom: string };
+export type Windows = { since: string; current: string; today: string; fetchFrom: string };
+
+/** The last WINDOW_DAYS days to `now`, today included, and the WINDOW_DAYS before them. */
+export function last30Windows(now: Date): Windows {
+  const daysBack = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n);
+  return {
+    since: localDate(daysBack(2 * WINDOW_DAYS - 1)),
+    current: localDate(daysBack(WINDOW_DAYS - 1)),
+    today: localDate(now),
+    fetchFrom: daysBack(2 * WINDOW_DAYS).toISOString(),
+  };
+}
 
 /** Which window a server-local day falls in, if either. */
 function windowOf(day: string, w: Windows): 'current' | 'previous' | null {
@@ -271,7 +285,85 @@ const AGGREGATE = {
 };
 
 /** A window's figure; an empty window has none, which shows as a dash. */
-const aggregate = (vs: number[], agg: keyof typeof AGGREGATE): number | null => (vs.length ? AGGREGATE[agg](vs) : null);
+const aggregate = (vs: number[], agg: Agg): number | null => (vs.length ? AGGREGATE[agg](vs) : null);
+
+/** Readings' values by the window their day falls in; a reading outside both is left out. */
+export function splitByWindow(readings: readonly Reading[], w: Windows): { current: number[]; previous: number[] } {
+  const out = { current: [] as number[], previous: [] as number[] };
+  for (const r of readings) {
+    const win = windowOf(r.day, w);
+    if (win) out[win].push(r.value);
+  }
+  return out;
+}
+
+/** A figure and what its change is measured from, before it becomes a tile. */
+type Figures = { value: number | null; baseline: number | null; source?: KpiTile['source']; parts?: KpiTile['parts'] };
+
+/**
+ * A workout figure over the current window against the previous one, from readings of every
+ * source's counted workouts, with its value per source when two or more have one in the current window.
+ */
+export function workoutFigure(readings: readonly Reading[], agg: Agg, w: Windows): Figures & { parts: KpiTile['parts'] } {
+  const { current, previous } = splitByWindow(readings, w);
+  const perSource = SOURCES.flatMap(({ id, label }): KpiTile['parts'] => {
+    const v = aggregate(splitByWindow(readings.filter((r) => r.source === id), w).current, agg);
+    return v === null ? [] : [{ source: { id, label }, value: v }];
+  });
+  return { value: aggregate(current, agg), baseline: aggregate(previous, agg), parts: perSource.length >= 2 ? perSource : [] };
+}
+
+/**
+ * A measure's figure in the current window from the best-ranked connected source with data there
+ * (Settings' order, `resolve`), and its change baseline from that same source: its current mean
+ * (`average`) or the previous window's figure (`previous`), so scales are never mixed. The source
+ * is named only when two or more connected sources report the measure. Null when none does.
+ */
+export function measureFigure(
+  db: Database,
+  measure: MeasureId,
+  connected: readonly SourceId[],
+  overrides: ReturnType<typeof overridesIn>,
+  w: Windows,
+  agg: 'latest' | 'mean',
+  against: KpiAgainst,
+): Figures | null {
+  const sources = reportingSources(db, measure, connected, overrides);
+  const storage = storageOf(measure);
+  if (sources.length === 0 || !storage) return null;
+  const bySource: Record<string, Reading[]> = {};
+  for (const r of measureReadings(db, storage, connected, w)) (bySource[r.source] ??= []).push(r);
+  const current = Object.fromEntries(
+    Object.entries(bySource).map(([s, rs]) => [s, aggregate(splitByWindow(rs, w).current, agg)]),
+  );
+  const won = resolve(sources, current);
+  const winner = splitByWindow(won ? (bySource[won.source] ?? []) : [], w);
+  return {
+    value: won?.value ?? null,
+    baseline: against === 'average' ? aggregate(winner.current, 'mean') : aggregate(winner.previous, agg),
+    source: won && sources.length >= 2 ? { id: won.source, label: sourceLabel(won.source) } : null,
+  };
+}
+
+/** A tile from its figures: the change from baseline to value, in the unit's change unit. */
+export function kpiTile(
+  spec: { id: string; label: string; unit: KpiUnit; against: KpiAgainst; tone: ChangeTone },
+  { value, baseline, source = null, parts = [] }: Figures,
+): KpiTile {
+  const changeUnit = changeUnitOf(spec.unit);
+  return {
+    id: spec.id,
+    label: spec.label,
+    unit: spec.unit,
+    value,
+    source,
+    change: changeBetween(value, baseline, changeUnit),
+    changeUnit,
+    against: spec.against,
+    tone: spec.tone,
+    parts,
+  };
+}
 
 const storageOf = (id: MeasureId) => MEASURES.find((m) => m.id === id)?.storage ?? null;
 
@@ -284,48 +376,19 @@ const storageOf = (id: MeasureId) => MEASURES.find((m) => m.id === id)?.storage 
  */
 export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date): KpiSection[] {
   const overrides = overridesIn(db);
-  const daysBack = (n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - n);
-  const w: Windows = {
-    since: localDate(daysBack(2 * WINDOW_DAYS - 1)),
-    current: localDate(daysBack(WINDOW_DAYS - 1)),
-    today: localDate(now),
-    fetchFrom: daysBack(2 * WINDOW_DAYS).toISOString(),
-  };
-  const split = (rs: Reading[]) => {
-    const out = { current: [] as number[], previous: [] as number[] };
-    for (const r of rs) {
-      const win = windowOf(r.day, w);
-      if (win) out[win].push(r.value);
-    }
-    return out;
-  };
-
+  const w = last30Windows(now);
   const tiles: { section: KpiSectionId; tile: KpiTile }[] = [];
   for (const spec of KPI_TILES) {
     const f: Figure = spec.figure;
-    let label: string | undefined = 'label' in spec ? spec.label : undefined;
-    let figures: { value: number | null; baseline: number | null };
-    let source: KpiTile['source'] = null;
-    let parts: KpiTile['parts'] = [];
-    let tone: ChangeTone = 'normal';
+    const label: string | undefined = 'label' in spec ? spec.label : undefined;
+    const tile = (figures: Figures, tone: ChangeTone = 'normal', fallback?: string) =>
+      tiles.push({
+        section: spec.section,
+        tile: kpiTile({ id: spec.id, label: label ?? fallback ?? spec.id, unit: spec.unit, against: spec.against, tone }, figures),
+      });
     if (f.kind === 'measure') {
-      tone = toneOf(f.measure);
-      const sources = reportingSources(db, f.measure, connected, overrides);
-      const storage = storageOf(f.measure);
-      if (sources.length === 0 || !storage) continue;
-      label ??= MEASURES.find((m) => m.id === f.measure)?.label;
-      const bySource: Record<string, Reading[]> = {};
-      for (const r of measureReadings(db, storage, connected, w)) (bySource[r.source] ??= []).push(r);
-      const current = Object.fromEntries(
-        Object.entries(bySource).map(([s, rs]) => [s, aggregate(split(rs).current, f.agg)]),
-      );
-      const won = resolve(sources, current);
-      const winner = split(won ? (bySource[won.source] ?? []) : []);
-      figures = {
-        value: won?.value ?? null,
-        baseline: spec.against === 'average' ? aggregate(winner.current, 'mean') : aggregate(winner.previous, f.agg),
-      };
-      if (won && sources.length >= 2) source = { id: won.source, label: sourceLabel(won.source) };
+      const figures = measureFigure(db, f.measure, connected, overrides, w, f.agg, spec.against);
+      if (figures) tile(figures, toneOf(f.measure), MEASURES.find((m) => m.id === f.measure)?.label);
     } else {
       const storage = f.agg === 'sum' ? storageOf(f.measure) : null;
       const reported =
@@ -334,31 +397,8 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
           : workoutSources(db, connected).length > 0;
       if (!reported) continue;
       const readings = storage ? measureReadings(db, storage, connected, w) : workoutReadings(db, connected, w);
-      const { current, previous } = split(readings);
-      figures = { value: aggregate(current, f.agg), baseline: aggregate(previous, f.agg) };
-      const perSource = SOURCES.flatMap(({ id, label }): KpiTile['parts'] => {
-        const v = aggregate(split(readings.filter((r) => r.source === id)).current, f.agg);
-        return v === null ? [] : [{ source: { id, label }, value: v }];
-      });
-      if (perSource.length >= 2) parts = perSource;
+      tile(workoutFigure(readings, f.agg, w));
     }
-    const { value, baseline } = figures;
-    const changeUnit = changeUnitOf(spec.unit);
-    tiles.push({
-      section: spec.section,
-      tile: {
-        id: spec.id,
-        label: label ?? spec.id,
-        unit: spec.unit,
-        value,
-        source,
-        change: changeBetween(value, baseline, changeUnit),
-        changeUnit,
-        against: spec.against,
-        tone,
-        parts,
-      },
-    });
   }
   return KPI_SECTIONS.map((s) => ({
     ...s,

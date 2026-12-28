@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Attempt, RepeatedWorkout } from '../server/analytics/cardio';
 import type { Units } from '../server/settings';
 import { seriesTone } from './chart';
+import { YOUR_WORKOUTS_VISIBLE_ROWS } from './layout';
 import { ShowAllButton, useShortList } from './ShortList';
 import { TrendChart } from './TrendChart';
 import { formatDay, formatMinutes, formatPace } from './units';
@@ -89,7 +90,7 @@ export function YourWorkoutsCard({
   onOpen: (id: string) => void;
   initialOpen?: string;
 }) {
-  const { rows, hidden, showAll } = useShortList(workouts, 'your-workouts');
+  const { rows, hidden, showAll } = useShortList(workouts, 'your-workouts', YOUR_WORKOUTS_VISIBLE_ROWS);
   const [open, setOpen] = useState<string | null>(initialOpen ?? null);
   return (
     <section className="card cardio" aria-label="Your workouts">

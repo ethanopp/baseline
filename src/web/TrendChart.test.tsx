@@ -44,3 +44,10 @@ test('a mark rings its point in the line tone, with its title, and leaves the ax
   expect(marked).toContain('<title>Best: 5</title>');
   expect(ticks(marked)).toEqual(ticks(plain));
 });
+
+test('a short chart labels only every other tick, so its axis text never crowds; a tall one labels each', () => {
+  const lines = [{ key: 'hrv', label: 'HRV', tone: 'tone-0', points: [{ day: '2026-06-01', value: 45 }, { day: '2026-06-10', value: 49 }] }];
+  const at = (height: number) => ticks(renderToString(<TrendChart lines={lines} label="HRV" height={height} />));
+  expect(at(160)).toEqual([44, 46, 48, 50]);
+  expect(at(56)).toEqual([44, 48]);
+});

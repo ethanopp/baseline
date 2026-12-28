@@ -3,6 +3,9 @@ import { niceStep, smoothPath } from './chart';
 
 const whole = (n: number) => String(Math.round(n));
 
+/** The closest two labelled axis ticks may be, in px, so a short chart's labels never crowd. */
+const MIN_TICK_GAP = 18;
+
 /** One line of a trend chart: its readings, oldest first, and its colour (a `seriesTone` class). */
 export type ChartLine = { key: string; label: string; tone: string; points: { day: string; value: number }[] };
 
@@ -66,7 +69,10 @@ export function TrendChart({
   const step = niceStep(Math.max(minStep, (hi - lo) / 3));
   const yMin = Math.floor(lo / step) * step - (hi === lo ? step : 0);
   const yMax = Math.ceil(hi / step) * step + (hi === lo ? step : 0);
-  const ticks = Array.from({ length: Math.round((yMax - yMin) / step) + 1 }, (_, i) => yMin + i * step);
+  const count = Math.round((yMax - yMin) / step) + 1;
+  // On a short chart only every `every`th tick is drawn, so the labels keep MIN_TICK_GAP apart.
+  const every = Math.max(1, Math.ceil(MIN_TICK_GAP / ((H - PAD.top - PAD.bottom) / Math.max(1, count - 1))));
+  const ticks = Array.from({ length: count }, (_, i) => yMin + i * step).filter((_, i) => i % every === 0);
   const times = all.map((p) => Date.parse(p.day));
   const t0 = Math.min(...times);
   const span = Math.max(...times) - t0;

@@ -1,7 +1,8 @@
 import { ALL_MUSCLES, type MuscleId, musclesInTitle, nameKey } from './muscles';
 
 /**
- * The one table of activities: what type of workout each is and which muscles it loads. Every
+ * The one table of activities: what type of workout each is, which muscles it loads and which
+ * Cardio filter family (CARDIO_FAMILIES) a cardio one is in. Every
  * source's normalizer, the soreness map (analytics/muscles.ts) and merging's same-kind check
  * (analytics/merge.ts) read it. A draft: correct it from the kinds real data shows (`SELECT DISTINCT kind FROM
  * workout_summaries`), and tune the loads on real data.
@@ -27,14 +28,26 @@ export const WARM_UP_KEY = nameKey(TYPE_LABELS.warmup);
 /** Workout types entries that start unticked: they count only once the person ticks them. */
 export const UNTICKED_BY_DEFAULT: readonly string[] = [WARM_UP_KEY];
 
-type Activity = { type: WorkoutType; loads: readonly MuscleId[] };
+/**
+ * The cardio families the Cardio page's filter offers, in its order: one per kind of moving a
+ * person picks between. A cardio activity belongs to at most one (`family` in ACTIVITIES); the rest
+ * (a row, a bootcamp) show only under All.
+ */
+export const CARDIO_FAMILIES = [
+  { id: 'run', label: 'Run' },
+  { id: 'walk', label: 'Walk' },
+  { id: 'bike', label: 'Bike' },
+] as const;
+export type CardioFamily = (typeof CARDIO_FAMILIES)[number]['id'];
+
+type Activity = { type: WorkoutType; loads: readonly MuscleId[]; family?: CardioFamily };
 
 const LEGS: readonly MuscleId[] = ['quads', 'hamstrings', 'glutes', 'calves'];
 const RIDE: readonly MuscleId[] = ['quads', 'glutes', 'calves'];
 const ROW: readonly MuscleId[] = ['back', 'quads', 'glutes', 'hamstrings', 'biceps'];
 const HIIT: readonly MuscleId[] = ['quads', 'glutes', 'hamstrings', 'calves', 'abs', 'shoulders'];
 const strength: Activity = { type: 'strength', loads: ALL_MUSCLES };
-const cardio = (loads: readonly MuscleId[]): Activity => ({ type: 'cardio', loads });
+const cardio = (loads: readonly MuscleId[], family?: CardioFamily): Activity => ({ type: 'cardio', loads, family });
 
 /** Keys are `nameKey`s. Anything not listed is `other` and loads no muscles. */
 const ACTIVITIES: Readonly<Record<string, Activity>> = {
@@ -48,16 +61,16 @@ const ACTIVITIES: Readonly<Record<string, Activity>> = {
   // Peloton's discipline slug; the class title then names the muscles.
   strength: strength,
 
-  running: cardio(LEGS),
-  treadmillrunning: cardio(LEGS),
-  walking: cardio(LEGS),
-  hiking: cardio(LEGS),
+  running: cardio(LEGS, 'run'),
+  treadmillrunning: cardio(LEGS, 'run'),
+  walking: cardio(LEGS, 'walk'),
+  hiking: cardio(LEGS, 'walk'),
   stairclimbing: cardio(LEGS),
   stairmaster: cardio(LEGS),
   elliptical: cardio(LEGS),
-  cycling: cardio(RIDE),
-  indoorcycling: cardio(RIDE),
-  mountainbiking: cardio(RIDE),
+  cycling: cardio(RIDE, 'bike'),
+  indoorcycling: cardio(RIDE, 'bike'),
+  mountainbiking: cardio(RIDE, 'bike'),
   rowing: cardio(ROW),
   swimming: cardio(['shoulders', 'back', 'triceps', 'abs']),
   hiit: cardio(HIIT),
@@ -77,6 +90,11 @@ const ACTIVITIES: Readonly<Record<string, Activity>> = {
 export function workoutType(kind: string, title?: string | null): WorkoutType {
   if (title && WARM_UP_TITLE.test(title)) return 'warmup';
   return ACTIVITIES[nameKey(kind)]?.type ?? 'other';
+}
+
+/** A cardio workout's family (CARDIO_FAMILIES) from its kind; null for a kind in none. */
+export function cardioFamily(kind: string): CardioFamily | null {
+  return ACTIVITIES[nameKey(kind)]?.family ?? null;
 }
 
 /**

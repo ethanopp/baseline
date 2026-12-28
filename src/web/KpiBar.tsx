@@ -1,7 +1,7 @@
 import type { ChangeTone } from '../server/analytics/measures';
 import type { ChangeUnit, KpiAgainst, KpiSection, KpiTile, KpiUnit } from '../server/analytics/overview';
 import type { Units } from '../server/settings';
-import { formatHours, formatWeightCompact } from './units';
+import { formatDistanceParts, formatHours, formatWeightCompact } from './units';
 
 /** A tile's value for display, with its unit; a missing value is a dash. */
 export function formatKpi(tile: KpiTile, units: Units): { value: string; unit: string } {
@@ -17,6 +17,12 @@ function formatValue(v: number, unit: KpiUnit, units: Units): { value: string; u
       return formatHours(v);
     case 'percent':
       return { value: v.toFixed(1), unit: '%' };
+    case 'metres':
+      return formatDistanceParts(v, units);
+    case 'kj':
+      return { value: String(Math.round(v)), unit: 'kJ' };
+    case 'bpm':
+      return { value: String(Math.round(v)), unit: 'bpm' };
     case 'score':
     case 'count':
       return { value: String(Math.round(v)), unit: '' };
