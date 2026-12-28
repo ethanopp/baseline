@@ -14,6 +14,7 @@ import { writeSettings } from './settings';
 import { daysUsed, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertRaw, upsertWorkoutSummary } from './db';
 import { ADAPTERS, SOURCES, type SourceAdapter, type SourceEnv, type SourceId, type SourceStatus } from './sources';
 import { withingsAdapter } from './sources/withings';
+import { tonalAdapter } from './sources/tonal';
 import { FAKE_OURA_ENV, fakeOura } from './sources/oura.fake';
 import { FAKE_TONAL_PASSWORD, FAKE_TONAL_USERNAME, fakeTonal } from './sources/tonal.fake';
 import { FAKE_WITHINGS_ENV, fakeWithings } from './sources/withings.fake';
@@ -416,6 +417,7 @@ describe('movements', () => {
       payload: { id: 'act-1', beginTime: NOW.toISOString(), workoutSetActivity: [{ movementId: 'bench', repCount: 10, repsInReserve: 0 }] },
       fetchedAt: NOW,
     });
+    tonalAdapter.normalize?.(db);
     const effort = (await (await createApp(ctxFor(db)).request('/api/effort-by-movement')).json()) as EffortByMovement;
     expect(effort.movements.map((m) => [m.id, m.sets, m.max])).toEqual([['bench', 1, 1]]);
   });

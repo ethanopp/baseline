@@ -269,6 +269,7 @@ class Run {
     await walkList(this.db, {
       source: SOURCE,
       stream: 'workout_activity',
+      gone: 'workout',
       order: 'oldest-first',
       fetchPage: async (offset) => {
         const res = await this.call(PATHS.activities, vars, {}, { 'pg-offset': String(offset), 'pg-limit': String(PAGE_SIZE) });
@@ -276,7 +277,7 @@ class Run {
         return { items: Array.isArray(items) ? (items as Item[]) : [], total: Number(res.headers.get('pg-total') ?? 0) };
       },
       store: (page) => this.store('workout_activity', page, (a) => String(a.id)),
-    });
+    }, this.ctx.now());
   }
 
   /** Each workout's details, fetched once: the stored records say which are still missing. */

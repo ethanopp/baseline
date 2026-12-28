@@ -188,6 +188,16 @@ export function openDb(dir: string): Database {
     grp TEXT NOT NULL,
     PRIMARY KEY (source, vendor_id)
   )`);
+  // A record the vendor no longer lists, as a complete read of its list showed (see reconcileGone).
+  // `kind` is the record family (GONE_KINDS), not the raw kind. Nothing stored is deleted: the raw
+  // record and what was built from it stay, and a later listing removes the row.
+  db.run(`CREATE TABLE IF NOT EXISTS gone_at_source (
+    source TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    vendor_id TEXT NOT NULL,
+    gone_at TEXT NOT NULL,
+    PRIMARY KEY (source, kind, vendor_id)
+  )`);
   // The person's choices, one row per key; the value is JSON that settings.ts owns.
   db.run(`CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -200,6 +210,34 @@ export function openDb(dir: string): Database {
 function addColumnIfMissing(db: Database, table: string, column: string, decl: string): void {
   const columns = db.query<{ name: string }, []>(`PRAGMA table_info(${table})`).all();
   if (!columns.some((c) => c.name === column)) db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${decl}`);
+}
+
+/**
+ * The record families a gone_at_source row can name. A 'workout' row hides the workout_summaries
+ * row with the same source and vendor_id, whatever raw kind the source lists it under.
+ */
+export const GONE_KINDS = ['workout'] as const;
+export type GoneKind = (typeof GONE_KINDS)[number];
+
+/**
+ * The only writer of gone_at_source, given the ids of one complete read of a vendor's list: every
+ * stored record of raw kind `stream` that was not listed is marked gone (keeping the first
+ * `gone_at`), and every listed one is unmarked. Runs in the caller's transaction.
+ */
+export function reconcileGone(
+  db: Database,
+  read: { source: string; kind: GoneKind; stream: string; listed: ReadonlySet<string>; at: Date },
+): void {
+  const { source, kind, stream, listed } = read;
+  const stored = db
+    .query<{ id: string }, [string, string]>('SELECT vendor_id AS id FROM raw_records WHERE source = ? AND kind = ?')
+    .all(source, stream);
+  const mark = db.query(
+    'INSERT INTO gone_at_source (source, kind, vendor_id, gone_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
+  );
+  for (const { id } of stored) if (!listed.has(id)) mark.run(source, kind, id, read.at.toISOString());
+  const unmark = db.query('DELETE FROM gone_at_source WHERE source = ? AND kind = ? AND vendor_id = ?');
+  for (const id of listed) unmark.run(source, kind, id);
 }
 
 /** Store one record as received; a repeat replaces it, so syncing twice never duplicates. */

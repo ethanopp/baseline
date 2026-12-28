@@ -86,6 +86,7 @@ describe('schema', () => {
       'connections',
       'daily_scores',
       'events',
+      'gone_at_source',
       'movements',
       'muscle_readiness',
       'muscle_scores',

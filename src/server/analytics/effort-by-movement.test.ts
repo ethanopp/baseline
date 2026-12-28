@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addDays, openDb, upsertMovement, upsertRaw } from '../db';
+import { tonalAdapter } from '../sources/tonal';
 import { effortByMovement } from './effort-by-movement';
 import {
   EASY_MIN_RIR,
@@ -49,6 +50,8 @@ function activity(db: Database, id: string, daysAgo: number, sets: Record<string
     payload: { id, workoutId: 'wk-1', beginTime: new Date(y, m - 1, d, 12).toISOString(), totalDuration: 2700, workoutSetActivity: sets },
     fetchedAt: new Date(),
   });
+  // Its common record too, through which tonalActivities reads it.
+  tonalAdapter.normalize?.(db);
 }
 
 const rows = (db: Database) => effortByMovement(db, TONAL, NOW)?.movements ?? [];
