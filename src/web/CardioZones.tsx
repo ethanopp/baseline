@@ -47,11 +47,7 @@ export function HeartRateZonesCard({ data }: { data: HeartRateZones }) {
               </li>
             ))}
           </ul>
-          <p className="note">
-            {data.noHeartRateS === 0
-              ? 'Every workout minute has heart rate'
-              : `${formatMinutes(data.noHeartRateS)} of ${formatMinutes(data.totalS)} without heart rate`}
-          </p>
+          <p className="note">{`${formatMinutes(data.noHeartRateS)} of ${formatMinutes(data.totalS)} without heart rate`}</p>
         </>
       )}
     </section>

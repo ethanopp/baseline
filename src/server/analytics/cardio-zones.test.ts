@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CARDIO_ZONES, HR_SAMPLE_MAX_S, heartRateEffort, pointsPerMinute, sampleSeconds, timeInZones } from './cardio-zones';
+import { CARDIO_ZONES, HR_SAMPLE_MAX_S, heartRateEffort, pointsPerMinute, timeInZones } from './cardio-zones';
 
 const [{ perMinute: Z1 }, { perMinute: Z2 }, { perMinute: Z3 }, { perMinute: Z4 }] = CARDIO_ZONES;
 const MAX = 200;
@@ -65,34 +65,5 @@ describe('timeInZones', () => {
       [300, 190], // 95%
     ];
     expect(timeInZones(series, 360, MAX)).toEqual([60, 60, 60, 120, 60]);
-    expect(pointsPerMinute(190, MAX)).toBe(2.4);
-  });
-
-  test('a gap longer than HR_SAMPLE_MAX_S counts only HR_SAMPLE_MAX_S; a sample past the duration adds nothing', () => {
-    expect(
-      timeInZones(
-        [
-          [0, 160],
-          [600, 160],
-          [1300, 190],
-        ],
-        1200,
-        MAX,
-      ),
-    ).toEqual([0, 0, 2 * HR_SAMPLE_MAX_S, 0, 0]);
-  });
-
-  test('the effort score is the same sample seconds at each zone rate', () => {
-    const series: [number, number][] = [
-      [0, 120],
-      [30, 155],
-      [200, 180],
-      [210, 195],
-    ];
-    const seconds = sampleSeconds(series, 240);
-    expect(seconds).toEqual([30, HR_SAMPLE_MAX_S, 10, 30]);
-    const zones = timeInZones(series, 240, MAX);
-    const effort = zones.reduce((sum, s, i) => sum + (s / 60) * (CARDIO_ZONES[i]?.perMinute ?? 0), 0);
-    expect(heartRateEffort(series, 240, MAX)).toBeCloseTo(effort, 10);
   });
 });

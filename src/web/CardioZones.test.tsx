@@ -18,12 +18,6 @@ test('five zones, highest first, each with its time and share of the zoned time;
   expect(html).toContain('class="cardio-zone-bar zone-0" style="width:25%"');
 });
 
-test('every minute covered says so', () => {
-  expect(text(render({ since: '2026-11-28', zones: zones([60, 0, 0, 0, 0]), noHeartRateS: 0, totalS: 60 }))).toContain(
-    'Every workout minute has heart rate',
-  );
-});
-
 test('no max heart rate: a link to Settings instead of zones', () => {
   const html = render({ since: '2026-11-28', zones: null, noHeartRateS: 1800, totalS: 1800 });
   expect(html).toContain('href="#settings"');
