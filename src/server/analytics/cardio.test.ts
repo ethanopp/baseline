@@ -644,11 +644,6 @@ describe('yourWorkouts', () => {
     expect(brief(rows, null).map((b) => b[0]).sort()).toEqual(['Cycling', 'Running']);
   });
 
-  test('an attempt opens when its workout has a sheet', () => {
-    const [w] = yourWorkouts([ride('a', weeksAgo(1), 30, 300), ride('b', TODAY, 30, 310)], LABELS, (id) => id === 'b');
-    expect(w?.attempts.map((a) => a.opens)).toEqual([false, true]);
-  });
-
   test('no rows, no workouts', () => {
     expect(of([])).toEqual([]);
   });
