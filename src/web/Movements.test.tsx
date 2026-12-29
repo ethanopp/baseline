@@ -5,7 +5,7 @@ import type { EffortByMovement, MovementEffort } from '../server/analytics/effor
 import { EFFORT_WINDOW_DAYS } from '../server/analytics/effort-zones';
 import type { MovementProgress, MovementRow } from '../server/analytics/movements';
 import type { Units } from '../server/settings';
-import { type MovementFilter, MovementList, MovementsPage, NO_MUSCLE, movementLines, visibleMovements } from './Movements';
+import { type MovementFilter, MovementList, MovementsRow, NO_MUSCLE, movementLines, visibleMovements } from './Movements';
 
 const BENCH: MovementRow = {
   id: 'bench',
@@ -75,7 +75,7 @@ function page(
   { units = 'kg' as Units, selected = progress?.id ?? null, effort = null as EffortByMovement | null } = {},
 ) {
   return renderToString(
-    <MovementsPage
+    <MovementsRow
       movements={LIST}
       progress={progress}
       effort={effort}
@@ -162,7 +162,7 @@ describe('the movement list', () => {
     expect(visible({ ...ALL, sort: 'name' })).toEqual(['bench', 'row', 'mv-squat']);
   });
 
-  test('the page fills the height left, its list scrolling in its card and its chart as tall as its box', () => {
+  test('the row fills the height left, its list scrolling in its card and its chart as tall as its box', () => {
     const html = page(BENCH_PROGRESS);
     expect(html).toContain('<div class="movements fill-height">');
     expect(html).toContain('<ul class="movement-rows fill-scroll">');
@@ -233,13 +233,6 @@ describe('the chosen movement', () => {
   test("an answer for another movement than the chosen one is not shown", () => {
     expect(page(BENCH_PROGRESS, { selected: 'row' })).not.toContain('aria-label="Progression"');
   });
-});
-
-test('with no movements yet the page says so', () => {
-  const html = renderToString(
-    <MovementsPage movements={[]} progress={null} effort={null} selected={null} range="1y" onSelect={() => {}} onRange={() => {}} units="kg" />,
-  );
-  expect(text(html)).toContain('No movements yet');
 });
 
 // No browser runs in the tests, so this is a static check of what would make the page wider than a phone.

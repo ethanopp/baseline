@@ -65,10 +65,19 @@ describe.each(REAL)('real pages, %s', (_, connected, types) => {
   const tabs = tabsFor(connected, types);
   const has = (id: string) => tabs.some((t) => t.id === id);
 
-  test('Strength and Cardio have tabs exactly when a connected source has such workouts', () => {
-    expect(has('strength')).toBe(types.includes('strength'));
+  test('Strength has a tab exactly when Tonal is connected or a connected source has strength workouts', () => {
+    const strength = connected.includes('tonal') || types.includes('strength');
+    expect(has('strength')).toBe(strength);
+    expect(viewFor('#strength', tabs)).toBe(strength ? 'strength' : 'overview');
+  });
+
+  test('there is no Movements tab: an old #movements address gives what #strength does', () => {
+    expect(has('movements')).toBe(false);
+    expect(viewFor('#movements', tabs)).toBe(viewFor('#strength', tabs));
+  });
+
+  test('Cardio has a tab exactly when a connected source has cardio workouts', () => {
     expect(has('cardio')).toBe(types.includes('cardio'));
-    expect(viewFor('#strength', tabs)).toBe(types.includes('strength') ? 'strength' : 'overview');
     expect(viewFor('#cardio', tabs)).toBe(types.includes('cardio') ? 'cardio' : 'overview');
   });
 
@@ -81,11 +90,10 @@ describe.each(REAL)('real pages, %s', (_, connected, types) => {
     expect(has('workouts')).toBe(types.length > 0);
     expect(viewFor('#workouts', tabs)).toBe(types.length > 0 ? 'workouts' : 'overview');
   });
+});
 
-  test('Movements has a tab exactly when Tonal is connected, whatever the workouts', () => {
-    expect(has('movements')).toBe(connected.includes('tonal'));
-    expect(viewFor('#movements', tabs)).toBe(connected.includes('tonal') ? 'movements' : 'overview');
-  });
+test('before the statuses arrive, #movements already asks for the Strength page', () => {
+  expect(viewFor('#movements', PAGES)).toBe('strength');
 });
 
 test('the Body page has a tab only while Withings is connected', () => {

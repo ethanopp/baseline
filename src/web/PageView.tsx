@@ -21,7 +21,7 @@ import { CardioStrip } from './CardioStrip';
 import { HeartRateZonesCard } from './CardioZones';
 import { dayPages } from './Heatmap';
 import { Loaded, type Read } from './Loaded';
-import { MovementsPage } from './Movements';
+import { MovementsRow } from './Movements';
 import { MuscleMapCard } from './MuscleMap';
 import { ActivityCard, KeyFigures, NothingConnected, OverviewLayout } from './Overview';
 import type { PageId } from './pages';
@@ -49,8 +49,6 @@ export function PageView({ id, report }: { id: PageId; report: Report }) {
       return <StrengthPageView />;
     case 'cardio':
       return <CardioView report={report} />;
-    case 'movements':
-      return <MovementsView />;
     case 'workouts':
       return <WorkoutsView report={report} />;
     default: {
@@ -130,13 +128,44 @@ function BodyView() {
   );
 }
 
+/**
+ * The Strength page's two rows, each with its own reads, so a failure in one leaves the other: the
+ * scores beside the muscles, then the movements beside the chosen one's progression. Without a
+ * movement (no Tonal, or no sets yet) there is no second row.
+ */
 function StrengthPageView() {
+  const [query, setQuery] = useState<MovementQuery>({ id: null, range: DEFAULT_MOVEMENT_RANGE });
   const strength = useQuery(queries.strength);
+  const movements = useQuery(queries.movements);
+  const effort = useQuery(queries.effortByMovement);
   const settings = useQuery(queries.settings);
+  // The chosen movement's progression; with none chosen, the most recently trained one's.
+  const selected = shownMovement(query.id, movements.data ?? []);
+  const progress = useQuery(queries.movement(selected, query.range));
+  // With no movement there is no progression to wait for.
+  const shown: Read<MovementProgress | null> = selected === null ? { data: null, error: null, refetch: progress.refetch } : progress;
   return (
-    <Loaded label="Strength" results={[strength, settings]}>
-      {(st, s) => <Strength data={st} units={s.units} />}
-    </Loaded>
+    <div className="strength-page fill-height">
+      <Loaded label="Strength" results={[strength, settings]}>
+        {(st, s) => <Strength data={st} units={s.units} />}
+      </Loaded>
+      {!(movements.data?.length === 0 && effort.data === null) && (
+        <Loaded label="Movements" results={[movements, effort, settings, shown]}>
+          {(list, e, s, p) => (
+            <MovementsRow
+              movements={list}
+              progress={p}
+              effort={e}
+              selected={selected}
+              range={query.range}
+              onSelect={(id) => setQuery((q) => ({ ...q, id }))}
+              onRange={(range) => setQuery((q) => ({ ...q, range }))}
+              units={s.units}
+            />
+          )}
+        </Loaded>
+      )}
+    </div>
   );
 }
 
@@ -192,34 +221,6 @@ function CardioView({ report }: { report: Report }) {
         )}
       </div>
     </div>
-  );
-}
-
-function MovementsView() {
-  const [query, setQuery] = useState<MovementQuery>({ id: null, range: DEFAULT_MOVEMENT_RANGE });
-  const movements = useQuery(queries.movements);
-  const effort = useQuery(queries.effortByMovement);
-  const settings = useQuery(queries.settings);
-  // The chosen movement's progression; with none chosen, the most recently trained one's.
-  const selected = shownMovement(query.id, movements.data ?? []);
-  const progress = useQuery(queries.movement(selected, query.range));
-  // With no movement there is no progression to wait for.
-  const shown: Read<MovementProgress | null> = selected === null ? { data: null, error: null, refetch: progress.refetch } : progress;
-  return (
-    <Loaded label="Movements" results={[movements, effort, settings, shown]}>
-      {(list, e, s, p) => (
-        <MovementsPage
-          movements={list}
-          progress={p}
-          effort={e}
-          selected={selected}
-          range={query.range}
-          onSelect={(id) => setQuery((q) => ({ ...q, id }))}
-          onRange={(range) => setQuery((q) => ({ ...q, range }))}
-          units={s.units}
-        />
-      )}
-    </Loaded>
   );
 }
 

@@ -7,6 +7,7 @@ import {
   type WorkoutSummary,
   addDays,
   openDb,
+  replaceMuscleScores,
   replaceWorkoutSets,
   upsertMovement,
   upsertWorkoutSummary,
@@ -592,6 +593,10 @@ describe('muscleMap', () => {
       ]);
       expect(muscleNames(db, ['peloton']).map((n) => n.key)).toEqual(['chest', 'serratus']);
       expect(muscleNames(db, [])).toEqual([]);
+      // A name only the muscle scores use is listed too, so the Strength page's rows can be mapped.
+      replaceMuscleScores(db, 'tonal', [{ muscle: 'Core', region: 'core', score: 400, updatedAt: null }]);
+      expect(muscleNames(db, ['tonal', 'peloton']).find((n) => n.key === 'core')).toEqual({ key: 'core', label: 'Core', sourceLabels: ['Tonal'] });
+      expect(muscleNames(db, ['peloton']).map((n) => n.key)).toEqual(['chest', 'serratus']);
       // The Tonal set counts nowhere and falls back to its activity's muscles; the class is all chest.
       const map = muscleMap(db, ['tonal', 'peloton'], NOW) as MuscleMap;
       expect(muscle(map, 'chest')?.workouts.find((w) => w.source === 'peloton')?.sets).toBe(oneDecimal(sets));
