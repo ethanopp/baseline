@@ -10,8 +10,9 @@
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
 // chart, or tapping one shows no values (or the wrong ones); or when the heatmap has no January
 // label, or scrolls sideways at 1440x900, or cuts off its newest week at 390 px or 800 px (on load,
-// after a reload, or after the window narrows from 1440 px). `--shots=DIR` also saves a screenshot
-// of each view there.
+// after a reload, or after the window narrows from 1440 px), or hides its weekday labels, or covers
+// its newest week or a day moved to with the arrow keys with them, at 390 px or 800 px.
+// `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -219,6 +220,63 @@ async function main(): Promise<number> {
     if (s.left + s.width < s.scrollWidth - 1) failures.push(`${name}: the heatmap's newest week is cut off (scrolled ${s.left} of ${s.scrollWidth - s.width})`);
   };
 
+  /**
+   * Fails unless the heatmap's weekday labels are inside its scroller's visible box as opened, scrolled
+   * to the middle and back at the newest week, and unless the newest week's days are clear of them
+   * and not cut off. Leaves the heatmap pinned at the newest week.
+   */
+  const labelsInView = async (name: string) => {
+    for (const at of ['open', 'middle', 'newest'] as const) {
+      if (at !== 'open') {
+        await page.evaluate(`(() => {
+          const el = document.querySelector('.heatmap-scroll');
+          el.scrollLeft = ${at === 'middle' ? '(el.scrollWidth - el.clientWidth) / 2' : 'el.scrollWidth'};
+        })()`);
+        await Bun.sleep(100);
+      }
+      const r = await page.evaluate<{ left: number; right: number; label: [number, number]; column: number; newest: [number, number][] }>(`(() => {
+        const el = document.querySelector('.heatmap-scroll');
+        const left = el.getBoundingClientRect().left + el.clientLeft;
+        const label = document.querySelector('.day-label').getBoundingClientRect();
+        const weeks = document.querySelectorAll('.heatmap-week');
+        const newest = [...weeks[weeks.length - 1].querySelectorAll('button.day')].map((d) => {
+          const b = d.getBoundingClientRect();
+          return [b.left, b.right];
+        });
+        return { left, right: left + el.clientWidth, label: [label.left, label.right], column: document.querySelector('.heatmap-labels').getBoundingClientRect().right, newest };
+      })()`);
+      const x = (n: number) => Math.round(n - r.left);
+      lines.push(`${`${name} labels ${at}`.padEnd(30)} at x ${x(r.label[0])}-${x(r.label[1])} of 0-${x(r.right)}`);
+      if (r.label[0] < r.left - 0.5 || r.label[1] > r.right + 0.5) failures.push(`${name}: the heatmap's weekday labels are out of view (${at})`);
+      if (at !== 'newest') continue;
+      if (r.newest.some(([l]) => l < r.column)) failures.push(`${name}: the heatmap's newest week is under its weekday labels`);
+      if (r.newest.some(([, rt]) => rt > r.right + 0.5)) failures.push(`${name}: the heatmap's newest week is cut off at the right`);
+    }
+  };
+  /** Fails unless a heatmap day moved to with ArrowLeft, far enough back to scroll, lands clear of the labels. */
+  const arrowClearOfLabels = async (name: string) => {
+    await focus('button.day[tabindex="0"]');
+    for (let i = 0; i < 25; i++) await press('ArrowLeft', 37);
+    const r = await page.evaluate<{ day: number; column: number; scrolled: number; max: number }>(`(() => {
+      const el = document.querySelector('.heatmap-scroll');
+      return {
+        day: document.activeElement.getBoundingClientRect().left,
+        column: document.querySelector('.heatmap-labels').getBoundingClientRect().right,
+        scrolled: el.scrollLeft,
+        max: el.scrollWidth - el.clientWidth,
+      };
+    })()`);
+    lines.push(`${`${name} ArrowLeft x25`.padEnd(30)} day at x ${Math.round(r.day)}, labels end at ${Math.round(r.column)}, scrolled ${Math.round(r.scrolled)} of ${r.max}`);
+    if (r.scrolled >= r.max - 1) failures.push(`${name}: 25 weeks back with ArrowLeft did not scroll the heatmap`);
+    else if (r.day < r.column) failures.push(`${name}: a heatmap day moved to with ArrowLeft is under the weekday labels`);
+    await page.evaluate(`(() => {
+      document.activeElement.blur();
+      const el = document.querySelector('.heatmap-scroll');
+      el.scrollLeft = el.scrollWidth;
+    })()`);
+    await Bun.sleep(100);
+  };
+
   console.log(`Cardio page and Overview on the fit fixture (${CONNECTED.join(', ')}), server time ${NOW.toISOString()}`);
   const lines: string[] = [];
   const failures: string[] = [];
@@ -329,6 +387,8 @@ async function main(): Promise<number> {
   await open('overview', 390, 844, true);
   report('Overview 390x844 phone', await shot('390x844-phone'), 'width');
   await newestWeek('Overview 390x844 phone');
+  await labelsInView('Overview 390x844 phone');
+  await arrowClearOfLabels('Overview 390x844 phone');
   await page.send('Page.reload');
   await Bun.sleep(100);
   await until(page, 'the overview page after a reload', LOADED.overview);
@@ -336,6 +396,7 @@ async function main(): Promise<number> {
   await open('overview', 800, 1100, false);
   report('Overview 800x1100', await shot('800x1100'), 'width');
   await newestWeek('Overview 800x1100');
+  await labelsInView('Overview 800x1100');
 
   // The charts the Cardio fixture never draws: a movement's progression and a ride's performance.
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [390, 844, true]] as const) {

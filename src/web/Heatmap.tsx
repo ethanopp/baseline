@@ -77,7 +77,8 @@ function weeksOf(days: ActivityDay[]): ActivityDay[][] {
  * Overview gives the last 30 days' tiles) beside the grid, or above it when the card is narrow.
  * Choosing a day with a workout that has a sheet opens it (`onOpenDay`), paging through that day's
  * workouts (`dayPages`); a day without one opens nothing. On a card narrower than the 52 weeks it
- * scrolls, kept at the newest week (`pinNewest`). Absent with no workout source.
+ * scrolls, kept at the newest week (`pinNewest`), and the weekday labels stay at the card's left
+ * edge while it scrolls. Absent with no workout source.
  */
 export function Heatmap({
   activity,
@@ -146,7 +147,7 @@ export function Heatmap({
       <div className="heatmap-body" ref={body}>
         <div className="heatmap-scroll" ref={scrollerRef}>
           <div className="heatmap-grid" onKeyDown={move}>
-            <div className="heatmap-week" aria-hidden="true">
+            <div className="heatmap-week heatmap-labels" aria-hidden="true">
               <span className="heatmap-month" />
               {WEEKDAYS.map((d, i) => (
                 <span key={i} className="day-label">
