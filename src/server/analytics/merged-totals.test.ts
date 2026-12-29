@@ -56,7 +56,7 @@ function totals(db: Database, connected: SourceId[]) {
     // Heatmap: the workouts its days list, and the day's minutes.
     heatmapWorkouts: year ? sum(year.days.map((d) => d.workouts.length)) || null : null,
     heatmapMinutes: year?.days.find((d) => d.day === SESSION_DAY)?.minutes ?? null,
-    // Cardio effort: the last complete week's cardio workouts, charted once a workout is scored.
+    // Cardio effort: the last complete week's cardio and strength workouts, charted once a workout is scored.
     cardioWeek: effort ? (effort.weeks.at(-1)?.workouts.length ?? 0) : null,
     // Muscle map: the workouts that loaded any muscle.
     muscleWorkouts: new Set(map?.muscles.flatMap((m) => m.workouts.map((w) => w.id))).size,
@@ -72,14 +72,14 @@ function expectedTotals(sessions: ExpectedSession[], connected: SourceId[]): Ret
   const count = sessions.length || null;
   const minutes = sum(sessions.map((s) => s.durationS)) || null;
   const ofType = (type: string) => sessions.filter((s) => s.workoutType === type).length;
-  // Peloton's own score is the only one here (no record has heart-rate samples).
-  const charted = connected.includes('peloton');
+  // No record has heart-rate samples, so only strength is scored (estimated from its length).
+  const charted = ofType('strength') > 0;
   return {
     kpiWorkouts: count,
     kpiTrainingTime: minutes,
     heatmapWorkouts: count,
     heatmapMinutes: minutes === null ? null : Math.round(minutes / 60),
-    cardioWeek: charted ? ofType('cardio') : null,
+    cardioWeek: charted ? ofType('cardio') + ofType('strength') : null,
     muscleWorkouts: sessions.filter((s) => s.loadsMuscles).length,
     history: sessions.length,
     weeklyWorkouts: count,

@@ -35,9 +35,24 @@ function data(): CardioEffort {
         name: '45 min Ride',
         kind: 'cycling',
         startedAt: new Date(`${latest.start}T12:00:00`).toISOString(),
+        workoutType: 'cardio',
         durationS: 2700,
         avgHr: 132,
         effort: 412.4,
+        estimated: false,
+      },
+      {
+        id: 'tonal:3',
+        source: 'tonal',
+        sourceLabel: 'Tonal',
+        name: 'Full Body',
+        kind: 'Strength',
+        startedAt: new Date(`${latest.end}T09:00:00`).toISOString(),
+        workoutType: 'strength',
+        durationS: 1800,
+        avgHr: null,
+        effort: 19.5,
+        estimated: true,
       },
       {
         id: 'oura:2',
@@ -46,9 +61,11 @@ function data(): CardioEffort {
         name: 'Walking',
         kind: 'walking',
         startedAt: new Date(`${latest.end}T12:00:00`).toISOString(),
+        workoutType: 'cardio',
         durationS: 1800,
         avgHr: null,
         effort: null,
+        estimated: false,
       },
     ],
   };
@@ -66,7 +83,7 @@ describe('the cardio effort card', () => {
     expect(html).not.toContain('Settings');
     // No week's workouts are listed until a week is chosen.
     expect(html).not.toContain('cardio-workouts');
-    expect(html).not.toContain('No cardio workouts this week');
+    expect(html).not.toContain('No workouts this week');
   });
 
   test('range buttons and weeks are reachable by keyboard; 1 month shows 4 weeks', () => {
@@ -93,7 +110,15 @@ describe('the cardio effort card', () => {
     expect(html).toContain('132 bpm');
     expect(html).toContain('<span class="chip">412</span>');
     expect(html).toContain('<span class="chip empty">—</span>');
-    expect(html.match(/<span class="cardio-workout-icon"><svg/g)).toHaveLength(2);
+    expect(html.match(/<span class="cardio-workout-icon"><svg/g)).toHaveLength(3);
+  });
+
+  test('a strength workout estimated from its length reads "Est." beside its score, with its own icon', () => {
+    const html = renderToString(<CardioEffortCard data={data()} initialWeek={day(7 * 25)} />);
+    const chips = [...html.matchAll(/<span class="chip[^"]*">(.*?)<\/span>/g)].map((m) => m[1]?.replace(/<[^>]+>/g, ''));
+    expect(chips).toEqual(['412', '20 Est.', '—']);
+    const icons = [...html.matchAll(/<span class="cardio-workout-icon">(<svg.*?<\/svg>)<\/span>/g)].map((m) => m[1]);
+    expect(icons[1]).not.toBe(icons[0]);
   });
 
   test('before 12 weeks there is no band and no word; an empty week says so', () => {
@@ -102,7 +127,7 @@ describe('the cardio effort card', () => {
     expect(text).toContain('Usual range after 12 weeks');
     expect(text).not.toMatch(/your usual range/);
     expect(text).not.toContain('class="band"');
-    expect(text).toContain('No cardio workouts this week');
+    expect(text).toContain('No workouts this week');
   });
 
   const MAX_HR_NOTE = 'Set your max heart rate or birthday in Settings to score workouts from heart rate.';

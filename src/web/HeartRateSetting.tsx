@@ -25,7 +25,7 @@ export function HeartRateSetting({ value, saving, onSave }: Props) {
   return (
     <section className="card">
       <h2 className="label">Heart rate</h2>
-      <p className="note">Used to estimate effort from heart-rate zones when a workout has no effort score.</p>
+      <p className="note">Used for the effort score, heart rate zones and the muscle map's heart rate estimate.</p>
       <p>{savedText(value)}</p>
       <form className="credentials" onSubmit={submit}>
         <fieldset className="choices" disabled={saving}>

@@ -7,8 +7,10 @@ import { type WorkoutSummary, localDate, openDb, placeWorkouts, upsertRaw, upser
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { EFFORT } from './cardio-effort';
 import { NOW as SESSIONS_NOW, seedMergeSessions } from './merge.fixture';
 import type { TonalSection } from './tonal-workout';
+import { mergedWorkoutList } from './workout-records';
 import {
   HISTORY_MAX_PAGES,
   HISTORY_PAGE,
@@ -214,10 +216,35 @@ describe("a workout's sheet, split and merge", () => {
       duration: [1800, 'Peloton'],
       distance: [null, null],
       output: [300, 'Peloton'],
-      effort: [50, 'Peloton'],
     });
-    writeSettings(db, { measureSources: { heartRate: ['peloton'], effort: ['peloton'] } });
-    expect(used()).toMatchObject({ heartRate: [150, 'Peloton'], effort: [50, 'Peloton'] });
+    writeSettings(db, { measureSources: { heartRate: ['peloton'] } });
+    expect(used()).toMatchObject({ heartRate: [150, 'Peloton'] });
+  });
+
+  test("its effort is Baseline's score, as the cardio effort chart's, not Peloton's stored one", () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    const effort = (id: string) => workoutDetail(db, ALL, id)?.effort;
+    // A lift without heart rate is estimated from its 45 minutes.
+    expect(effort('tonal:s2')).toEqual({ value: EFFORT.strengthEstimate.perMinute * 45 + EFFORT.strengthEstimate.plus, estimated: true });
+    // The run has no samples, so Peloton's stored 50 does not score it; nor does a workout of another type.
+    expect(effort('oura:s1')).toBeNull();
+    expect(effort('oura:s3')).toBeNull();
+  });
+
+  test("a workout without heart rate takes Oura's all-day samples over its time for its effort", () => {
+    const db = tempDb();
+    seedMergeSessions(db);
+    writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 200 } });
+    const run = workoutDetail(db, ALL, 'oura:s1');
+    const start = Date.parse(mergedWorkoutList(db, ALL).find((w) => w.id === 'oura:s1')?.started_at ?? '');
+    // A made-up sample every 5 s over the run's 30 minutes, at HRR 0.7 against resting 60 and max 200.
+    const samples = Array.from({ length: 360 }, (_, i) => ({ bpm: 158, timestamp: new Date(start + i * 5000).toISOString() }));
+    upsertRaw(db, { source: 'oura', kind: 'heartrate_day', vendorId: new Date(start).toISOString().slice(0, 10), payload: samples, fetchedAt: NOW });
+    expect(run?.effort).toBeNull();
+    const filled = workoutDetail(db, ALL, 'oura:s1')?.effort;
+    expect(filled?.estimated).toBe(false);
+    expect(filled?.value).toBeCloseTo(EFFORT.scale * (30 * (0.7 - EFFORT.floor) * Math.exp(EFFORT.growth * 0.7)) ** EFFORT.power, 6);
   });
 
   test('it may be merged only with workouts of other sources starting within the window, nearest first', () => {

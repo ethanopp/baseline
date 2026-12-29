@@ -3,8 +3,9 @@ import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addDays, openDb, upsertDailyScores, upsertWorkoutSummary } from '../db';
+import { addDays, openDb, upsertDailyScores, upsertRaw, upsertWorkoutSummary } from '../db';
 import { type MaxHeartRate, writeSettings } from '../settings';
+import { EFFORT } from './cardio-effort';
 import { CARDIO_ZONES, HR_SAMPLE_MAX_S } from './cardio-zones';
 import { workoutHistory } from './workouts';
 import type { SourceId } from '../sources';
@@ -14,6 +15,7 @@ import {
   type FitnessTrend,
   type CardioRangeId,
   type CardioRow,
+  type ScoredRow,
   FITNESS_MIN_WORKOUTS,
   type FitnessMetricId,
   PLAUSIBLE,
@@ -24,7 +26,6 @@ import {
   cardioFigures,
   cardioLast30Workouts,
   cardioPage,
-  cardioScore,
   heartRateZones,
   metricValue,
   yourWorkouts,
@@ -55,29 +56,40 @@ const noonOf = (day: string) => new Date(`${day}T12:00:00`).toISOString();
 const weeksAgo = (n: number) => addDays(TODAY, -7 * n);
 
 let seq = 0;
-/** A counted workout of one record; its effort is its own source's. */
-const row = (source: SourceId, day: string, effort: number | null, extra: Partial<CardioRow> = {}): CardioRow => ({
+/** A counted cardio workout of one record. */
+const row = (source: SourceId, day: string, extra: Partial<CardioRow> = {}): CardioRow => ({
   id: `${source}:${source}-${++seq}`,
   source,
   startedAt: noonOf(day),
+  endedAt: new Date(Date.parse(noonOf(day)) + 2_700_000).toISOString(),
+  workoutType: 'cardio',
   name: null,
   kind: 'cycling',
   durationS: 2700,
   distanceM: null,
   avgHr: 132,
   output: null,
-  effort,
-  effortSource: effort === null ? null : source,
   hrSeries: null,
   ...extra,
 });
+/** A workout with its score, as `weeklyEffort` reads it; a strength one is estimated. */
+const scored = (source: SourceId, day: string, effort: number | null, extra: Partial<CardioRow> = {}): ScoredRow => {
+  const r = row(source, day, extra);
+  return { row: r, effort: effort === null ? null : { value: effort, estimated: r.workoutType === 'strength' } };
+};
 
-/** A sample every 5 s over `minutes`, all at `bpm`: dense, as Peloton's graph. */
+/** A sample every 5 s over `minutes`, all at `bpm`: dense, as Peloton's graph. Made up. */
 const steady = (minutes: number, bpm: number): [number, number][] =>
   Array.from({ length: (minutes * 60) / 5 }, (_, i) => [i * 5, bpm]);
 const MAX_200: MaxHeartRate = { kind: 'max', bpm: 200 };
-const [{ perMinute: Z1 }, { perMinute: Z2 }, { perMinute: Z3 }, { perMinute: Z4 }] = CARDIO_ZONES;
-/** A score to 6 places, so time-in-zone sums compare without float noise; null stays null. */
+/** `minutes` at one heart rate reserve, by the formula, with no resting value stored (EFFORT.restingFallback). */
+const atHrr = (minutes: number, hrr: number) =>
+  EFFORT.scale * (minutes * Math.max(hrr - EFFORT.floor, 0) * Math.exp(EFFORT.growth * hrr)) ** EFFORT.power;
+/** The bpm at a heart rate reserve, resting 60 and max 200. */
+const bpmAt = (hrr: number) => 60 + hrr * 140;
+/** A strength workout's estimate from its minutes. */
+const estimate = (minutes: number) => EFFORT.strengthEstimate.perMinute * minutes + EFFORT.strengthEstimate.plus;
+/** A score to 6 places, so sums compare without float noise; null stays null. */
 function r6(n: number): number;
 function r6(n: number | null): number | null;
 function r6(n: number | null): number | null {
@@ -106,62 +118,31 @@ describe('statusOf', () => {
   });
 });
 
-describe('cardioScore', () => {
-  test("Peloton's own score where Peloton gave one, whatever its heart rate", () => {
-    expect(cardioScore(row('peloton', TODAY, 412, { hrSeries: steady(45, 190) }), MAX_200)).toBe(412);
-  });
-
-  test("otherwise Peloton's formula on heart rate, for any source; another source's effort is not counted", () => {
-    const oura = row('oura', TODAY, 7, { durationS: 1800, hrSeries: steady(30, 160) });
-    expect(cardioScore(oura, MAX_200)).toBeCloseTo(30 * Z3, 10);
-    expect(cardioScore({ ...oura, source: 'peloton', effort: null, effortSource: null }, MAX_200)).toBeCloseTo(30 * Z3, 10);
-  });
-
-  test('no heart-rate samples, or no max heart rate: not scored (null, never 0)', () => {
-    expect(cardioScore(row('oura', TODAY, null), MAX_200)).toBeNull();
-    expect(cardioScore(row('oura', TODAY, null, { hrSeries: [] }), MAX_200)).toBeNull();
-    expect(cardioScore(row('oura', TODAY, null, { hrSeries: steady(30, 160) }), null)).toBeNull();
-  });
-
-  test("a birthday between two workouts: each is scored with its own day's max heart rate", () => {
-    // Born 1986-06-05: 181 (220 − 39) on Jun 2, 180 (220 − 40) on Jun 9. 153 bpm is 84.5% of 181 but 85% of 180.
-    const birthday: MaxHeartRate = { kind: 'birthday', date: '1986-06-05' };
-    const ride = (day: string) => row('oura', day, null, { durationS: 600, hrSeries: steady(10, 153) });
-    expect(cardioScore(ride('2026-06-02'), birthday)).toBeCloseTo(10 * Z3, 10);
-    expect(cardioScore(ride('2026-06-09'), birthday)).toBeCloseTo(10 * Z4, 10);
-  });
-});
-
 describe('weeklyEffort', () => {
   /** The latest week charted: the last complete one before today's. */
   const LAST = weeksAgo(1);
-  // An early Oura record with an effort of its own and no heart rate (not scored), four weeks of
-  // 1000, then twelve Peloton weeks where week k has (k+1)·10 (week 5 as two rides of 30, week 7
-  // with nothing), then the last complete week: a ride of 150 beside an Oura walk with no heart
-  // rate and an Oura ride scored from heart rate. This week's ride is still in progress and never charted.
-  function rows(): CardioRow[] {
-    const out: CardioRow[] = [row('oura', weeksAgo(20), 500)];
-    for (let n = 17; n >= 14; n--) out.push(row('peloton', addDays(weeksAgo(n), 1), 1000));
+  // An early unscored workout, four weeks of 1000, then twelve weeks where week k has (k+1)·10
+  // (week 5 as two rides of 30, week 7 with nothing), then the last complete week: a ride of 150, an
+  // Oura walk with no score, an Oura ride of 25 and an estimated lift of 12. This week's ride is
+  // still in progress and never charted.
+  function rows(): ScoredRow[] {
+    const out: ScoredRow[] = [scored('oura', weeksAgo(20), null)];
+    for (let n = 17; n >= 14; n--) out.push(scored('peloton', addDays(weeksAgo(n), 1), 1000));
     for (let k = 0; k < 12; k++) {
       const sunday = weeksAgo(13 - k);
       if (k === 7) continue;
-      if (k === 5) out.push(row('peloton', sunday, 30), row('peloton', addDays(sunday, 6), 30));
-      else out.push(row('peloton', addDays(sunday, 2), (k + 1) * 10));
+      if (k === 5) out.push(scored('peloton', sunday, 30), scored('peloton', addDays(sunday, 6), 30));
+      else out.push(scored('peloton', addDays(sunday, 2), (k + 1) * 10));
     }
-    out.push(row('oura', addDays(LAST, 1), 999, { name: 'Evening walk', kind: 'walking', avgHr: null }));
-    out.push(row('oura', addDays(LAST, 2), null, { name: 'Outdoor ride', durationS: 1800, hrSeries: steady(30, 140) }));
-    out.push(row('peloton', LAST, 150, { name: '45 min Ride' }));
-    out.push(row('peloton', TODAY, 400, { name: 'Ride in progress' }));
+    out.push(scored('oura', addDays(LAST, 1), null, { name: 'Evening walk', kind: 'walking', avgHr: null }));
+    out.push(scored('oura', addDays(LAST, 2), 25, { name: 'Outdoor ride' }));
+    out.push(scored('tonal', addDays(LAST, 3), 12, { name: 'Full body', kind: 'Strength', workoutType: 'strength', avgHr: null }));
+    out.push(scored('peloton', LAST, 150, { name: '45 min Ride' }));
+    out.push(scored('peloton', TODAY, 400, { name: 'Ride in progress' }));
     return out;
   }
   /** Seen on a Thursday, four days into the week in progress. */
-  const weeks = () =>
-    weeklyEffort(rows(), MAX_200, addDays(TODAY, 4)).map((w) => ({
-      ...w,
-      effort: r6(w.effort),
-      workouts: w.workouts.map((x) => ({ ...x, effort: r6(x.effort) })),
-    }));
-  const OURA_RIDE = r6(30 * Z2);
+  const weeks = () => weeklyEffort(rows(), addDays(TODAY, 4));
 
   test('weeks run from the first scored workout to the last complete week, Sunday to Saturday', () => {
     const w = weeks();
@@ -170,20 +151,19 @@ describe('weeklyEffort', () => {
     expect(w.flatMap((x) => x.workouts).map((x) => x.name)).not.toContain('Ride in progress');
   });
 
-  test('sums the scores; two rides add up; a week without cardio is 0', () => {
-    expect(weeks().map((x) => x.effort)).toEqual([
-      1000, 1000, 1000, 1000, 10, 20, 30, 40, 50, 60, 70, 0, 90, 100, 110, 120, r6(150 + OURA_RIDE),
-    ]);
+  test('sums the scores, strength included; two rides add up; a week without a workout is 0', () => {
+    expect(weeks().map((x) => x.effort)).toEqual([1000, 1000, 1000, 1000, 10, 20, 30, 40, 50, 60, 70, 0, 90, 100, 110, 120, 187]);
     expect(weeks()[9]?.workouts).toHaveLength(2);
     expect(weeks()[11]?.workouts).toEqual([]);
   });
 
-  test("Peloton's score and a heart-rate score add up in one week; a workout without heart rate is listed unscored", () => {
+  test('every workout of the week is listed, a strength one marked estimated, one without a score unscored', () => {
     const latest = weeks().at(-1);
-    expect(latest?.workouts.map((w) => [w.source, w.name, w.effort, w.avgHr])).toEqual([
-      ['peloton', '45 min Ride', 150, 132],
-      ['oura', 'Evening walk', null, null],
-      ['oura', 'Outdoor ride', OURA_RIDE, 132],
+    expect(latest?.workouts.map((w) => [w.source, w.workoutType, w.name, w.effort, w.estimated, w.avgHr])).toEqual([
+      ['peloton', 'cardio', '45 min Ride', 150, false, 132],
+      ['oura', 'cardio', 'Evening walk', null, false, null],
+      ['oura', 'cardio', 'Outdoor ride', 25, false, 132],
+      ['tonal', 'strength', 'Full body', 12, true, null],
     ]);
   });
 
@@ -197,18 +177,18 @@ describe('weeklyEffort', () => {
   });
 
   test('on a Sunday the chart ends with the week just finished, not an empty new one', () => {
-    const latest = weeklyEffort(rows(), MAX_200, TODAY).at(-1);
+    const latest = weeklyEffort(rows(), TODAY).at(-1);
     expect(latest?.start).toBe(LAST);
-    expect(latest?.effort).toBeCloseTo(150 + OURA_RIDE, 6);
+    expect(latest?.effort).toBe(187);
   });
 
   test('nothing scored: no weeks', () => {
-    expect(weeklyEffort([row('oura', LAST, 500)], MAX_200, TODAY)).toEqual([]);
-    expect(weeklyEffort([], MAX_200, TODAY)).toEqual([]);
+    expect(weeklyEffort([scored('oura', LAST, null)], TODAY)).toEqual([]);
+    expect(weeklyEffort([], TODAY)).toEqual([]);
   });
 
   test('at most CHART_WEEKS weeks; the oldest shown still has a range from the weeks before it', () => {
-    const w = weeklyEffort([row('peloton', '2020-01-01', 100)], MAX_200, TODAY);
+    const w = weeklyEffort([scored('peloton', '2020-01-01', 100)], TODAY);
     expect(w).toHaveLength(CHART_WEEKS);
     expect(w[0]).toMatchObject({ start: weeksAgo(CHART_WEEKS), effort: 0, range: { low: 0, high: 0 }, status: 'within' });
   });
@@ -219,15 +199,21 @@ describe('cardioEffort', () => {
     db: Database,
     source: SourceId,
     day: string,
-    effort: number | null,
     {
       workoutType = 'cardio',
       kind = workoutType === 'cardio' ? 'cycling' : 'strength_training',
+      effort = null,
       hrSeries = null,
-      hoursLater = 0,
-    }: { workoutType?: WorkoutType; kind?: string; hrSeries?: [number, number][] | null; hoursLater?: number } = {},
+      minutesLater = 0,
+    }: {
+      workoutType?: WorkoutType;
+      kind?: string;
+      effort?: number | null;
+      hrSeries?: [number, number][] | null;
+      minutesLater?: number;
+    } = {},
   ) {
-    const start = new Date(Date.parse(noonOf(day)) + hoursLater * 3_600_000).toISOString();
+    const start = new Date(Date.parse(noonOf(day)) + minutesLater * 60_000).toISOString();
     upsertWorkoutSummary(db, {
       source,
       vendorId: `${source}-${++seq}`,
@@ -251,103 +237,147 @@ describe('cardioEffort', () => {
       intensity: null,
     });
   }
+  /** Oura's all-day samples for a UTC date, as its heartrate endpoint stores them: made up. */
+  function ouraSamples(db: Database, samples: { at: Date; bpm: number }[]) {
+    const byDate = new Map<string, { bpm: number; timestamp: string }[]>();
+    for (const s of samples) {
+      const date = s.at.toISOString().slice(0, 10);
+      byDate.set(date, [...(byDate.get(date) ?? []), { bpm: s.bpm, timestamp: s.at.toISOString() }]);
+    }
+    for (const [date, payload] of byDate) upsertRaw(db, { source: 'oura', kind: 'heartrate_day', vendorId: date, payload, fetchedAt: NOW });
+  }
+  /** One Oura sample every `every` seconds from `start` over `minutes`, at `bpm`. */
+  const ouraOver = (start: string, minutes: number, every: number, bpm: number) =>
+    Array.from({ length: (minutes * 60) / every }, (_, i) => ({ at: new Date(Date.parse(start) + i * every * 1000), bpm }));
 
   /** A day in the last complete week, the latest the chart shows. */
   const LAST = weeksAgo(1);
-  const sums = (db: Database, connected: SourceId[]) =>
-    cardioEffort(db, connected, NOW)?.weeks.map((w) => [w.start, r6(w.effort)]);
+  const sums = (db: Database, connected: SourceId[]) => cardioEffort(db, connected, NOW)?.weeks.map((w) => [w.start, r6(w.effort)]);
+  const listed = (db: Database, connected: SourceId[]) =>
+    cardioEffort(db, connected, NOW)?.weeks.at(-1)?.workouts.map((w) => [w.source, w.workoutType, r6(w.effort), w.estimated]);
 
-  test('absent when no workout is scored or has heart rate', () => {
+  test("absent when no workout is scored or has heart rate; a source's stored effort is not a score", () => {
     const db = tempDb();
-    workout(db, 'oura', LAST, null);
+    workout(db, 'oura', LAST);
     expect(cardioEffort(db, ['oura'], NOW)).toBeNull();
-    workout(db, 'peloton', LAST, 300);
-    expect(cardioEffort(db, ['oura'], NOW)).toBeNull();
+    // Peloton's Strive Score stored with a ride, with no heart rate: no longer scores it.
+    workout(db, 'peloton', LAST, { effort: 300, minutesLater: 120 });
+    writeSettings(db, { maxHeartRate: MAX_200 });
+    expect(cardioEffort(db, ['oura', 'peloton'], NOW)).toBeNull();
     expect(cardioEffort(db, [], NOW)).toBeNull();
   });
 
   test('absent while the only scores are in the week still in progress', () => {
     const db = tempDb();
-    workout(db, 'peloton', TODAY, 300);
     writeSettings(db, { maxHeartRate: MAX_200 });
-    workout(db, 'oura', TODAY, null, { hrSeries: steady(30, 160) });
-    expect(cardioEffort(db, ['oura', 'peloton'], NOW)).toBeNull();
+    workout(db, 'oura', TODAY, { hrSeries: steady(30, bpmAt(0.7)) });
+    workout(db, 'tonal', TODAY, { workoutType: 'strength', minutesLater: 120 });
+    expect(cardioEffort(db, ['oura', 'tonal'], NOW)).toBeNull();
   });
 
-  test('Peloton scores and Oura heart-rate scores share the chart; strength workouts are never listed', () => {
+  test("cardio from heart rate and strength by estimate share the chart; Peloton's Strive Score is replaced by heart rate", () => {
     const db = tempDb();
     writeSettings(db, { maxHeartRate: MAX_200 });
-    workout(db, 'oura', addDays(LAST, 1), null, { hrSeries: steady(30, 120) });
-    workout(db, 'peloton', weeksAgo(2), 200);
-    workout(db, 'peloton', LAST, 300);
-    workout(db, 'peloton', LAST, 400, { workoutType: 'strength' });
-    const chart = cardioEffort(db, ['oura', 'peloton'], NOW);
+    workout(db, 'peloton', weeksAgo(2), { effort: 412, hrSeries: steady(30, bpmAt(0.7)) });
+    workout(db, 'peloton', LAST, { effort: 300, hrSeries: steady(30, bpmAt(0.5)) });
+    workout(db, 'tonal', LAST, { workoutType: 'strength', minutesLater: 120 });
+    workout(db, 'tonal', LAST, { workoutType: 'warmup', kind: 'Warm-up', minutesLater: 240 });
+    const chart = cardioEffort(db, ['peloton', 'tonal'], NOW);
     expect(chart?.needsMaxHeartRate).toBe(false);
     expect(chart?.weeks.map((w) => [w.start, r6(w.effort)])).toEqual([
-      [weeksAgo(2), 200],
-      [LAST, r6(300 + 30 * Z1)],
+      [weeksAgo(2), r6(atHrr(30, 0.7))],
+      [LAST, r6(atHrr(30, 0.5) + estimate(30))],
     ]);
-    expect(chart?.weeks.at(-1)?.workouts.map((w) => [w.source, r6(w.effort)])).toEqual([
-      ['peloton', 300],
-      ['oura', r6(30 * Z1)],
+    expect(listed(db, ['peloton', 'tonal'])).toEqual([
+      ['peloton', 'cardio', r6(atHrr(30, 0.5)), false],
+      ['tonal', 'strength', r6(estimate(30)), true],
     ]);
   });
 
-  test("one session recorded by Peloton and Oura counts once, with Peloton's score", () => {
+  test("a workout without heart rate takes Oura's all-day samples over its time, for its score and its heart rate", () => {
     const db = tempDb();
     writeSettings(db, { maxHeartRate: MAX_200 });
-    workout(db, 'peloton', LAST, 300, { hrSeries: steady(30, 160) });
-    workout(db, 'oura', LAST, null, { hrSeries: steady(30, 160) });
+    const lift = noonOf(LAST);
+    workout(db, 'tonal', LAST, { workoutType: 'strength' });
+    // A sample a minute over the whole 30 minutes, and some outside it that are not taken.
+    ouraSamples(db, [
+      ...ouraOver(new Date(Date.parse(lift) - 600_000).toISOString(), 10, 60, 190),
+      ...ouraOver(lift, 30, 60, bpmAt(0.7)),
+      ...ouraOver(new Date(Date.parse(lift) + 1_860_000).toISOString(), 10, 60, 190),
+    ]);
+    const lifted = () => cardioEffort(db, ['oura', 'tonal'], NOW)?.weeks.at(-1)?.workouts[0];
+    expect(lifted()).toMatchObject({ workoutType: 'strength', estimated: false, avgHr: bpmAt(0.7) });
+    expect(r6(lifted()?.effort ?? null)).toBe(r6(atHrr(30, 0.7)));
+    // Oura not connected: nothing to take, so the lift is estimated from its length.
+    expect(listed(db, ['tonal'])).toEqual([['tonal', 'strength', r6(estimate(30)), true]]);
+  });
+
+  test('samples covering under half of a strength workout leave it estimated; a workout with its own samples keeps them', () => {
+    const db = tempDb();
+    writeSettings(db, { maxHeartRate: MAX_200 });
+    const lift = noonOf(LAST);
+    workout(db, 'tonal', LAST, { workoutType: 'strength' });
+    // Every 5 minutes, as Oura's ordinary samples: 6 × 60 s of 30 minutes.
+    ouraSamples(db, ouraOver(lift, 30, 300, bpmAt(0.7)));
+    expect(listed(db, ['oura', 'tonal'])).toEqual([['tonal', 'strength', r6(estimate(30)), true]]);
+    const ride = new Date(Date.parse(lift) + 7_200_000).toISOString();
+    workout(db, 'peloton', LAST, { hrSeries: steady(30, bpmAt(0.5)), minutesLater: 120 });
+    ouraSamples(db, [...ouraOver(lift, 30, 300, bpmAt(0.7)), ...ouraOver(ride, 30, 5, 190)]);
+    expect(listed(db, ['oura', 'peloton', 'tonal'])?.at(-1)).toEqual(['peloton', 'cardio', r6(atHrr(30, 0.5)), false]);
+  });
+
+  test("one session recorded by Peloton and Oura counts once, with the heart-rate measure's samples", () => {
+    const db = tempDb();
+    writeSettings(db, { maxHeartRate: MAX_200 });
+    workout(db, 'peloton', LAST, { effort: 300, hrSeries: steady(30, bpmAt(0.7)) });
+    workout(db, 'oura', LAST, { hrSeries: steady(30, bpmAt(0.7)) });
     const week = cardioEffort(db, ['oura', 'peloton'], NOW)?.weeks.at(-1);
-    expect(week?.effort).toBe(300);
+    expect(r6(week?.effort ?? null)).toBe(r6(atHrr(30, 0.7)));
     expect(week?.workouts).toHaveLength(1);
   });
 
-  test('without a max heart rate a workout with heart rate makes the card ask for one', () => {
+  test('without a max heart rate a cardio workout with heart rate makes the card ask for one; strength is still estimated', () => {
     const db = tempDb();
-    workout(db, 'oura', LAST, null, { hrSeries: steady(30, 160) });
+    workout(db, 'oura', LAST, { hrSeries: steady(30, 160) });
     expect(cardioEffort(db, ['oura'], NOW)).toEqual({ weeks: [], needsMaxHeartRate: true });
-    workout(db, 'peloton', weeksAgo(2), 200);
-    const chart = cardioEffort(db, ['oura', 'peloton'], NOW);
+    workout(db, 'tonal', weeksAgo(2), { workoutType: 'strength' });
+    const chart = cardioEffort(db, ['oura', 'tonal'], NOW);
     expect(chart?.needsMaxHeartRate).toBe(true);
+    expect(chart?.weeks.map((w) => r6(w.effort))).toEqual([r6(estimate(30)), 0]);
     expect(chart?.weeks.at(-1)?.workouts.map((w) => w.effort)).toEqual([null]);
   });
 
-  test('an unticked kind leaves the weekly effort and the list, and comes back when ticked again', () => {
+  test('an unticked kind leaves the weekly effort and the list, strength too, and comes back when ticked again', () => {
     const db = tempDb();
-    workout(db, 'peloton', weeksAgo(2), 10);
-    workout(db, 'peloton', LAST, 20);
-    workout(db, 'peloton', LAST, 5, { kind: 'Walking', hoursLater: 2 });
+    workout(db, 'tonal', weeksAgo(2), { workoutType: 'strength' });
+    workout(db, 'tonal', LAST, { workoutType: 'strength' });
+    workout(db, 'tonal', LAST, { workoutType: 'strength', kind: 'Yoga flow', minutesLater: 120 });
     const last = () => {
-      const week = cardioEffort(db, ['peloton'], NOW)?.weeks.at(-1);
-      return [week?.effort, week?.workouts.map((w) => w.kind)];
+      const week = cardioEffort(db, ['tonal'], NOW)?.weeks.at(-1);
+      return [r6(week?.effort ?? null), week?.workouts.map((w) => w.kind)];
     };
-    expect(last()).toEqual([25, ['cycling', 'Walking']]);
-    writeSettings(db, { excludedKinds: ['walking'] });
-    expect(last()).toEqual([20, ['cycling']]);
+    expect(last()).toEqual([r6(2 * estimate(30)), ['strength_training', 'Yoga flow']]);
+    writeSettings(db, { excludedKinds: ['yogaflow'] });
+    expect(last()).toEqual([r6(estimate(30)), ['strength_training']]);
     writeSettings(db, { excludedKinds: [] });
-    expect(last()).toEqual([25, ['cycling', 'Walking']]);
+    expect(last()).toEqual([r6(2 * estimate(30)), ['strength_training', 'Yoga flow']]);
   });
 
-  test('scored on read: history, the effort ranking and the max heart rate need no sync; Oura effort never counts', () => {
+  test('scored on read: history, the max heart rate and resting heart rate need no sync', () => {
     const db = tempDb();
-    workout(db, 'oura', weeksAgo(2), 7, { hrSeries: steady(30, 160) });
-    workout(db, 'peloton', weeksAgo(3), 200);
-    workout(db, 'peloton', LAST, 300);
-    expect(sums(db, ['oura', 'peloton'])).toEqual([
-      [weeksAgo(3), 200],
-      [weeksAgo(2), 0],
-      [LAST, 300],
-    ]);
+    workout(db, 'peloton', weeksAgo(2), { hrSeries: steady(30, bpmAt(0.7)) });
+    workout(db, 'tonal', LAST, { workoutType: 'strength' });
+    expect(sums(db, ['oura', 'peloton', 'tonal'])).toEqual([[LAST, r6(estimate(30))]]);
     writeSettings(db, { maxHeartRate: MAX_200 });
-    const scored = [
-      [weeksAgo(3), 200],
-      [weeksAgo(2), r6(30 * Z3)],
-      [LAST, 300],
-    ];
-    expect(sums(db, ['oura', 'peloton'])).toEqual(scored);
-    writeSettings(db, { measureSources: { effort: ['peloton', 'oura'] } });
-    expect(sums(db, ['oura', 'peloton'])).toEqual(scored);
+    expect(sums(db, ['oura', 'peloton', 'tonal'])).toEqual([
+      [weeksAgo(2), r6(atHrr(30, 0.7))],
+      [LAST, r6(estimate(30))],
+    ]);
+    // Oura's resting heart rate of 88 the day before: (158 − 88) / 112 is HRR 0.625.
+    upsertDailyScores(db, { source: 'oura', day: addDays(weeksAgo(2), -1), restingHr: 88 });
+    expect(sums(db, ['oura', 'peloton', 'tonal'])?.[0]).toEqual([weeksAgo(2), r6(atHrr(30, 0.625))]);
+    // Oura not connected: its resting heart rate is not read.
+    expect(sums(db, ['peloton', 'tonal'])?.[0]).toEqual([weeksAgo(2), r6(atHrr(30, 0.7))]);
   });
 });
 
@@ -360,7 +390,7 @@ describe('cardioFigures', () => {
   /** A day `n` days before today. 30 days runs from ago(29), so its 7-day steps start at ago(29), ago(22), ago(15), ago(8), ago(1). */
   const ago = (n: number) => addDays(TODAY, -n);
   const w = (kind: string, daysAgo: number, output: number | null, avgHr: number | null, extra: Partial<CardioRow> = {}) =>
-    row('peloton', ago(daysAgo), null, { kind, output, avgHr, ...extra });
+    row('peloton', ago(daysAgo), { kind, output, avgHr, ...extra });
   const page = (rows: CardioRow[]) => cardioFigures(rows, LABELS, TODAY);
   const points = (p: FitnessTrend, range: CardioRangeId, metric: FitnessMetricId) =>
     Object.fromEntries(p.lines[range][metric].map((l) => [l.key, l.points.map((pt) => [pt.day, pt.value])]));
@@ -486,7 +516,7 @@ describe('cardioFigures', () => {
 });
 
 describe('metricValue', () => {
-  const thirty = (extra: Partial<CardioRow>) => row('peloton', TODAY, null, { durationS: 1800, ...extra });
+  const thirty = (extra: Partial<CardioRow>) => row('peloton', TODAY, { durationS: 1800, ...extra });
 
   test(`an average power above ${PLAUSIBLE.maxWatts} W has no output and no output per heartbeat`, () => {
     // 1080 kJ in 30 min is 600 W: the limit itself is kept.
@@ -519,9 +549,9 @@ describe('yourWorkouts', () => {
   ]);
   const none = () => false;
   const ride = (id: string, day: string, minutes: number, output: number | null, extra: Partial<CardioRow> = {}) =>
-    row('peloton', day, null, { id, durationS: Math.round(minutes * 60), output, ...extra });
+    row('peloton', day, { id, durationS: Math.round(minutes * 60), output, ...extra });
   const run = (id: string, day: string, km: number, minutes: number, extra: Partial<CardioRow> = {}) =>
-    row('oura', day, null, { id, kind: 'running', distanceM: km * 1000, durationS: minutes * 60, ...extra });
+    row('oura', day, { id, kind: 'running', distanceM: km * 1000, durationS: minutes * 60, ...extra });
   const of = (rows: CardioRow[]) => yourWorkouts(rows, LABELS, none);
   const brief = (rows: CardioRow[]) => of(rows).map((w) => [w.label, w.lengthLabel, w.times]);
   const ids = (as: { id: string }[]) => as.map((a) => a.id);
@@ -621,7 +651,7 @@ describe('yourWorkouts', () => {
 
   test('without output or distance: time and heart rate, no measure, no best, no trend', () => {
     const walk = (id: string, day: string, avgHr: number | null) =>
-      row('oura', day, null, { id, kind: 'walking', durationS: 1800, avgHr });
+      row('oura', day, { id, kind: 'walking', durationS: 1800, avgHr });
     const [w] = of([walk('w1', weeksAgo(1), 100), walk('w2', TODAY, 111), walk('w3', TODAY, null)]);
     expect(w).toMatchObject({ label: 'Walking', measure: null, best: null, previousBest: null, trend: null, times: 3, avgHr: 106 });
     expect(w?.latest).toMatchObject({ id: 'w3', durationS: 1800, value: null });
@@ -654,7 +684,7 @@ describe('heartRateZones', () => {
       [180, 170],
       [240, 190],
     ];
-    const z = heartRateZones([row('oura', TODAY, null, { durationS: 300, hrSeries })], MAX_200, TODAY);
+    const z = heartRateZones([row('oura', TODAY, { durationS: 300, hrSeries })], MAX_200, TODAY);
     expect(z.zones).toEqual(CARDIO_ZONES.map((c) => ({ from: c.from, seconds: 60 })));
     expect(z).toMatchObject({ since: addDays(TODAY, -29), noHeartRateS: 0, totalS: 300 });
   });
@@ -662,8 +692,8 @@ describe('heartRateZones', () => {
   test("each workout's zones use the max heart rate of its own day", () => {
     // Born 1996-06-05: 29 on June 1 (max 191: 162 bpm is 84.8%), 30 on June 12 (max 190: 85.3%).
     const rows = [
-      row('oura', '2026-06-01', null, { durationS: 60, hrSeries: steady(1, 162) }),
-      row('oura', '2026-06-12', null, { durationS: 60, hrSeries: steady(1, 162) }),
+      row('oura', '2026-06-01', { durationS: 60, hrSeries: steady(1, 162) }),
+      row('oura', '2026-06-12', { durationS: 60, hrSeries: steady(1, 162) }),
     ];
     expect(seconds(heartRateZones(rows, { kind: 'birthday', date: '1996-06-05' }, TODAY))).toEqual([0, 0, 60, 60, 0]);
     expect(seconds(heartRateZones(rows, { kind: 'max', bpm: 190 }, TODAY))).toEqual([0, 0, 0, 120, 0]);
@@ -675,7 +705,7 @@ describe('heartRateZones', () => {
       [600, 160],
       [700, 190],
     ];
-    const z = heartRateZones([row('oura', TODAY, null, { durationS: 650, hrSeries })], MAX_200, TODAY);
+    const z = heartRateZones([row('oura', TODAY, { durationS: 650, hrSeries })], MAX_200, TODAY);
     expect(seconds(z)).toEqual([0, 0, HR_SAMPLE_MAX_S + 50, 0, 0]);
     expect(z.noHeartRateS).toBe(650 - HR_SAMPLE_MAX_S - 50);
     expect(z.totalS).toBe(650);
@@ -683,7 +713,7 @@ describe('heartRateZones', () => {
 
   test('a workout without samples is all time without heart rate; one without duration or samples adds nothing', () => {
     const z = heartRateZones(
-      [row('peloton', TODAY, null, { durationS: 1800 }), row('peloton', TODAY, null, { durationS: null })],
+      [row('peloton', TODAY, { durationS: 1800 }), row('peloton', TODAY, { durationS: null })],
       MAX_200,
       TODAY,
     );
@@ -692,17 +722,17 @@ describe('heartRateZones', () => {
   });
 
   test('no max heart rate: no zones; sampled workouts are not counted as without heart rate', () => {
-    const rows = [row('oura', TODAY, null, { durationS: 600, hrSeries: steady(10, 150) }), row('peloton', TODAY, null, { durationS: 1800 })];
+    const rows = [row('oura', TODAY, { durationS: 600, hrSeries: steady(10, 150) }), row('peloton', TODAY, { durationS: 1800 })];
     expect(heartRateZones(rows, null, TODAY)).toEqual({ since: addDays(TODAY, -29), zones: null, noHeartRateS: 1800, totalS: 1800 });
   });
 
   test('only the last 30 days count', () => {
     const rows = [
-      row('oura', TODAY, null, { durationS: 600, hrSeries: steady(10, 150) }),
-      row('oura', TODAY, null, { kind: 'Walking', durationS: 1200 }),
-      row('oura', addDays(TODAY, -29), null, { durationS: 60, hrSeries: steady(1, 190) }),
-      row('oura', addDays(TODAY, -30), null, { durationS: 600, hrSeries: steady(10, 190) }),
-      row('oura', addDays(TODAY, 1), null, { durationS: 600, hrSeries: steady(10, 190) }),
+      row('oura', TODAY, { durationS: 600, hrSeries: steady(10, 150) }),
+      row('oura', TODAY, { kind: 'Walking', durationS: 1200 }),
+      row('oura', addDays(TODAY, -29), { durationS: 60, hrSeries: steady(1, 190) }),
+      row('oura', addDays(TODAY, -30), { durationS: 600, hrSeries: steady(10, 190) }),
+      row('oura', addDays(TODAY, 1), { durationS: 600, hrSeries: steady(10, 190) }),
     ];
     expect(heartRateZones(rows, MAX_200, TODAY)).toMatchObject({ noHeartRateS: 1200, totalS: 1860 });
     expect(seconds(heartRateZones(rows, MAX_200, TODAY))).toEqual([0, 0, 600, 0, 60]);
@@ -894,12 +924,12 @@ describe('cardioLast30Workouts', () => {
 
   test('each figure over the last 30 days against the 30 before; an impossible output left out; heart rate a mean', () => {
     const rows = [
-      row('peloton', TODAY, null, { durationS: 1800, output: 300, avgHr: 140 }),
-      row('oura', addDays(TODAY, -29), null, { kind: 'running', durationS: 1200, distanceM: 5000, avgHr: 150 }),
-      row('peloton', addDays(TODAY, -30), null, { durationS: 3600, output: 400, avgHr: 130 }),
+      row('peloton', TODAY, { durationS: 1800, output: 300, avgHr: 140 }),
+      row('oura', addDays(TODAY, -29), { kind: 'running', durationS: 1200, distanceM: 5000, avgHr: 150 }),
+      row('peloton', addDays(TODAY, -30), { durationS: 3600, output: 400, avgHr: 130 }),
       // 2000 kJ in 30 minutes is over 1100 W: counted as a workout and its time, never as output.
-      row('peloton', addDays(TODAY, -59), null, { durationS: 1800, output: 2000, avgHr: 120 }),
-      row('peloton', addDays(TODAY, -60), null, { durationS: 9999, output: 999, avgHr: 99 }),
+      row('peloton', addDays(TODAY, -59), { durationS: 1800, output: 2000, avgHr: 120 }),
+      row('peloton', addDays(TODAY, -60), { durationS: 9999, output: 999, avgHr: 99 }),
     ];
     expect(tiles(rows)).toEqual({
       time: [3000, -44],
@@ -920,7 +950,7 @@ describe('cardioLast30Workouts', () => {
   });
 
   test('a figure with data only before, or in neither window, is no value and no change; every tile is there', () => {
-    const t = tiles([row('peloton', addDays(TODAY, -40), null, { durationS: 1800, distanceM: 10_000, avgHr: null })]);
+    const t = tiles([row('peloton', addDays(TODAY, -40), { durationS: 1800, distanceM: 10_000, avgHr: null })]);
     expect(t.distance).toEqual([null, null]);
     expect(t.output).toEqual([null, null]);
     expect(t.avgHr).toEqual([null, null]);
@@ -929,7 +959,14 @@ describe('cardioLast30Workouts', () => {
 });
 
 describe('cardioPage: the type filter and the last 30 days', () => {
-  function put(db: Database, source: SourceId, vendorId: string, day: string, kind: string, extra: { effort?: number; distanceM?: number; hrSeries?: [number, number][] } = {}) {
+  function put(
+    db: Database,
+    source: SourceId,
+    vendorId: string,
+    day: string,
+    kind: string,
+    extra: { output?: number; distanceM?: number; hrSeries?: [number, number][]; workoutType?: WorkoutType } = {},
+  ) {
     const start = noonOf(day);
     upsertWorkoutSummary(db, {
       source,
@@ -937,15 +974,15 @@ describe('cardioPage: the type filter and the last 30 days', () => {
       startedAt: start,
       endedAt: new Date(Date.parse(start) + 1_800_000).toISOString(),
       kind,
-      workoutType: 'cardio',
+      workoutType: extra.workoutType ?? 'cardio',
       name: null,
       durationS: 1800,
       calories: null,
       distanceM: extra.distanceM ?? null,
       avgHr: extra.hrSeries?.[0]?.[1] ?? 140,
       maxHr: null,
-      output: extra.effort === undefined ? null : 300,
-      effort: extra.effort ?? null,
+      output: extra.output ?? null,
+      effort: null,
       custom: null,
       program: null,
       exerciseCount: null,
@@ -956,19 +993,20 @@ describe('cardioPage: the type filter and the last 30 days', () => {
   }
   /**
    * Three Peloton rides and three Oura walks (with heart rate) in the last three weeks, an Oura
-   * indoor ride (Bike too), and a Peloton row and bike bootcamp (in no family); Oura's and Withings'
-   * resting heart rate.
+   * indoor ride (Bike too), a Peloton row and bike bootcamp (in no family) and a Tonal lift;
+   * Oura's and Withings' resting heart rate.
    */
   function fixture(): Database {
     const db = tempDb();
     writeSettings(db, { maxHeartRate: MAX_200 });
     for (const n of [1, 2, 3]) {
-      put(db, 'peloton', `ride${n}`, weeksAgo(n), 'cycling', { effort: 100 * n });
+      put(db, 'peloton', `ride${n}`, weeksAgo(n), 'cycling', { output: 300, hrSeries: steady(30, 150) });
       put(db, 'oura', `walk${n}`, addDays(weeksAgo(n), 2), 'walking', { distanceM: 3000, hrSeries: steady(30, 120) });
     }
     put(db, 'oura', 'indoor', addDays(weeksAgo(1), 3), 'indoorCycling');
-    put(db, 'peloton', 'row', addDays(weeksAgo(1), 4), 'caesar', { effort: 50 });
-    put(db, 'peloton', 'bootcamp', addDays(weeksAgo(1), 5), 'bike_bootcamp', { effort: 60 });
+    put(db, 'peloton', 'row', addDays(weeksAgo(1), 4), 'caesar', { output: 300 });
+    put(db, 'peloton', 'bootcamp', addDays(weeksAgo(1), 5), 'bike_bootcamp', { output: 300 });
+    put(db, 'tonal', 'lift', addDays(weeksAgo(1), 6), 'Strength', { workoutType: 'strength' });
     for (const [day, oura, withings] of [
       [TODAY, 52, 58],
       [addDays(TODAY, -40), 56, 60],
@@ -978,18 +1016,18 @@ describe('cardioPage: the type filter and the last 30 days', () => {
     }
     return db;
   }
-  const CONNECTED: SourceId[] = ['oura', 'peloton', 'withings'];
+  const CONNECTED: SourceId[] = ['oura', 'peloton', 'tonal', 'withings'];
 
   test('a family narrows every workout figure to its kinds; the body figure is the same', () => {
     const db = fixture();
     const all = cardioPage(db, CONNECTED, NOW);
     const bike = cardioPage(db, CONNECTED, NOW, 'bike');
     const count = (p: typeof all) => p.last30.workouts.find((t) => t.id === 'workouts')?.value;
-    // Bike is the rides and the indoor ride; the row and the bike bootcamp are under All only.
+    // Bike is the rides and the indoor ride; the row, the bike bootcamp and the lift are under All only.
     expect([count(all), count(bike)]).toEqual([9, 4]);
     expect([all.types.map((t) => t.key).sort(), bike.types.map((t) => t.key)]).toEqual([['cycling', 'walking'], ['cycling']]);
     const kinds = (p: typeof all) => [...new Set(p.effort?.weeks.flatMap((w) => w.workouts.map((x) => x.kind)))].sort();
-    expect(kinds(all)).toEqual(['bike_bootcamp', 'caesar', 'cycling', 'indoorCycling', 'walking']);
+    expect(kinds(all)).toEqual(['Strength', 'bike_bootcamp', 'caesar', 'cycling', 'indoorCycling', 'walking']);
     expect(kinds(bike)).toEqual(['cycling', 'indoorCycling']);
     expect([all.workouts.map((w) => w.type).sort(), bike.workouts.map((w) => w.type)]).toEqual([['cycling', 'walking'], ['cycling']]);
     expect([all.heartRateZones.totalS, bike.heartRateZones.totalS]).toEqual([9 * 1800, 4 * 1800]);

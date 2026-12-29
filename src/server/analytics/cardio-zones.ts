@@ -1,23 +1,20 @@
 /**
- * The cardio effort chart's heart-rate score, in one place (engineering.md: constants in one place).
- * It is Peloton's Strive Score formula: points per minute by heart-rate zone, the zones fractions of
- * max heart rate as Peloton publishes them (https://www.onepeloton.com/blog/strive-score). Checked on
- * 60 of the owner's scored Peloton workouts: the formula on Peloton's own heart-rate graph matches
- * Peloton's score within 0.06 (rounding). The muscle map's zones (muscle-load.ts) are a separate scale.
+ * The heart rate zones (the Cardio page's Heart rate zones card) and how long each heart-rate sample
+ * counts for, in one place (engineering.md: constants in one place). The effort score
+ * (cardio-effort.ts) reads `sampleSeconds`; the muscle map's zones (muscle-load.ts) are a separate scale.
  */
 
 /**
- * Peloton's five heart-rate zones: each one's lower bound, a fraction of max heart rate (inclusive:
- * exactly 65% is the second zone, exactly 95% the fifth), and its points per minute. Zones 4
- * (85–95%) and 5 (95%+) both earn 2.4. The Cardio page's Heart rate zones card shows time in each
- * entry, so this is the one table of zone bounds for both.
+ * The five heart-rate zones, each by its lower bound, a fraction of max heart rate (inclusive:
+ * exactly 65% is the second zone, exactly 95% the fifth), the bounds Peloton publishes
+ * (https://www.onepeloton.com/blog/strive-score). The one table of zone bounds.
  */
 export const CARDIO_ZONES = [
-  { from: 0, perMinute: 0.3 },
-  { from: 0.65, perMinute: 0.6 },
-  { from: 0.75, perMinute: 1.2 },
-  { from: 0.85, perMinute: 2.4 },
-  { from: 0.95, perMinute: 2.4 },
+  { from: 0 },
+  { from: 0.65 },
+  { from: 0.75 },
+  { from: 0.85 },
+  { from: 0.95 },
 ] as const;
 
 /**
@@ -39,11 +36,6 @@ export function zoneOf(bpm: number, maxHr: number): number {
   return zone;
 }
 
-/** Points per minute at `bpm`: the rate of its zone. */
-export function pointsPerMinute(bpm: number, maxHr: number): number {
-  return CARDIO_ZONES[zoneOf(bpm, maxHr)]?.perMinute ?? CARDIO_ZONES[0].perMinute;
-}
-
 /**
  * The seconds each heart-rate sample ([seconds from start, bpm], in time order as every source
  * stores them) stands for, in order. Each sample counts from its own time until the next sample, at
@@ -54,17 +46,6 @@ export function sampleSeconds(series: Series, durationS: number | null): number[
     const end = Math.min(series[i + 1]?.[0] ?? Number.POSITIVE_INFINITY, t + HR_SAMPLE_MAX_S, durationS ?? Number.POSITIVE_INFINITY);
     return Math.max(0, end - t);
   });
-}
-
-/** A workout's score from its heart-rate samples (`sampleSeconds` at each one's zone rate); null without samples. */
-export function heartRateEffort(series: Series, durationS: number | null, maxHr: number): number | null {
-  if (series.length === 0) return null;
-  const seconds = sampleSeconds(series, durationS);
-  let points = 0;
-  series.forEach(([, bpm], i) => {
-    points += ((seconds[i] ?? 0) / 60) * pointsPerMinute(bpm, maxHr);
-  });
-  return points;
 }
 
 /** Seconds in each CARDIO_ZONES entry, in its order, from the samples (`sampleSeconds`). */
