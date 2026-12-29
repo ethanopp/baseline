@@ -268,6 +268,16 @@ Owner's review of the running app on a large screen, 2026-12-28. Where this diff
 
 - [x] Clicking a day in the activity heatmap opens the same workout window Workout History uses, instead of rows under the heatmap. With several workouts that day, earliest first, left and right arrows (also swipe and arrow keys) move between them, showing the position ("1 of 3") and names. One workout shows no arrows; a day without workouts opens nothing.
 
+### Calibrated cardio effort score (before Phase 8)
+
+Replaces the Peloton-formula heart rate score. It is Baseline's own estimate, calibrated by the owner; Oura's score stays a later source. Constants live in one place.
+
+- [ ] With heart rate: HRR = (bpm - resting) / (max - resting), limited to 0..1; effort = 0.9558 x (sum over samples of minutes x max(HRR - 0.1425, 0) x e^(2.1071 x HRR)) ^ 0.8994. Each sample lasts until the next, at most 60 s, never past the workout's end.
+- [ ] Resting heart rate is the median of the last 14 daily Oura values up to the workout's day (60 if none exists). Max heart rate is the number set in Settings, or 208 - 0.7 x age on the workout's date when a birthday is set. Heart rate zones are unchanged.
+- [ ] A workout with no heart rate of its own takes Oura's all-day samples between its start and end, for the score and for its heart rate figures.
+- [ ] Heart rate always comes first. Only when samples cover under half of a strength workout is it estimated as 0.56 x minutes + 2.7 and labelled "Est.". Other types without heart rate get no score.
+- [ ] Weekly effort and its workout list include strength workouts. Unticked workout types stay excluded. All history is recalculated without a new sync.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
