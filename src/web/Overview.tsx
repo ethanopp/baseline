@@ -8,9 +8,9 @@ import { KpiBar, KpiTiles } from './KpiBar';
 /** The KPI section shown in the activity card, beside the heatmap it describes, not in the KPI bar. */
 const ACTIVITY_SECTION: KpiSection['id'] = 'last30';
 
-/** The KPI bar: every section but the one the activity card shows (Latest). */
+/** The KPI bar: the tiles of every section but the one the activity card shows. */
 export function KeyFigures({ kpis, units }: { kpis: KpiSection[]; units: Units }) {
-  return <KpiBar sections={kpis.filter((s) => s.id !== ACTIVITY_SECTION)} units={units} />;
+  return <KpiBar tiles={kpis.filter((s) => s.id !== ACTIVITY_SECTION).flatMap((s) => s.tiles)} units={units} />;
 }
 
 /** The activity card: the heatmap, with the last 30 days' tiles at its head; a chosen day opens its workouts. */
@@ -48,7 +48,7 @@ export function NothingConnected() {
 }
 
 type Slots = {
-  /** The KPI bar (Latest). */
+  /** The KPI bar. */
   kpis: ReactNode;
   /** The full-width activity card, when there is one. */
   activity?: ReactNode;
@@ -58,7 +58,7 @@ type Slots = {
 };
 
 /**
- * The shared home, built from measures: the KPI bar (Latest), the activity card with the last 30
+ * The shared home, built from measures: the KPI bar, the activity card with the last 30
  * days' tiles beside the heatmap, then the soreness and cardio pair, which takes the rest of the
  * window's height on a computer. A part with nothing to show is absent. Sources connect and sync in Settings.
  */
@@ -68,7 +68,7 @@ export function OverviewLayout({ kpis, activity, soreness, cardio }: Slots) {
       {kpis}
       {activity}
       {(soreness || cardio) && (
-        <div className="card-pair">
+        <div className="card-pair fill-height">
           {soreness}
           {cardio}
         </div>

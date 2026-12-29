@@ -246,10 +246,11 @@ function useWorkoutSheet(report: Report): {
   // What had focus when the sheet opened, given it back on close.
   const opener = useRef<HTMLElement | null>(null);
 
-  // Closing, by the person or after a saved choice, gives focus back to what opened the sheet.
+  // Closing, by the person or after a saved choice, gives focus back to what opened the sheet,
+  // without moving the page.
   const close = () => {
     setSheet(null);
-    if (opener.current?.isConnected) opener.current.focus();
+    if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
   };
 
   const gone = { title: 'Could not load', message: 'That workout is no longer listed; the list has been re-read.' };

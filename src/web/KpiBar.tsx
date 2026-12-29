@@ -1,5 +1,5 @@
 import type { ChangeTone } from '../server/analytics/measures';
-import type { ChangeUnit, KpiAgainst, KpiSection, KpiTile, KpiUnit } from '../server/analytics/overview';
+import type { ChangeUnit, KpiAgainst, KpiTile, KpiUnit } from '../server/analytics/overview';
 import type { Units } from '../server/settings';
 import { formatDistanceParts, formatHours, formatWeightCompact } from './units';
 
@@ -89,20 +89,12 @@ export function KpiTiles({ tiles, units }: { tiles: KpiTile[]; units: Units }) {
   );
 }
 
-/**
- * The sections given, in the server's order, each with its tiles. Nothing at all when there are
- * none; a divider separates sections only when two render.
- */
-export function KpiBar({ sections, units }: { sections: KpiSection[]; units: Units }) {
-  if (sections.length === 0) return null;
+/** The KPI bar: the tiles given, across the whole card with no title. Nothing at all when there are none. */
+export function KpiBar({ tiles, units }: { tiles: KpiTile[]; units: Units }) {
+  if (tiles.length === 0) return null;
   return (
     <section className="card kpis" aria-label="Key figures">
-      {sections.map((s) => (
-        <div key={s.id} className="kpi-section">
-          <h2 className="label">{s.label}</h2>
-          <KpiTiles tiles={s.tiles} units={units} />
-        </div>
-      ))}
+      <KpiTiles tiles={tiles} units={units} />
     </section>
   );
 }

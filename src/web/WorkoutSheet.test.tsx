@@ -4,7 +4,7 @@ import { renderToString } from 'react-dom/server';
 import type { TonalSection } from '../server/analytics/tonal-workout';
 import type { MergeDetail, PelotonSection, WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
-import { type Pager, pagerFor, swipeStep, WorkoutSheet } from './WorkoutSheet';
+import { lockPage, type Pager, pagerFor, swipeStep, WorkoutSheet } from './WorkoutSheet';
 
 const figures = (f: Partial<MergeDetail['members'][number]['figures']>) => ({
   avg_hr: null,
@@ -316,6 +316,20 @@ describe("a workout's sheet", () => {
       expect(svg).toContain('viewBox=');
       expect(svg).toContain('width="100%"');
     }
+  });
+
+  test('the page behind is locked while it is open, then put back as it was', () => {
+    const root = (clientWidth: number) => ({ clientWidth, style: { overflow: 'clip', scrollbarGutter: 'auto' } });
+    // A scrollbar takes 15 px: its room stays reserved, so the page does not shift.
+    const withBar = root(1265);
+    const unlock = lockPage(withBar, 1280);
+    expect(withBar.style).toEqual({ overflow: 'hidden', scrollbarGutter: 'stable' });
+    unlock();
+    expect(withBar.style).toEqual({ overflow: 'clip', scrollbarGutter: 'auto' });
+    // None shown (a phone, or a page that fits): no room is made for one.
+    const without = root(1280);
+    lockPage(without, 1280);
+    expect(without.style).toEqual({ overflow: 'hidden', scrollbarGutter: 'auto' });
   });
 
   describe('paging through several workouts', () => {

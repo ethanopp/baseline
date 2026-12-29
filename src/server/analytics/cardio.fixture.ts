@@ -38,8 +38,12 @@ const WEEK: [number, Session][] = [
   [6, { source: 'oura', kind: 'hiking', hour: 18, minutes: 60, outputKj: null, metresPerMin: 70, bpm: 115 }],
 ];
 
-/** Seed the fixture into an empty database. */
+/** Seed the fixture into an empty database, in one transaction: a commit per row takes seconds. */
 export function seedCardio(db: Database): void {
+  db.transaction(() => seed(db))();
+}
+
+function seed(db: Database): void {
   for (const source of CONNECTED) {
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, new Date(2026, 0, 1).toISOString());
   }
