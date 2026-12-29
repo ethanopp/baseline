@@ -299,6 +299,13 @@ Owner's request, 2026-12-29. The Movements and Strength pages become one. Where 
 - [ ] The Workouts list on the Strength page is removed; Workout History has the workouts.
 - [ ] The page fills the window with no page scroll on a computer, and stacks on a phone. Without Tonal, the parts that need it are absent and the rest still works.
 
+### Cardio effort shows the current week (before Phase 8)
+
+Owner's request, 2026-12-29. Replaces the earlier rule that the week in progress is not charted.
+
+- [ ] The cardio effort chart ends with the week in progress, labelled "so far", with its workouts listed.
+- [ ] The week in progress is not called above, within or below the usual range until it ends; the range itself is still shown.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
