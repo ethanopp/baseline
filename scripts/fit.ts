@@ -9,8 +9,8 @@
 // is narrower than the window or leaves its bottom empty; when Body, Movements, Strength or Workout
 // History, at either size, scrolls down or sideways, is narrower than the window less its padding,
 // leaves its bottom empty, or (at 1440x900) has a long list that is not cut by its card, or on a phone
-// has a list that is; when a page scrolls sideways on a 390 px
-// phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
+// has a list that is; when changing what such a list shows leaves it part way down; when a page scrolls
+// sideways on a 390 px phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
 // chart, or tapping one shows no values (or the wrong ones); or when the heatmap has no January
 // label, or scrolls sideways at 1440x900, or cuts off its newest week at 390 px or 800 px (on load,
@@ -112,6 +112,7 @@ const FRAME_PADDING = 32;
 const EMPTY_BOTTOM = 40;
 
 type Measure = {
+  /** The window asked for, not `innerWidth`: an emulated phone widens that to fit a page that is too wide. */
   width: number;
   height: number;
   scrollWidth: number;
@@ -124,15 +125,13 @@ type Measure = {
   letterboxed: string[];
 };
 
-async function measure(page: Page, name: string, rows: Record<string, string>): Promise<Measure> {
+async function measure(page: Page, name: string, rows: Record<string, string>, asked: { width: number; height: number }): Promise<Measure> {
   // A moment for the charts to take their measured width.
   await Bun.sleep(400);
-  const m = await page.evaluate<Measure>(`(() => {
+  const seen = await page.evaluate<Omit<Measure, 'width' | 'height'>>(`(() => {
     const h = (sel) => Math.round(document.querySelector(sel)?.getBoundingClientRect().height ?? 0);
     const rows = ${JSON.stringify(rows)};
     return {
-      width: innerWidth,
-      height: innerHeight,
       scrollWidth: document.documentElement.scrollWidth,
       scrollHeight: document.documentElement.scrollHeight,
       rows: { page: h('main'), header: h('.topbar') + h('nav'), ...Object.fromEntries(Object.entries(rows).map(([k, sel]) => [k, h(sel)])) },
@@ -147,6 +146,7 @@ async function measure(page: Page, name: string, rows: Record<string, string>): 
       }),
     };
   })()`);
+  const m = { ...asked, ...seen };
   if (shots) {
     const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
     writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
@@ -214,8 +214,10 @@ async function main(): Promise<number> {
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
   let current: keyof typeof LOADED = 'cardio';
+  let asked = { width: 0, height: 0 };
   const open = async (view: keyof typeof LOADED, width: number, height: number, mobile: boolean, base = view === 'cardio' ? cardioUrl : fullUrl) => {
     current = view;
+    asked = { width, height };
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
     await page.send('Page.navigate', { url: `${base}#${view}` });
     await until(page, `the ${view} page`, LOADED[view]);
@@ -235,7 +237,7 @@ async function main(): Promise<number> {
     for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code });
     await Bun.sleep(100);
   };
-  const shot = (name: string) => measure(page, `${current}-${name}`, ROWS[current]);
+  const shot = (name: string) => measure(page, `${current}-${name}`, ROWS[current], asked);
   /** Fails unless the heatmap shows its newest week: scrolled to its right end, or not scrolling at all. */
   const newestWeek = async (name: string) => {
     // A moment for a resize to reach the heatmap's scroller.
@@ -525,6 +527,22 @@ async function main(): Promise<number> {
   kept.push(await listTop());
   lines.push(`${'Workout History list'.padEnd(30)} at 200, behind the sheet and once closed ${[...new Set(kept)].join('/')}`);
   if (kept.some((y) => y !== 200)) failures.push('Workout History: the list moves behind the workout sheet');
+
+  // A list scrolled to its end opens at its top once its filter or sort changes what it shows.
+  for (const { view, name, list, change } of [
+    { view: 'workouts', name: 'Workout History by type', list: '.workout-list', change: `[...document.querySelectorAll('.workouts-filters button')].find((b) => b.textContent === 'Strength').click()` },
+    { view: 'movements', name: 'Movements by name', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
+  ] as const) {
+    await open(view, ONE_SCREEN.width, ONE_SCREEN.height, false);
+    const from = await page.evaluate<number>(`(() => { const el = document.querySelector('${list}'); el.scrollTop = el.scrollHeight; return el.scrollTop; })()`);
+    await page.evaluate(change);
+    // A moment for the new rows to arrive.
+    await Bun.sleep(400);
+    const to = await page.evaluate<number>(`document.querySelector('${list}').scrollTop`);
+    lines.push(`${name.padEnd(30)} list at ${from}, then changed: at ${to}`);
+    if (from <= 0) failures.push(`${name}: the list does not scroll, so its reset is not checked`);
+    if (to !== 0) failures.push(`${name}: the changed list opens ${to} px down`);
+  }
 
   // Windows short enough to scroll: the page stays put behind a workout's sheet, wherever it opens from.
   await open('overview', 1280, 600, false);

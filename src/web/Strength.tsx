@@ -89,7 +89,8 @@ function TrainingCard({ figures, units, range, ranges, onRange }: {
           {by && (
             <>
               <h3 className="label">{volumeTitle}</h3>
-              <ul className="strength-bars fill-scroll" aria-label={volumeTitle} tabIndex={0}>
+              {/* Keyed by the range, so a changed list opens at its top. */}
+              <ul key={range.id} className="strength-bars fill-scroll" aria-label={volumeTitle} tabIndex={0}>
                 {by.groups.map((g) => {
                   const v = formatWeightCompact(g.volumeKg, units);
                   return (

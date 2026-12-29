@@ -125,7 +125,8 @@ export function WorkoutHistoryCard({
         (history.workouts.length === 0 ? (
           <p className="note">{type || sourceLabel ? `No ${filtered.filter(Boolean).join(' ')}` : 'No workouts yet'}</p>
         ) : (
-          <ul className="workout-list fill-scroll">
+          // Keyed by the filters, so a changed list opens at its top; "Show more" keeps its place.
+          <ul key={`${type}/${source}`} className="workout-list fill-scroll">
             {history.workouts.map((w) => (
               <Row key={w.id} w={w} units={units} onOpen={onOpen} />
             ))}

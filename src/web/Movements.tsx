@@ -185,7 +185,8 @@ export function MovementList({
       {rows.length === 0 ? (
         <p className="note">No movements match</p>
       ) : (
-        <ul className="movement-rows fill-scroll">
+        // Keyed by the filter, so a changed list opens at its top; choosing a movement keeps its place.
+        <ul key={`${filter.search}/${filter.muscle}/${filter.sort}`} className="movement-rows fill-scroll">
           {rows.map((l) => (
             <li key={l.id}>
               {l.row ? (
