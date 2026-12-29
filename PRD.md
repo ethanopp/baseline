@@ -278,6 +278,16 @@ Replaces the Peloton-formula heart rate score. It is Baseline's own estimate, ca
 - [ ] Heart rate always comes first. Only when samples cover under half of a strength workout is it estimated as 0.56 x minutes + 2.7 and labelled "Est.". Other types without heart rate get no score.
 - [ ] Weekly effort and its workout list include strength workouts. Unticked workout types stay excluded. All history is recalculated without a new sync.
 
+### Every page fills the screen (before Phase 8)
+
+Owner's review on a large screen, 2026-12-29. Where this differs from an earlier line, this section wins.
+
+- [ ] The Overview's KPI bar has no "Latest" title; the figures use the room, spaced wider.
+- [ ] On a computer the Overview does not scroll vertically at all, not even slightly.
+- [ ] While the workout window is open the page behind it does not scroll; closing it returns to the same place.
+- [ ] Body, Movements, Strength and Workout History use the whole window like the Overview and Cardio: no side margins beyond the frame's padding, content growing with the window, and no page scroll on a computer. A long list fills the height left and scrolls inside its own card.
+- [ ] Windows too small to stay readable may still scroll, and phones stack and scroll.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
