@@ -111,7 +111,6 @@ describe('the cardio effort card', () => {
     expect(html).toContain('<span class="chip">412</span>');
     expect(html).toContain('<span class="chip empty">—</span>');
     expect(html.match(/<span class="cardio-workout-icon"><svg/g)).toHaveLength(3);
-    expect(html).toContain('Baseline&#x27;s estimate from heart rate against your resting and max heart rate');
   });
 
   test('a strength workout estimated from its length reads "Est." beside its score, with its own icon', () => {

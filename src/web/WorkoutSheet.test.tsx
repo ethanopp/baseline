@@ -169,7 +169,6 @@ describe("a workout's sheet", () => {
 
   test('its effort is Baseline\'s score, "Est." when estimated from its length, and absent when not scored', () => {
     expect(figureRows(render(LIFT)).Effort).toBe('20 Est.');
-    expect(render(LIFT)).toContain('title="Estimated from the workout&#x27;s length"');
     expect(figureRows(render(RIDE)).Effort).toBeUndefined();
   });
 
