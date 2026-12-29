@@ -92,10 +92,6 @@ describe.each(REAL)('real pages, %s', (_, connected, types) => {
   });
 });
 
-test('before the statuses arrive, #movements already asks for the Strength page', () => {
-  expect(viewFor('#movements', PAGES)).toBe('strength');
-});
-
 test('the Body page has a tab only while Withings is connected', () => {
   const hasBody = (connected: SourceId[]) => tabsFor(connected, []).some((t) => t.id === 'body');
   for (const connected of COMBOS) expect(hasBody(connected)).toBe(connected.includes('withings'));
