@@ -345,6 +345,16 @@ describe('layout', () => {
     expect(css).toMatch(/\.page\.wide \.fill-height \{\s*flex: 1 1 0;\s*\}/);
   });
 
+  // The one rule every page's long list and filling chart use; `bun run fit` measures the pages.
+  test('a list and a chart take the height their card has left, by one rule each, from 600 px', async () => {
+    const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
+    const wide = css.match(/@media \(min-width: 600px\) \{\s*\.page\.wide \.fill-height \{[^]*?\n\}/)?.[0] ?? '';
+    expect(wide).toMatch(/\.page\.wide \.fill-scroll \{[^}]*flex: 1 1 0;[^}]*overflow-y: auto;[^}]*contain: size;/);
+    expect(wide).toMatch(/\.page\.wide \.chart-box\.fill \{\s*flex: 1 1 0;/);
+    expect(css.match(/\.fill-scroll \{/g)).toHaveLength(1);
+    expect(css.match(/\n\s*(?:\.page\.wide )?\.chart-box\.fill \{/g)).toHaveLength(2);
+  });
+
   const kpis: KpiSection[] = [
     {
       id: 'latest',

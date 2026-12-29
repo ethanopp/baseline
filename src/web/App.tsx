@@ -60,7 +60,7 @@ function Screen() {
   const view = viewFor(hash, known ? tabs : PAGES);
 
   return (
-    <main className={PAGES.find((p) => p.id === view)?.wide ? 'page wide' : 'page'}>
+    <main className={view === 'settings' ? 'page' : 'page wide'}>
       <Shell tabs={tabs} view={view}>
         {connectError !== null && (
           <section className="card error" role="alert">

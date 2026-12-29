@@ -157,8 +157,8 @@ test('two measure cards to a row from 600 px, one on a phone, and a lone card fi
   const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
   const { html } = render(COMPOSITION, 'kg');
   // The header card stays above the grid; every measure card is in it, in the server's order.
-  const grid = html.slice(html.indexOf('<div class="body-grid">'));
-  expect(html.indexOf('aria-label="Body composition"')).toBeLessThan(html.indexOf('<div class="body-grid">'));
+  const grid = html.slice(html.indexOf('<div class="body-grid fill-height">'));
+  expect(html.indexOf('aria-label="Body composition"')).toBeLessThan(html.indexOf('<div class="body-grid fill-height">'));
   expect([...grid.matchAll(/<section class="card body-card" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual([
     'Body fat',
     'Muscle mass',

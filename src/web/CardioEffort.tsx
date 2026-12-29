@@ -204,7 +204,7 @@ function EffortChart({
   const week = weeks[selected];
 
   return (
-    <div ref={ref} className="chart-box cardio-chart-box">
+    <div ref={ref} className="chart-box fill">
       <svg
         className="cardio-chart"
         viewBox={`0 0 ${W} ${H}`}
