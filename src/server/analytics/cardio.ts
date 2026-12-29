@@ -74,13 +74,16 @@ export type EffortWeek = {
   effort: number;
   /** Null until USUAL_RANGE.weeks charted weeks come before this one. */
   range: { low: number; high: number } | null;
+  /** Null without a range, and while the week is in progress. */
   status: EffortStatus | null;
+  /** The week holding today, server-local: its effort is a sum so far, and it has no status until it ends. */
+  inProgress: boolean;
   /** Every connected source's cardio and strength workouts that week, oldest first. */
   workouts: EffortWorkout[];
 };
 
 export type CardioEffort = {
-  /** Oldest first; the last is the latest complete week (the week in progress is not charted). Empty when nothing is scored yet. */
+  /** Oldest first; the last is the week in progress. Empty when nothing is scored yet. */
   weeks: EffortWeek[];
   /** No max heart rate is set and a cardio workout has heart rate that could be scored with one. */
   needsMaxHeartRate: boolean;
@@ -158,14 +161,8 @@ export function statusOf(value: number, range: { low: number; high: number } | n
   return 'within';
 }
 
-/**
- * The latest week the chart shows: the last complete one. The week still in progress is never
- * charted, because a partial sum against full weeks would read as "below" for most of every week.
- */
-const latestWeek = (today: string) => addDays(weekStart(today), -7);
-
 /** The first week fetched: enough before the chart for the oldest shown week's usual range. */
-const earliestWeek = (today: string) => addDays(latestWeek(today), -7 * (CHART_WEEKS - 1 + USUAL_RANGE.weeks));
+const earliestWeek = (today: string) => addDays(weekStart(today), -7 * (CHART_WEEKS - 1 + USUAL_RANGE.weeks));
 
 /** A counted workout with its score (`workoutEffort`). */
 export type ScoredRow = { row: CardioRow; effort: Effort | null };
@@ -173,7 +170,8 @@ export type ScoredRow = { row: CardioRow; effort: Effort | null };
 /**
  * The chart's weeks, from scored counted workouts. Weeks start no earlier than the one holding the
  * first scored workout, so the usual range is never dragged to zero by weeks before any score; none
- * at all without one. At most CHART_WEEKS weeks, ending with the last complete week before `today`.
+ * at all without one. At most CHART_WEEKS weeks, ending with the week holding `today`,
+ * which has no status: a partial sum against full weeks would read as "below" for most of every week.
  */
 export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortWeek[] {
   const scored = [...rows].sort((a, b) => Date.parse(a.row.startedAt) - Date.parse(b.row.startedAt));
@@ -181,8 +179,9 @@ export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortW
   if (!firstScored) return [];
   const fromScore = weekStart(localDate(new Date(firstScored.row.startedAt)));
   const first = fromScore > earliestWeek(today) ? fromScore : earliestWeek(today);
+  const current = weekStart(today);
   const byWeek = new Map<string, EffortWorkout[]>();
-  for (let w = first; w <= latestWeek(today); w = addDays(w, 7)) byWeek.set(w, []);
+  for (let w = first; w <= current; w = addDays(w, 7)) byWeek.set(w, []);
   for (const { row: r, effort } of scored) {
     byWeek.get(weekStart(localDate(new Date(r.startedAt))))?.push({
       id: r.id,
@@ -203,7 +202,9 @@ export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortW
   for (const [start, workouts] of byWeek) {
     const effort = workouts.reduce((total, w) => total + (w.effort ?? 0), 0);
     const range = usualRange(sums.slice(-USUAL_RANGE.weeks));
-    weeks.push({ start, end: addDays(start, 6), effort, range, status: statusOf(effort, range), workouts });
+    const inProgress = start === current;
+    const status = inProgress ? null : statusOf(effort, range);
+    weeks.push({ start, end: addDays(start, 6), effort, range, status, inProgress, workouts });
     sums.push(effort);
   }
   return weeks.slice(-CHART_WEEKS);
@@ -218,8 +219,8 @@ const effortSince = (today: string) => new Date(`${addDays(earliestWeek(today), 
 /**
  * The weekly effort chart from counted cardio and strength rows, of which it keeps those from
  * `effortSince`. Every workout is scored on read (`workoutEffort`), so history and a ranking or
- * setting change need no sync. Null, and the card absent, when no workout is scored outside the
- * week in progress and none waits on a max heart rate; without one, the card asks for it.
+ * setting change need no sync. Null, and the card absent, when no workout is scored and none
+ * waits on a max heart rate; without one, the card asks for it.
  */
 export function effortOf(rows: readonly CardioRow[], ctx: EffortContext, today: string): CardioEffort | null {
   const since = effortSince(today);

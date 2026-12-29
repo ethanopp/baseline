@@ -21,10 +21,11 @@ const STATUS_TEXT: Record<EffortStatus, string> = {
   below: 'Below your usual range',
 };
 
-const weekText = (w: EffortWeek) => `${formatDay(w.start)} – ${formatDay(w.end)}`;
+/** A week's dates, marked while it is in progress: "Jun 14 – Jun 20 · so far". */
+const weekText = (w: EffortWeek) => `${formatDay(w.start)} – ${formatDay(w.end)}${w.inProgress ? ' · so far' : ''}`;
 const whole = (n: number) => String(Math.round(n));
 
-/** A week's values, as its tip shows them and its target is labelled: dates, effort and usual range. */
+/** A week's values, as its tip shows them and its target is labelled: dates (`weekText`), effort and usual range. */
 export const weekTip = (w: EffortWeek): Pick<TipPoint, 'title' | 'lines'> => ({
   title: weekText(w),
   lines: [`Effort ${whole(w.effort)}`, ...(w.range ? [`Usual ${whole(w.range.low)}–${whole(w.range.high)}`] : [])],

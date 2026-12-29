@@ -17,6 +17,7 @@ function weeks(count: number): EffortWeek[] {
     effort: 100 + i,
     range: i >= 12 ? { low: 210, high: 340 } : null,
     status: i >= 12 ? 'above' : null,
+    inProgress: false,
     workouts: [],
   }));
 }
@@ -84,6 +85,20 @@ describe('the cardio effort card', () => {
     // No week's workouts are listed until a week is chosen.
     expect(html).not.toContain('cardio-workouts');
     expect(html).not.toContain('No workouts this week');
+  });
+
+  test('the week in progress reads "so far", with its usual range and workouts but no word', () => {
+    const { weeks } = data();
+    const current: EffortWeek = { ...(weeks[25] as EffortWeek), inProgress: true, status: null };
+    const text = renderToString(
+      <CardioEffortCard data={{ weeks: [...weeks.slice(0, -1), current], needsMaxHeartRate: false }} initialWeek={current.start} />,
+    );
+    expect(text).toContain('<p class="note">Jun 28 – Jul 4 · so far</p>');
+    expect(text).toContain('<p class="note">Usual 210–340</p>');
+    expect(text).not.toMatch(/your usual range/);
+    expect(text).toContain('45 min Ride');
+    const targets = [...text.matchAll(/class="week-target"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1]?.includes('so far'));
+    expect(targets).toEqual([false, false, false, true]);
   });
 
   test('range buttons and weeks are reachable by keyboard; 1 month shows 4 weeks', () => {
