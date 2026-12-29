@@ -1567,15 +1567,21 @@ button:disabled {
 }
 
 .heatmap-scroll {
+  /* The weekday-label track, here so the grid's first column and the scroll inset below share it. */
+  --heatmap-label: 14px;
   overflow-x: auto;
   padding: 2px;
+  /* The part of the view the sticky labels cover: their track, the 3px gap and a focused day's 3px
+     outline (2px plus 1px offset), so a day scrolled into view by the arrow keys or Tab lands clear
+     of them. */
+  scroll-padding-left: calc(var(--heatmap-label) + 6px);
 }
 
 .heatmap-grid {
   /* Fills the card, its days growing with it; scrolls inside it only when the card is narrower than
      52 eleven-pixel weeks. */
   display: grid;
-  grid-template-columns: 14px repeat(52, minmax(11px, 1fr));
+  grid-template-columns: var(--heatmap-label) repeat(52, minmax(11px, 1fr));
   justify-content: start;
   grid-template-rows: 16px repeat(7, auto);
   gap: 3px;
@@ -1589,6 +1595,19 @@ button:disabled {
   grid-template-rows: subgrid;
   /* A month label overflows into the next week instead of widening its own. */
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* The weekday labels stay at the card's left edge while the weeks scroll under them: opaque, and
+   their shadow covers the gap to the first week and the scroller's 2px padding before them, so no
+   day shows through. */
+.heatmap-labels {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--card);
+  box-shadow:
+    3px 0 0 var(--card),
+    -2px 0 0 var(--card);
 }
 
 .heatmap-month,
