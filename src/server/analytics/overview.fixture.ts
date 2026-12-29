@@ -8,6 +8,7 @@ import {
   replaceWorkoutSets,
   upsertDailyScores,
   upsertMovement,
+  upsertRaw,
   upsertWorkoutSummary,
 } from '../db';
 import { MUSCLES, type MuscleId } from '../muscles';
@@ -17,8 +18,8 @@ import { CONNECTED as CARDIO_CONNECTED, NOW, seedCardio } from './cardio.fixture
 /**
  * A full Overview: the Cardio fixture's six months, plus Tonal and Withings, so the KPI bar has every
  * tile, each with a change. The muscle map has a reading for one muscle only: the others' tags are
- * marked "estimate" and wrap onto more rows, which makes a tall map. It also fills Body, Movements,
- * Strength and Workout History, with more rows in each long list than a computer's screen holds. The
+ * marked "estimate" and wrap onto more rows, which makes a tall map. It also fills Body,
+ * Strength and Workout History, with every movement's recent effort and more rows in each long list than a computer's screen holds. The
  * fit check (`bun run fit`) measures them all on it; overview.fixture.test.ts keeps every part of it non-empty. The Cardio page keeps its own fixture,
  * whose two sources cardio.fixture.test.ts pins.
  */
@@ -116,6 +117,19 @@ function seed(db: Database): void {
         return { movementId: m.id, startedAt, weightKg, volumeKg: weightKg * 10, reps: 10, oneRepMaxKg: weightKg * 1.3 };
       }),
     );
+    // As Tonal sends it, with each set's reps in reserve, so the movement rows show effort.
+    upsertRaw(db, {
+      source: 'tonal',
+      kind: 'workout_activity',
+      vendorId,
+      payload: {
+        id: vendorId,
+        beginTime: startedAt,
+        totalDuration: 2700,
+        workoutSetActivity: MOVEMENTS.map((m, i) => ({ movementId: m.id, repCount: 10, repsInReserve: (i + d) % 6 })),
+      },
+      fetchedAt: NOW,
+    });
   }
   replaceMuscleScores(
     db,

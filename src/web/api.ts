@@ -108,7 +108,7 @@ export function historyPath({ type, source, pages }: HistoryQuery): string {
   return `/api/workouts?${params}`;
 }
 
-/** What the Movements page asks for: the chosen movement (null is the most recently trained) and the range. */
+/** What the Strength page's movements row asks for: the chosen movement (null is the most recently trained) and the range. */
 export type MovementQuery = { id: string | null; range: RangeId };
 
 /** The movement shown: the one chosen while it is in the list, else the most recently trained. */

@@ -3,7 +3,7 @@ import { localDate } from '../db';
 import type { SourceId } from '../sources';
 import { RANGES, type RangeId, rangeSince } from './ranges';
 
-/** The Movements page's range when none is asked for; the choices are RANGES (ranges.ts). */
+/** The movement chart's range when none is asked for; the choices are RANGES (ranges.ts). */
 export const DEFAULT_MOVEMENT_RANGE: RangeId = '1y';
 
 /** What a movement's value is: Tonal's own estimated one-rep max, else the heaviest weight lifted. */

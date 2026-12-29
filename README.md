@@ -4,7 +4,7 @@ Self-hosted training analytics: one dashboard for your own Oura, Tonal, Peloton 
 
 > **Home network or VPN only.** Baseline has no login, and it will store the tokens for your vendor accounts. Never expose it to the internet.
 
-Today Baseline connects Withings, Oura, Tonal and Peloton (the last two unofficially), stores their full history and shows it on one Overview, with pages for body, strength, movements, cardio and workout history.
+Today Baseline connects Withings, Oura, Tonal and Peloton (the last two unofficially), stores their full history and shows it on one Overview, with pages for body, strength (with every movement), cardio and workout history.
 
 ## Run it
 

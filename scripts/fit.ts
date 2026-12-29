@@ -2,14 +2,15 @@
 // and whether the page stays put behind an open workout sheet, measured
 // offline in headless Chromium. Builds the UI, seeds the fit fixtures (in src/server/analytics/:
 // cardio.fixture.ts, overview.fixture.ts for the other pages with every source's data, and
-// charts.fixture.ts for the Movements chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
+// charts.fixture.ts for the movement chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
 // for All or for one type; when the Overview scrolls down at 1440x900 or 2000x1650, or at 2000x1650
-// is narrower than the window or leaves its bottom empty; when Body, Movements, Strength or Workout
+// is narrower than the window or leaves its bottom empty; when Body, Strength or Workout
 // History, at either size, scrolls down or sideways, is narrower than the window less its padding,
 // leaves its bottom empty, or (at 1440x900) has a long list that is not cut by its card, or on a phone
-// has a list that is; when changing what such a list shows leaves it part way down; when a page scrolls
+// has a list that is; when changing what such a list shows leaves it part way down; when an old
+// #movements address does not open the Strength page; when a page scrolls
 // sideways on a 390 px phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
 // chart, or tapping one shows no values (or the wrong ones); or when the heatmap has no January
@@ -82,28 +83,25 @@ const NOT_BUSY = `!document.querySelector('[aria-busy="true"]')`;
 const LOADED = {
   cardio: `!!document.querySelector('.cardio-strip') && ${NOT_BUSY}`,
   overview: `!!document.querySelector('.kpis .kpi') && !!document.querySelector('.heatmap') && !!document.querySelector('.cardio-chart') && ${NOT_BUSY}`,
-  movements: `!!document.querySelector('.movement-row') && ${NOT_BUSY}`,
   workouts: `!!document.querySelector('.workout-open') && ${NOT_BUSY}`,
   body: `!!document.querySelector('.body-grid .card') && ${NOT_BUSY}`,
-  strength: `!!document.querySelector('.strength-page .workout-list') && ${NOT_BUSY}`,
+  strength: `!!document.querySelector('.strength-page .movement-row') && ${NOT_BUSY}`,
 } as const;
 
 /** Rows measured on each page, by selector, for the report. */
 const ROWS: Record<keyof typeof LOADED, Record<string, string>> = {
   cardio: { filter: '.cardio-filter', strip: '.cardio-strip', middle: '.cardio-middle', bottom: '.cardio-bottom' },
   overview: { kpis: '.kpis', activity: '.heatmap', pair: '.overview > .card-pair' },
-  movements: { list: '.movement-list', progress: '.movement-progress' },
   workouts: { list: '.workout-list' },
   body: { cards: '.body-grid' },
-  strength: { cards: '.strength-page' },
+  strength: { top: '.strength-top', movements: '.movements', muscles: '.muscle-list', list: '.movement-rows' },
 };
 
-/** The pages that fill the window with one part (`fills`), and the long list in it that scrolls in its card. */
+/** The pages that fill the window with one part (`fills`), and the long lists in it that scroll in their cards. */
 const FILLED = [
-  { view: 'body', label: 'Body', fills: '.body-grid', list: null },
-  { view: 'movements', label: 'Movements', fills: '.movements', list: '.movement-rows' },
-  { view: 'strength', label: 'Strength', fills: '.strength-page', list: '.strength-page .workout-list' },
-  { view: 'workouts', label: 'Workout History', fills: '.workouts', list: '.workout-list' },
+  { view: 'body', label: 'Body', fills: '.body-grid', lists: [] },
+  { view: 'strength', label: 'Strength', fills: '.strength-page', lists: ['.muscle-list', '.movement-rows'] },
+  { view: 'workouts', label: 'Workout History', fills: '.workouts', lists: ['.workout-list'] },
 ] as const;
 
 /** The frame's padding, both sides. */
@@ -480,25 +478,24 @@ async function main(): Promise<number> {
 
   // The pages one part fills: the whole window on a computer, their long list cut by its card and
   // scrolling there; everything at full length on a phone.
-  for (const { view, label, fills, list } of FILLED) {
+  for (const { view, label, fills, lists } of FILLED) {
     for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
       const size = `${width}x${height}`;
       const name = `${label} ${size}`;
       await open(view, width, height, mobile);
       const m = await shot(`${size}-full`);
       report(name, m, mobile ? 'width' : 'height');
-      const r = await page.evaluate<{ width: number; bottom: number; cut: number | null; inner: number }>(`(() => {
+      const r = await page.evaluate<{ width: number; bottom: number; cut: number[]; inner: number }>(`(() => {
         const part = document.querySelector(${JSON.stringify(fills)}).getBoundingClientRect();
-        const list = document.querySelector(${JSON.stringify(list ?? 'none')});
         const over = (el) => el.scrollHeight - el.clientHeight;
         return {
           width: Math.round(part.width),
           bottom: Math.round(part.bottom + scrollY),
-          cut: list && over(list),
+          cut: ${JSON.stringify(lists)}.map((sel) => over(document.querySelector(sel))),
           inner: [...document.querySelectorAll('.fill-scroll')].filter((el) => over(el) > 1).length,
         };
       })()`);
-      lines.push(`${''.padEnd(30)} content ${r.width} wide, ends at ${r.bottom}, list hides ${r.cut ?? '-'} px, ${r.inner} scrolling inside`);
+      lines.push(`${''.padEnd(30)} content ${r.width} wide, ends at ${r.bottom}, lists hide ${r.cut.join('/') || '-'} px, ${r.inner} scrolling inside`);
       if (mobile) {
         if (r.inner > 0) failures.push(`${name}: ${r.inner} lists scroll inside their card on a phone`);
         continue;
@@ -506,7 +503,8 @@ async function main(): Promise<number> {
       if (m.mainWidth !== m.width) failures.push(`${name}: the page is ${m.mainWidth} px wide`);
       if (r.width !== m.width - FRAME_PADDING) failures.push(`${name}: the content is ${r.width} px wide`);
       if (m.height - r.bottom > EMPTY_BOTTOM) failures.push(`${name}: ${m.height - r.bottom} px empty under the last row`);
-      if (list && height === ONE_SCREEN.height && !r.cut) failures.push(`${name}: the long list does not scroll inside its card`);
+      if (height === ONE_SCREEN.height)
+        for (const [i, list] of lists.entries()) if (!r.cut[i]) failures.push(`${name}: ${list} does not scroll inside its card`);
     }
   }
 
@@ -528,10 +526,11 @@ async function main(): Promise<number> {
   lines.push(`${'Workout History list'.padEnd(30)} at 200, behind the sheet and once closed ${[...new Set(kept)].join('/')}`);
   if (kept.some((y) => y !== 200)) failures.push('Workout History: the list moves behind the workout sheet');
 
-  // A list scrolled to its end opens at its top once its filter or sort changes what it shows.
+  // A list scrolled to its end opens at its top once its filter, sort or range changes what it shows.
   for (const { view, name, list, change } of [
     { view: 'workouts', name: 'Workout History by type', list: '.workout-list', change: `[...document.querySelectorAll('.workouts-filters button')].find((b) => b.textContent === 'Strength').click()` },
-    { view: 'movements', name: 'Movements by name', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
+    { view: 'strength', name: 'Strength muscles by range', list: '.muscle-list', change: `(() => { const s = document.querySelector('.strength-top select'); s.value = '30d'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
+    { view: 'strength', name: 'Strength movements by name', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
   ] as const) {
     await open(view, ONE_SCREEN.width, ONE_SCREEN.height, false);
     const from = await page.evaluate<number>(`(() => { const el = document.querySelector('${list}'); el.scrollTop = el.scrollHeight; return el.scrollTop; })()`);
@@ -543,6 +542,15 @@ async function main(): Promise<number> {
     if (from <= 0) failures.push(`${name}: the list does not scroll, so its reset is not checked`);
     if (to !== 0) failures.push(`${name}: the changed list opens ${to} px down`);
   }
+
+  // The Movements page is now part of Strength's: its old address opens it. A blank page first, as a
+  // new hash alone does not load the page again.
+  await page.send('Page.navigate', { url: 'about:blank' });
+  await page.send('Page.navigate', { url: `${fullUrl}#movements` });
+  await until(page, 'the Strength page at #movements', LOADED.strength);
+  const tab = await page.evaluate<string>(`document.querySelector('nav [aria-current]')?.textContent ?? ''`);
+  lines.push(`${'#movements'.padEnd(30)} opens the ${tab} tab`);
+  if (tab !== 'Strength') failures.push(`#movements opens "${tab}", not Strength`);
 
   // Windows short enough to scroll: the page stays put behind a workout's sheet, wherever it opens from.
   await open('overview', 1280, 600, false);
@@ -559,10 +567,10 @@ async function main(): Promise<number> {
   // The charts the other fixtures never draw: a movement's progression and a ride's performance.
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [390, 844, true]] as const) {
     const size = `${width}x${height}`;
-    await open('movements', width, height, mobile, chartsUrl);
+    await open('strength', width, height, mobile, chartsUrl);
     await page.evaluate(`document.querySelector('.movement-row').click()`);
     await until(page, 'the progression chart', `!!document.querySelector('svg.movement-chart') && ${NOT_BUSY}`);
-    report(`Movements ${size}`, await shot(size), null);
+    report(`Movement chart ${size}`, await shot(`${size}-charts`), null);
     await open('workouts', width, height, mobile, chartsUrl);
     await page.evaluate(`[...document.querySelectorAll('.workout-open')].find((b) => b.textContent.includes('Ride')).click()`);
     await until(page, `the sheet of ${RIDE}`, `document.querySelectorAll('.sheet-chart svg').length === 2 && ${NOT_BUSY}`);

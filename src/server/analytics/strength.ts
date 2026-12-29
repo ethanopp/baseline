@@ -1,10 +1,8 @@
 import type { Database } from 'bun:sqlite';
 import { localDate, type Region } from '../db';
-import { MUSCLES, type MuscleId } from '../muscles';
+import { MUSCLES, type MuscleNames, muscleOf, nameKey } from '../muscles';
 import { readSettings } from '../settings';
-import { type SourceId, sourceLabel } from '../sources';
-import { displayName } from '../workout-types';
-import { muscleSplit, parseShares, recordedSets } from './muscles';
+import type { SourceId } from '../sources';
 import { type ChangeUnit, changeBetween } from './overview';
 import { RANGES, type RangeId, rangeSince } from './ranges';
 import { countedWorkouts } from './workout-records';
@@ -25,15 +23,6 @@ export const REGIONS = [
 
 export type RegionId = (typeof REGIONS)[number]['id'];
 
-/** How many muscles each of the strongest and weakest lists holds at most. */
-const RANKING_SIZE = 3;
-
-/** How many recent strength workouts the page lists. */
-export const RECENT_WORKOUTS = 20;
-
-/** Volume lifted per muscle group when every movement names one, otherwise per movement; largest first. */
-export type VolumeBreakdown = { by: 'muscle' | 'movement'; groups: { name: string; volumeKg: number }[] };
-
 /** One range's strength workouts from every connected source's common records. */
 export type TrainingFigures = {
   sessions: number;
@@ -41,8 +30,24 @@ export type TrainingFigures = {
   trainingS: number | null;
   /** Null when no workout in the range reports a volume. */
   volumeKg: number | null;
-  /** Null when no workout in the range has per-movement volume. */
-  volumeBy: VolumeBreakdown | null;
+};
+
+/** One muscle: its scores and its volume in the range. */
+export type MuscleRow = {
+  key: string;
+  label: string;
+  /** Highest first; empty when SCORE_SOURCE gave none. More than one only when several of its names mean this muscle. */
+  scores: number[];
+  /** Null when no volume in the range. */
+  volumeKg: number | null;
+};
+
+/** One range's muscles, strongest first, and the volume that belongs to none of them. */
+export type MuscleBreakdown = {
+  /** Highest score first, then those with no score by volume, largest first; ties by label. */
+  rows: MuscleRow[];
+  /** Volume of the movements that name no muscle group, by movement, largest first. */
+  noMuscle: { name: string; volumeKg: number }[];
 };
 
 /** One server-local day's scores; a series the day lacks is null. */
@@ -57,47 +62,19 @@ export type ScoreTile = {
   change: Record<RangeId, number | null>;
 };
 
-export type RankedMuscle = { muscle: string; region: Region; score: number; rank: number };
-
-export type MuscleRanking = {
-  /** Highest score first. */
-  strongest: RankedMuscle[];
-  /** Lowest score first; never repeats a strongest muscle. */
-  weakest: RankedMuscle[];
-  /** Upper, lower, core, with empty regions left out; each highest score first. */
-  groups: { region: Region; label: string; muscles: RankedMuscle[] }[];
-};
-
-/** One strength workout from any connected source, as the page lists it. */
-export type StrengthWorkout = {
-  /** The merged workout's id (workout-records.ts). */
-  id: string;
-  source: SourceId;
-  sourceLabel: string;
-  /** Its display name (displayName). */
-  name: string;
-  /** Server-local `YYYY-MM-DD` it started. */
-  day: string;
-  durationS: number | null;
-  /** The muscles it worked, in MUSCLES order (see muscleSplit); empty when nothing says which. */
-  muscles: MuscleId[];
-};
-
 export type StrengthPage = {
   /** The range choices, each with its server-local first day (null for all time). */
   ranges: { id: RangeId; label: string; since: string | null }[];
   /** Null when no connected source has a strength workout. */
   training: Record<RangeId, TrainingFigures> | null;
-  /** The newest RECENT_WORKOUTS strength workouts, each session once, newest first; null when there are none. */
-  workouts: StrengthWorkout[] | null;
+  /** Every range, with empty lists when there is nothing. */
+  muscles: Record<RangeId, MuscleBreakdown>;
   /** Null unless SCORE_SOURCE is connected and has a score. */
   scores: {
     /** Every day with a reading, oldest first. */
     history: ScorePoint[];
     /** One per series with any reading. */
     tiles: ScoreTile[];
-    /** Null when the source has no muscle scores. */
-    muscles: MuscleRanking | null;
   } | null;
 };
 
@@ -127,12 +104,16 @@ const sumOrNull = (vs: (number | null)[]): number | null => {
   return known.length ? known.reduce((a, b) => a + b, 0) : null;
 };
 
-/** The connected sources' counted strength workouts per range, from the common workout, set and movement records only. */
-function training(
-  db: Database,
-  connected: readonly SourceId[],
-  ranges: StrengthPage['ranges'],
-): StrengthPage['training'] {
+/** `build` for each range. */
+const perRange = <T>(ranges: StrengthPage['ranges'], build: (since: string | null) => T) =>
+  Object.fromEntries(ranges.map((r) => [r.id, build(r.since)])) as Record<RangeId, T>;
+
+/** The rows on or after `since`; every row when it is null. */
+const inRange = <T extends { day: string }>(rows: readonly T[], since: string | null) =>
+  since === null ? rows : rows.filter((r) => r.day >= since);
+
+/** The connected sources' counted strength workouts per range, from the common workout records only. */
+function training(db: Database, connected: readonly SourceId[], ranges: StrengthPage['ranges']): StrengthPage['training'] {
   if (connected.length === 0) return null;
   const counted = countedWorkouts(db, connected);
   const workouts = db
@@ -143,7 +124,27 @@ function training(
     .all(...counted.params)
     .map((w) => ({ ...w, day: localDate(new Date(w.startedAt)) }));
   if (workouts.length === 0) return null;
-  // Every member record of each counted workout, so a session's sets count whichever member leads.
+  return perRange(ranges, (since) => {
+    const ws = inRange(workouts, since);
+    return {
+      sessions: ws.length,
+      trainingS: sumOrNull(ws.map((w) => w.durationS)),
+      volumeKg: sumOrNull(ws.map((w) => w.volumeKg)),
+    };
+  });
+}
+
+type MovementVolume = { day: string; movement: string; muscleGroup: string | null; volumeKg: number };
+
+/**
+ * Each counted strength workout's volume per movement: the sum of its sets' stored volume, as its
+ * source reports it. It belongs, once, to the movement's primary (first listed) muscle group.
+ */
+function movementVolumes(db: Database, connected: readonly SourceId[]): MovementVolume[] {
+  if (connected.length === 0) return [];
+  const counted = countedWorkouts(db, connected);
+  // Every member record of each counted workout, so a session's sets count whichever member leads,
+  // and an unticked kind's sets drop out.
   const dayOf = new Map(
     db
       .query<{ startedAt: string; source: string; vendorId: string }, string[]>(
@@ -154,19 +155,12 @@ function training(
       .all(...counted.params)
       .map((m) => [`${m.source}\u0000${m.vendorId}`, localDate(new Date(m.startedAt))]),
   );
-  const inSources = `source IN (${connected.map(() => '?').join(', ')})`;
-  // Only the sets of the counted workouts above (dayOf), so an unticked kind's sets drop out too.
-  // Each workout's volume (each set's stored volume, as its source reports it) per movement, counted once, toward the movement's primary
-  // (first listed) muscle group, so a breakdown by muscle group adds up to the sets' total.
-  const movements = db
-    .query<
-      { source: string; vendorId: string; movementId: string; movement: string | null; muscleGroup: string | null; volumeKg: number },
-      string[]
-    >(
-      `SELECT s.source, s.activity_id AS vendorId, s.movement_id AS movementId, m.name AS movement,
+  return db
+    .query<{ source: string; vendorId: string } & Omit<MovementVolume, 'day'>, string[]>(
+      `SELECT s.source, s.activity_id AS vendorId, COALESCE(m.name, s.movement_id) AS movement,
          json_extract(m.muscle_groups, '$[0]') AS muscleGroup, SUM(s.volume_kg) AS volumeKg
        FROM strength_sets s LEFT JOIN movements m ON m.source = s.source AND m.vendor_id = s.movement_id
-       WHERE s.${inSources} AND s.volume_kg IS NOT NULL
+       WHERE s.source IN (${connected.map(() => '?').join(', ')}) AND s.volume_kg IS NOT NULL
        GROUP BY s.source, s.activity_id, s.movement_id`,
     )
     .all(...connected)
@@ -174,100 +168,63 @@ function training(
       const day = dayOf.get(`${m.source}\u0000${m.vendorId}`);
       return day === undefined ? [] : [{ ...m, day }];
     });
-
-  const figures = (since: string | null): TrainingFigures => {
-    const inRange = <T extends { day: string }>(rows: T[]) => (since === null ? rows : rows.filter((r) => r.day >= since));
-    const ws = inRange(workouts);
-    const ms = inRange(movements);
-    let volumeBy: VolumeBreakdown | null = null;
-    if (ms.length) {
-      const by = ms.every((m) => m.muscleGroup !== null) ? 'muscle' : 'movement';
-      const totals = new Map<string, number>();
-      for (const m of ms) {
-        const name = (by === 'muscle' ? m.muscleGroup : m.movement) ?? m.movementId;
-        totals.set(name, (totals.get(name) ?? 0) + m.volumeKg);
-      }
-      const groups = [...totals].map(([name, volumeKg]) => ({ name, volumeKg }));
-      groups.sort((a, b) => b.volumeKg - a.volumeKg || a.name.localeCompare(b.name));
-      volumeBy = { by, groups };
-    }
-    return {
-      sessions: ws.length,
-      trainingS: sumOrNull(ws.map((w) => w.durationS)),
-      volumeKg: sumOrNull(ws.map((w) => w.volumeKg)),
-      volumeBy,
-    };
-  };
-  return Object.fromEntries(ranges.map((r) => [r.id, figures(r.since)])) as Record<RangeId, TrainingFigures>;
 }
 
+const LABELS = new Map(MUSCLES.map((m) => [m.id, m.label]));
+
 /**
- * The connected sources' newest counted strength workouts, each session once, with the muscles
- * each worked by the one order muscleSplit keeps. A strength title with no clue names no muscles, so
- * its list is empty rather than every muscle.
+ * The row a source's muscle name belongs to: the muscle it means (`muscleOf`, with the owner's
+ * choices), else, for an unknown or ignored name, one under the source's own name, so no figure is
+ * dropped. The two kinds of key never meet: an ignored `Chest` stays apart from the muscle Chest.
  */
-function recentWorkouts(db: Database, connected: readonly SourceId[]): StrengthWorkout[] | null {
-  if (connected.length === 0) return null;
-  const counted = countedWorkouts(db, connected);
-  const rows = db
-    .query<
-      {
-        id: string;
-        source: SourceId;
-        startedAt: string;
-        durationS: number | null;
-        kind: string;
-        name: string | null;
-        muscleShares: string | null;
-      },
-      (string | number)[]
-    >(
-      `SELECT id, source, started_at AS startedAt, duration_s AS durationS, kind, name, muscle_shares AS muscleShares
-       FROM ${counted.sql} w WHERE workout_type = 'strength' ORDER BY started_at DESC LIMIT ?`,
-    )
-    .all(...counted.params, RECENT_WORKOUTS);
-  const oldest = rows.at(-1);
-  if (!oldest) return null;
+function rowOf(name: string, owner: MuscleNames): { key: string; label: string } {
+  const id = muscleOf(name, owner);
+  return id ? { key: id, label: LABELS.get(id) ?? id } : { key: `name:${nameKey(name)}`, label: name };
+}
+
+/** Per range, one row per muscle with SCORE_SOURCE's scores (current, whatever the range) and the range's volume. */
+function muscles(db: Database, connected: readonly SourceId[], ranges: StrengthPage['ranges']): StrengthPage['muscles'] {
   const owner = readSettings(db).muscleNames;
-  const sets = recordedSets(db, counted, oldest.startedAt, owner);
-  return rows.map((w) => {
-    const split = muscleSplit({ ...w, muscleShares: parseShares(w.muscleShares, owner) }, sets.get(w.id) ?? []);
-    const worked = !split || split.from === 'activity' ? null : split.from === 'recorded' ? split.sets : split.shares;
+  const scored = connected.includes(SCORE_SOURCE)
+    ? db
+        .query<{ muscle: string; score: number }, [string]>(
+          'SELECT muscle, score FROM muscle_scores WHERE source = ? ORDER BY score DESC, muscle',
+        )
+        .all(SCORE_SOURCE)
+    : [];
+  const volumes = movementVolumes(db, connected);
+  return perRange(ranges, (since) => {
+    const rows = new Map<string, MuscleRow>();
+    const row = (name: string): MuscleRow => {
+      const { key, label } = rowOf(name, owner);
+      const r = rows.get(key) ?? { key, label, scores: [], volumeKg: null };
+      rows.set(key, r);
+      return r;
+    };
+    for (const s of scored) row(s.muscle).scores.push(s.score);
+    const noMuscle = new Map<string, number>();
+    for (const v of inRange(volumes, since)) {
+      if (v.muscleGroup === null) {
+        noMuscle.set(v.movement, (noMuscle.get(v.movement) ?? 0) + v.volumeKg);
+      } else {
+        const r = row(v.muscleGroup);
+        r.volumeKg = (r.volumeKg ?? 0) + v.volumeKg;
+      }
+    }
+    const score = (r: MuscleRow) => r.scores[0] ?? -1;
+    const unscoredKg = (r: MuscleRow) => (r.scores.length > 0 ? 0 : (r.volumeKg ?? 0));
     return {
-      id: w.id,
-      source: w.source,
-      sourceLabel: sourceLabel(w.source),
-      name: displayName(w.name, w.kind),
-      day: localDate(new Date(w.startedAt)),
-      durationS: w.durationS,
-      muscles: worked ? MUSCLES.map((m) => m.id).filter((m) => worked.has(m)) : [],
+      rows: [...rows.values()].sort(
+        (a, b) => score(b) - score(a) || unscoredKg(b) - unscoredKg(a) || a.label.localeCompare(b.label),
+      ),
+      noMuscle: [...noMuscle]
+        .map(([name, volumeKg]) => ({ name, volumeKg }))
+        .sort((a, b) => b.volumeKg - a.volumeKg || a.name.localeCompare(b.name)),
     };
   });
 }
 
-/** Every muscle ranked by score, highest first, ties by name; null when there are none. */
-function muscleRanking(db: Database): MuscleRanking | null {
-  const ranked = db
-    .query<{ muscle: string; region: Region; score: number }, [string]>(
-      'SELECT muscle, region, score FROM muscle_scores WHERE source = ? ORDER BY score DESC, muscle',
-    )
-    .all(SCORE_SOURCE)
-    .map((m, i) => ({ ...m, rank: i + 1 }));
-  if (ranked.length === 0) return null;
-  const strongest = ranked.slice(0, RANKING_SIZE);
-  const weakestCount = Math.min(RANKING_SIZE, ranked.length - strongest.length);
-  return {
-    strongest,
-    weakest: ranked.slice(ranked.length - weakestCount).reverse(),
-    groups: REGIONS.flatMap((r) => {
-      if (r.id === 'overall') return [];
-      const muscles = ranked.filter((m) => m.region === r.id);
-      return muscles.length ? [{ region: r.id, label: r.label, muscles }] : [];
-    }),
-  };
-}
-
-/** The score history, tiles and muscle ranking; null unless SCORE_SOURCE is connected and has a score. */
+/** The score history and tiles; null unless SCORE_SOURCE is connected and has a score. */
 function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPage['ranges']): StrengthPage['scores'] {
   if (!connected.includes(SCORE_SOURCE)) return null;
   const history = db
@@ -286,16 +243,15 @@ function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPa
     });
     const latest = readings.at(-1);
     if (!latest) return [];
-    const change = Object.fromEntries(ranges.map((g) => [g.id, changeOver(readings, g.since)])) as ScoreTile['change'];
-    return [{ region: r.id, label: r.label, current: latest.value, change }];
+    return [{ region: r.id, label: r.label, current: latest.value, change: perRange(ranges, (since) => changeOver(readings, since)) }];
   });
-  return { history, tiles, muscles: muscleRanking(db) };
+  return { history, tiles };
 }
 
 /**
- * The Strength page from stored data: every connected source's strength workouts and the newest of
- * them with their muscles, and with
- * SCORE_SOURCE connected its strength scores and muscle ranking. Every range's figures come at once.
+ * The Strength page's scores, totals and muscles from stored data: every connected source's strength
+ * workouts and their volume by muscle, and, with SCORE_SOURCE connected, its strength scores and each
+ * muscle's. Every range's figures come at once. The page's movements are movements.ts'.
  */
 export function strengthPage(db: Database, connected: readonly SourceId[], now: Date): StrengthPage {
   const today = localDate(now);
@@ -303,7 +259,7 @@ export function strengthPage(db: Database, connected: readonly SourceId[], now: 
   return {
     ranges,
     training: training(db, connected, ranges),
-    workouts: recentWorkouts(db, connected),
+    muscles: muscles(db, connected, ranges),
     scores: scores(db, connected, ranges),
   };
 }
