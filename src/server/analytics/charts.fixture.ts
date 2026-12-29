@@ -3,8 +3,8 @@ import { addDays, replaceStrengthSets, upsertMovement, upsertRaw, upsertWorkoutS
 import type { SourceId } from '../sources';
 
 /**
- * The charts the Cardio fixture never draws: Tonal movements with a year of sets (the Movements
- * page's progression chart) and a Peloton ride with a stored performance graph (its sheet's
+ * The charts the Cardio fixture never draws: Tonal movements with a year of sets (the Strength
+ * page's movement chart) and a Peloton ride with a stored performance graph (its sheet's
  * performance charts). The fit check (`bun run fit`) opens both and checks each chart is drawn as
  * wide as it is shown; charts.fixture.test.ts keeps both non-empty.
  */

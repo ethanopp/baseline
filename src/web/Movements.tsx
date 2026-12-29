@@ -123,7 +123,7 @@ function MovementHead({ line, units }: { line: MovementLine; units: Units }) {
 /**
  * The searchable list, one row per movement: its best value and, when Tonal gave estimates, its
  * effort under it. A movement with a best opens its chart; one with only effort has no chart, so its
- * row is not a button. Stateless: the page holds the filter.
+ * row is not a button. Stateless: the row holds the filter.
  */
 export function MovementList({
   movements,
@@ -300,15 +300,17 @@ export function MovementProgressCard({
   const { lowKg, highKg, changeKg } = progress;
   return (
     <section className="card movement-progress" aria-label="Progression">
-      <h2 className="label">{movementName(progress)}</h2>
-      <p className="movement-basis">{BASIS[progress.basis]}</p>
-      <div className="segmented" role="group" aria-label="Range">
-        {RANGES.map((r) => (
-          <button key={r.id} type="button" aria-pressed={r.id === range} onClick={() => onRange(r.id)}>
-            {r.label}
-          </button>
-        ))}
+      <div className="strength-head">
+        <h2 className="label">{movementName(progress)}</h2>
+        <div className="segmented" role="group" aria-label="Range">
+          {RANGES.map((r) => (
+            <button key={r.id} type="button" aria-pressed={r.id === range} onClick={() => onRange(r.id)}>
+              {r.label}
+            </button>
+          ))}
+        </div>
       </div>
+      <p className="movement-basis">{BASIS[progress.basis]}</p>
       <dl className="movement-stats">
         <div>
           <dt>Sessions</dt>
@@ -335,10 +337,10 @@ export function MovementProgressCard({
 }
 
 /**
- * Movements: every movement Tonal has sets for, searchable, with its best value and its effort
+ * The Strength page's movements row: every movement Tonal has sets for, searchable, with its best value and its effort
  * when Tonal gave estimates, and the chosen movement's progression. Every figure comes from the server as given.
  */
-export function MovementsPage({
+export function MovementsRow({
   movements,
   progress,
   effort,
@@ -359,14 +361,6 @@ export function MovementsPage({
   units: Units;
 }) {
   const [filter, setFilter] = useState<MovementFilter>(ALL);
-  if (movements.length === 0 && effort === null) {
-    return (
-      <section className="card" aria-label="Movements">
-        <h2 className="label">Movements</h2>
-        <p className="note">No movements yet: they appear after Tonal syncs a workout</p>
-      </section>
-    );
-  }
   return (
     <div className="movements fill-height">
       <MovementList

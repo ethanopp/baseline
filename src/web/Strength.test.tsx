@@ -6,11 +6,10 @@ import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import type { RangeId } from '../server/analytics/ranges';
 import { type RegionId, strengthPage } from '../server/analytics/strength';
-import { type WorkoutSummary, localDate, openDb, replaceMuscleScores, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from '../server/db';
+import { localDate, openDb, replaceMuscleScores, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from '../server/db';
 import type { Units } from '../server/settings';
 import type { SourceId } from '../server/sources';
 import { StrengthView } from './Strength';
-import { formatDay } from './units';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -32,7 +31,6 @@ function workout(
   daysAgo: number,
   durationS: number,
   volumeKg: number | null,
-  extra: Partial<WorkoutSummary> = {},
 ): string {
   const vendorId = `${source}-${daysAgo}`;
   const start = noon(daysAgo);
@@ -57,7 +55,6 @@ function workout(
     volumeKg,
     hrSeries: null,
     intensity: null,
-    ...extra,
   });
   return vendorId;
 }
@@ -138,47 +135,35 @@ describe('Strength', () => {
   test('two sources and no Tonal: sessions, hours and volume per range, and no score sections', () => {
     const db = tempDb();
     twoSources(db);
-    const month = text(section(render(db, ['oura', 'peloton'], { range: '30d' }), 'Strength training'));
+    const month = text(section(render(db, ['oura', 'peloton'], { range: '30d' }), 'Muscles'));
     expect(month).toContain('Sessions 2 ');
     expect(month).toContain('Training time 1.5 h');
     expect(month).toContain('Volume 1.2K kg');
     const quarter = render(db, ['oura', 'peloton']);
-    expect(text(section(quarter, 'Strength training'))).toContain('Sessions 3 Training time 3.0 h Volume 2K kg');
+    expect(text(section(quarter, 'Muscles'))).toContain('Sessions 3 Training time 3.0 h Volume 2K kg');
     expect(text(quarter)).not.toContain('Strength score');
-    expect(text(quarter)).not.toContain('Strongest');
+    // No source reports volume by muscle or a score, so there is no list.
+    expect(quarter).not.toContain('muscle-list');
     expect(quarter).not.toContain('<svg class="trend-chart"');
   });
 
   test('no strength workouts says so, and lists none', () => {
     const html = render(tempDb(), ['oura']);
     expect(text(html)).toContain('No strength workouts yet');
-    expect(html).not.toContain('aria-label="Strength workouts"');
+    expect(html).not.toContain('muscle-list');
   });
 
-  test('the workouts list: name (else the kind as a label), day, duration, source and the muscles where known', () => {
-    const db = tempDb();
-    workout(db, 'peloton', 1, 1200, null, {
-      kind: 'strength',
-      name: '20 min Glutes & Legs Strength',
-      muscleShares: { glutes: 0.5, quads: 0.3, abs: 0.2 },
-    });
-    workout(db, 'oura', 4, 1800, null);
-    const t = text(section(render(db, ['oura', 'peloton']), 'Strength workouts'));
-    expect(t).toContain(`Workouts 20 min Glutes & Legs Strength 20 min Abs, Quads, Glutes ${formatDay(dayAgo(1))} Peloton`);
-    // No name, so its kind as a label; a kind with no clue to its muscles.
-    expect(t).toContain(`Strength Training 30 min ${formatDay(dayAgo(4))} Oura`);
-  });
-
-  test('with Tonal: volume by muscle group, and four tiles with the current score and its change over the range', () => {
+  test('the score card: four figures with their change over the range, the pills and the one chart, in one card', () => {
     const db = tempDb();
     tonal(db);
-    const html = render(db, ['tonal']);
-    expect(text(section(html, 'Strength training'))).toContain('Volume by muscle group Quads');
-    const quarter = text(section(html, 'Strength score'));
+    const card = section(render(db, ['tonal']), 'Strength score');
+    const quarter = text(card);
     expect(quarter).toContain('Overall 484 ▲ 21% over 90 days');
     expect(quarter).toContain('Upper body 504 ▲ 20% over 90 days');
     expect(quarter).toContain('Lower body 440 ▲ 16% over 90 days');
     expect(quarter).toContain('Core 396 ▲ 32% over 90 days');
+    expect(card.indexOf('class="series-pills"')).toBeGreaterThan(card.indexOf('strength-tiles'));
+    expect(card.indexOf('class="trend-chart"')).toBeGreaterThan(card.indexOf('class="series-pills"'));
     const month = text(section(render(db, ['tonal'], { range: '30d' }), 'Strength score'));
     expect(month).toContain('Overall 484 ▲ 10% over 30 days');
     expect(month).toContain('Core 396 ▲ 20% over 30 days');
@@ -195,13 +180,13 @@ describe('Strength', () => {
     const lowestTick = (html: string) => Math.min(...[...html.matchAll(/class="axis"[^>]*>([^<]+)</g)].map(([, t]) => Number(t)));
 
     const page = render(db, ['tonal'], { range: 'all' });
-    const all = section(page, 'Progress');
+    const all = section(page, 'Strength score');
     expect(pills(all)).toEqual(['Overall*', 'Upper body*', 'Lower body*', 'Core*']);
     expect(lines(all)).toEqual(['tone-1', 'tone-2', 'tone-3', 'tone-4']);
     expect(page.match(/<svg[^>]* class="trend-chart"/g)).toHaveLength(1);
     for (const label of ['Upper body score', 'Lower body score', 'Core score']) expect(page).not.toContain(`aria-label="${label}"`);
 
-    const two = section(render(db, ['tonal'], { range: 'all', shown: ['overall', 'lower'] }), 'Progress');
+    const two = section(render(db, ['tonal'], { range: 'all', shown: ['overall', 'lower'] }), 'Strength score');
     expect(pills(two)).toEqual(['Overall*', 'Upper body', 'Lower body*', 'Core']);
     // Each score keeps its colour when others are hidden.
     expect(lines(two)).toEqual(['tone-1', 'tone-3']);
@@ -210,36 +195,70 @@ describe('Strength', () => {
     expect(lowestTick(two)).toBeGreaterThan(300);
     expect(lowestTick(two)).toBeLessThanOrEqual(380);
 
-    const none = section(render(db, ['tonal'], { range: 'all', shown: [] }), 'Progress');
+    const none = section(render(db, ['tonal'], { range: 'all', shown: [] }), 'Strength score');
     expect(pills(none)).toEqual(['Overall', 'Upper body', 'Lower body', 'Core']);
     expect(text(none)).toContain('Every line is hidden');
     expect(none).not.toContain('<svg');
   });
 
-  test('the page fills the height left; the bars, the ranking and the workouts scroll in their cards, each named and a Tab stop', () => {
+  test('the muscles: totals for the range, then one row per muscle, strongest first, with its rank, score and volume', () => {
+    const db = tempDb();
+    tonal(db);
+    const card = section(render(db, ['tonal']), 'Muscles');
+    const t = text(card);
+    expect(t).toContain('Sessions 1 Training time 0.7 h Volume 2K kg');
+    expect(t).toContain('1 Chest Score 520 Volume 900.0 kg 2 Back Score 500 Volume — 3 Shoulders Score 480 Volume — 4 Quads Score 470 Volume 1.1K kg');
+    expect(t).toContain('7 Abs Score 400 Volume —');
+    // A missing volume has no bar: seven scores and two volumes.
+    expect(card.match(/<svg class="strength-bar"/g)).toHaveLength(9);
+    expect(t).not.toContain('No muscle group');
+  });
+
+  test('without scores there are no ranks or score column; two scores for one muscle both show; ungrouped volume is by movement', () => {
+    const lift = (db: Database) => {
+      const set = (movementId: string, volumeKg: number) => ({ movementId, startedAt: noon(3).toISOString(), weightKg: 1, volumeKg, reps: 1, oneRepMaxKg: null });
+      upsertMovement(db, { source: 'tonal', vendorId: 'r', name: 'Row', muscleGroups: ['Lats'], equipment: null });
+      upsertMovement(db, { source: 'tonal', vendorId: 'p', name: 'Plank', muscleGroups: [], equipment: null });
+      replaceStrengthSets(db, 'tonal', workout(db, 'tonal', 3, 600, 500), [set('r', 400), set('p', 100)]);
+    };
+    const plain = tempDb();
+    lift(plain);
+    const bare = section(render(plain, ['tonal']), 'Muscles');
+    expect(text(bare)).toContain('Back Volume 400.0 kg No muscle group Plank Volume 100.0 kg');
+    expect(bare).toContain('muscle-list no-scores');
+    expect(bare).not.toContain('strength-rank');
+    expect(text(bare)).not.toContain('Score');
+
+    const scored = tempDb();
+    lift(scored);
+    replaceMuscleScores(scored, 'tonal', [
+      { muscle: 'Traps', region: 'upper', score: 455, updatedAt: null },
+      { muscle: 'Lats', region: 'upper', score: 520, updatedAt: null },
+    ]);
+    // No figure is made up for a movement's score: its cell is blank.
+    expect(text(section(render(scored, ['tonal']), 'Muscles'))).toContain('1 Back Score 520 / 455 Volume 400.0 kg No muscle group Plank Volume 100.0 kg');
+  });
+
+  test('the row fills the height left; the muscles scroll in their card, named and a Tab stop', () => {
     const db = tempDb();
     tonal(db);
     const html = render(db, ['tonal']);
-    expect(html).toMatch(/^<div class="strength-page fill-height">/);
-    const scrollers = [...html.matchAll(/<(?:ul|div) class="[^"]*fill-scroll"[^>]*>/g)].map((m) => m[0]);
-    expect(scrollers.map((s) => /aria-label="([^"]+)"/.exec(s)?.[1])).toEqual([
-      'Volume by muscle group',
-      'Every muscle, ranked by region',
-      'Workouts',
-    ]);
-    for (const s of scrollers) expect(s).toContain('tabindex="0"');
+    expect(html).toMatch(/^<div class="strength-top fill-height">/);
+    const scrollers = [...html.matchAll(/<\w+ class="[^"]*fill-scroll"[^>]*>/g)].map((m) => m[0]);
+    expect(scrollers).toHaveLength(1);
+    expect(scrollers[0]).toContain('aria-label="Muscles over 90 days, strongest first" tabindex="0"');
   });
 
-  test('the muscle ranking: strongest and weakest three, then ranked bars per region', () => {
+  test('bars keep round ends at any width: sized in percent with a pixel radius, never stretched', () => {
     const db = tempDb();
     tonal(db);
-    const ranking = section(render(db, ['tonal']), 'Muscle ranking');
-    const t = text(ranking);
-    expect(t).toContain('Strongest Chest 520 Back 500 Shoulders 480');
-    expect(t).toContain('Weakest Abs 400 Hamstrings 440 Glutes 460');
-    expect(t).toContain('Upper body 1 Chest 520 2 Back 500 3 Shoulders 480');
-    expect(t).toContain('Lower body 4 Quads 470 5 Glutes 460 6 Hamstrings 440');
-    expect(t).toContain('Core 7 Abs 400');
+    const html = render(db, ['tonal']);
+    expect(html).not.toContain('preserveAspectRatio');
+    const bars = [...html.matchAll(/<svg class="strength-bar"[^>]*>(.*?)<\/svg>/g)].map((m) => m[1] ?? '');
+    expect(bars.length).toBeGreaterThan(0);
+    for (const bar of bars) {
+      expect(bar).toMatch(/^<rect class="track" width="100%" height="8" rx="4"><\/rect><rect class="fill" width="[\d.]+%" height="8" rx="4"><\/rect>$/);
+    }
   });
 
   // No browser runs in the tests, so this is a static check of what would make the page wider than a phone.
@@ -250,7 +269,7 @@ describe('Strength', () => {
       if (!m?.[1]) throw new Error(`no rule for ${selector}`);
       return m[1];
     };
-    for (const selector of ['.strength-head', '.strength-tiles', '.series-pills', '.strength-bar-row', '.strength-lists']) {
+    for (const selector of ['.strength-head', '.strength-tiles', '.series-pills']) {
       expect(rule(selector)).toContain('flex-wrap: wrap');
       expect(rule(selector)).toContain('min-width: 0');
     }

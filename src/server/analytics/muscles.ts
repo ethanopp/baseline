@@ -190,7 +190,7 @@ type RecordedSets = readonly (readonly MuscleId[])[];
  * else equal shares over the muscles its title names, else its activity's. Null when it loads none
  * (an activity not listed loads nothing, even with reported shares).
  */
-export function muscleSplit(
+function muscleSplit(
   w: { kind: string; name: string | null; muscleShares: MuscleShares | null },
   recorded: RecordedSets,
 ):
@@ -236,7 +236,7 @@ function workoutLoad(w: LoadRow, input: LoadInput): { basis: MuscleBasis; sets: 
  * A stored `muscle_shares` value (the source's names and weights) as shares, through `sharesOf`
  * with the owner's choices, so a change of mapping reaches history with no re-sync.
  */
-export const parseShares = (json: string | null, owner: MuscleNames): MuscleShares | null =>
+const parseShares = (json: string | null, owner: MuscleNames): MuscleShares | null =>
   json === null
     ? null
     : sharesOf(
@@ -250,7 +250,7 @@ export const parseShares = (json: string | null, owner: MuscleNames): MuscleShar
  * are read through `muscleOf` with the owner's choices, so a change of mapping reaches history
  * with no re-sync.
  */
-export function recordedSets(
+function recordedSets(
   db: Database,
   relation: Relation,
   fromIso: string,
@@ -397,9 +397,9 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
 export type MuscleName = { key: string; label: string; sourceLabels: string[] };
 
 /**
- * Every distinct muscle name the connected sources have reported (in recorded sets, reported shares
- * and served movements), one per `nameKey`, labelled by its alphabetically first spelling, sorted
- * by label, each with the labels of the sources that reported it in SOURCES order. Every connected
+ * Every distinct muscle name the connected sources have reported (in recorded sets, reported shares,
+ * served movements and muscle scores), one per `nameKey`, labelled by its alphabetically first
+ * spelling, sorted by label, each with the labels of the sources that reported it in SOURCES order. Every connected
  * workout's, so unticking a kind never hides a name. What each counts toward is `muscleChoiceOf`.
  */
 export function muscleNames(db: Database, connected: readonly SourceId[]): MuscleName[] {
@@ -413,9 +413,10 @@ export function muscleNames(db: Database, connected: readonly SourceId[]): Muscl
          UNION SELECT w.source, m.key AS name FROM ${all.sql} w, json_each(w.muscle_shares) m
            WHERE w.muscle_shares IS NOT NULL
          UNION SELECT v.source, m.value AS name FROM movements v, json_each(v.muscle_groups) m WHERE ${inSources}
+         UNION SELECT source, muscle AS name FROM muscle_scores WHERE ${inSources}
        ) WHERE name != '' ORDER BY name`,
     )
-    .all(...connected, ...all.params, ...connected);
+    .all(...connected, ...all.params, ...connected, ...connected);
   const byKey = new Map<string, { label: string; sources: Set<SourceId> }>();
   for (const { source, name } of found) {
     const entry = byKey.get(nameKey(name)) ?? { label: name, sources: new Set<SourceId>() };

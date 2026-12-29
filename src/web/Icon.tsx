@@ -27,13 +27,6 @@ export function Icon({ name }: { name: IconName }) {
         </>
       ) : name === 'cardio' ? (
         <path d="M3 12h4l2.5-6 5 12 2.5-6h4" strokeLinejoin="round" />
-      ) : name === 'movements' ? (
-        <>
-          <path d="M8 12h8" />
-          <rect x="4.5" y="7" width="3.5" height="10" rx="1" />
-          <rect x="16" y="7" width="3.5" height="10" rx="1" />
-          <path d="M2.5 10v4M21.5 10v4" />
-        </>
       ) : name === 'strength' ? (
         <>
           <path d="M9 9V7a3 3 0 0 1 6 0v2" />
