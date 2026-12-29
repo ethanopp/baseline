@@ -3,6 +3,7 @@ import { daysBetween, localDate, placeWorkouts } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { type PerformanceMetric, storedPerformance } from '../sources/peloton';
 import { displayName, kindLabel, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { EFFORT_TYPES, type Effort, effortContext, withSamples, workoutEffort } from './cardio-effort';
 import { type FigureColumn, type Member, type MergedWorkout, RESOLVED, type ResolvedColumn, canMergeByHand } from './merge';
 import { MERGE_RULES } from './merge-rules';
 import { measureLabel } from './measures';
@@ -191,14 +192,16 @@ export function parseHistoryQuery(q: { type?: string; source?: string; pages?: s
   return { ok: true, type, source, limit: Math.min(pages, HISTORY_MAX_PAGES) * HISTORY_PAGE };
 }
 
-/** The measures a workout's sheet shows, each by the resolved column that holds it. */
+/**
+ * The measures a workout's sheet shows, each by the resolved column that holds it. Its effort is
+ * Baseline's score (`WorkoutDetail.effort`), not a source's.
+ */
 const SHOWN = [
   ['heartRate', 'avg_hr'],
   ['calories', 'calories'],
   ['duration', 'duration_s'],
   ['distance', 'distance_m'],
   ['output', 'output'],
-  ['effort', 'effort'],
 ] as const satisfies readonly (readonly [string, FigureColumn])[];
 
 /** Another workout the person may merge this one with. */
@@ -281,6 +284,8 @@ export type WorkoutDetail = {
   name: string;
   day: string;
   workoutType: WorkoutType;
+  /** Its score (`workoutEffort` in cardio-effort.ts), as the cardio effort chart lists it; null when not scored or not a scored type. */
+  effort: Effort | null;
   merge: MergeDetail | null;
   sections: WorkoutSection[];
 };
@@ -296,6 +301,26 @@ function mergeable(db: Database, connected: readonly SourceId[]): readonly Merge
 const startMs = (w: MergedWorkout) => Date.parse(w.started_at);
 const dayOf = (w: MergedWorkout) => localDate(new Date(w.started_at));
 const nameOf = (w: MergedWorkout) => displayName(typeof w.name === 'string' ? w.name : null, w.kind);
+const num = (v: unknown) => (typeof v === 'number' ? v : null);
+
+/** A merged workout's effort (`workoutEffort`), with the all-day samples when it has none (`withSamples`); null for a type not scored. */
+function sheetEffort(db: Database, connected: readonly SourceId[], w: MergedWorkout): Effort | null {
+  const workoutType = EFFORT_TYPES.find((t) => t === w.workout_type);
+  if (!workoutType) return null;
+  const ctx = effortContext(db, connected);
+  const row = withSamples(
+    {
+      startedAt: w.started_at,
+      endedAt: w.ended_at,
+      workoutType,
+      durationS: num(w.duration_s),
+      avgHr: num(w.avg_hr),
+      hrSeries: typeof w.hr_series === 'string' ? (JSON.parse(w.hr_series) as [number, number][]) : null,
+    },
+    ctx,
+  );
+  return workoutEffort(row, ctx);
+}
 
 function mergeDetail(all: readonly MergedWorkout[], w: MergedWorkout): MergeDetail {
   const within = MERGE_RULES.handMergeWithinH * 3_600_000;
@@ -334,6 +359,7 @@ export function workoutDetail(db: Database, connected: readonly SourceId[], id: 
     name: nameOf(w),
     day: dayOf(w),
     workoutType: w.workout_type as WorkoutType,
+    effort: sheetEffort(db, connected, w),
     merge: merges ? mergeDetail(all, w) : null,
     sections: w.members.flatMap((m) => SECTIONS[m.source]?.(db, connected, m.vendorId, idOf(m.source)) ?? []),
   };

@@ -132,14 +132,14 @@ const run = (id: string, day: string): CardioRow => ({
   id,
   source: 'oura',
   startedAt: `${day}T12:00:00.000Z`,
+  endedAt: `${day}T12:30:00.000Z`,
+  workoutType: 'cardio',
   name: 'Morning run',
   kind: 'running',
   durationS: 1800,
   distanceM: 6000,
   avgHr: 140,
   output: null,
-  effort: null,
-  effortSource: null,
   hrSeries: null,
 });
 const RUNS = yourWorkouts([run('oura:r1', '2026-12-13'), run('oura:r2', '2026-12-20')], new Map(), () => true);

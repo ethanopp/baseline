@@ -80,7 +80,7 @@ test('once connected the form offers to reconnect', () => {
 
 test('the heart rate card offers a max heart rate or a birthday and shows what the server saved', () => {
   const unset = screen('lb');
-  expect(text(unset)).toContain('Used to estimate effort from heart-rate zones when a workout has no effort score.');
+  expect(text(unset)).toContain('Used for the effort score, heart rate zones and the muscle map&#x27;s heart rate estimate.');
   expect(text(unset)).toContain('Not set');
   expect(unset).toMatch(/<input[^>]*type="number"[^>]*min="100"[^>]*max="230"/);
   expect(unset).toMatch(/<button[^>]*disabled=""[^>]*>Clear/);

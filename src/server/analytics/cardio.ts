@@ -3,8 +3,9 @@ import { addDays, daysBetween, localDate, weekStart } from '../db';
 import { nameKey } from '../muscles';
 import { SOURCES, type SourceId } from '../sources';
 import { CARDIO_FAMILIES, type CardioFamily, cardioFamily, displayName, kindLabel } from '../workout-types';
-import { type MaxHeartRate, readSettings } from '../settings';
-import { CARDIO_ZONES, heartRateEffort, timeInZones } from './cardio-zones';
+import type { MaxHeartRate } from '../settings';
+import { EFFORT_TYPES, type Effort, type EffortContext, type EffortType, effortContext, withSamples, workoutEffort } from './cardio-effort';
+import { CARDIO_ZONES, timeInZones } from './cardio-zones';
 import {
   type ChangeTone,
   type DailyMeasureId,
@@ -55,10 +56,13 @@ export type EffortWorkout = {
   name: string;
   kind: string;
   startedAt: string;
+  workoutType: EffortType;
   durationS: number | null;
   avgHr: number | null;
-  /** Its score (`cardioScore`): Peloton's own, else from heart rate; null when not scored, never 0. */
+  /** Its score (`workoutEffort` in cardio-effort.ts); null when not scored. */
   effort: number | null;
+  /** The score was estimated from the workout's length, not its heart rate ("Est."). */
+  estimated: boolean;
 };
 
 export type EffortWeek = {
@@ -66,28 +70,30 @@ export type EffortWeek = {
   start: string;
   /** Saturday, server-local. */
   end: string;
-  /** The scores of the week's cardio workouts summed; 0 for a week without any. */
+  /** The scores of the week's cardio and strength workouts summed; 0 for a week without any. */
   effort: number;
   /** Null until USUAL_RANGE.weeks charted weeks come before this one. */
   range: { low: number; high: number } | null;
   status: EffortStatus | null;
-  /** Every connected source's cardio workouts that week, oldest first. */
+  /** Every connected source's cardio and strength workouts that week, oldest first. */
   workouts: EffortWorkout[];
 };
 
 export type CardioEffort = {
   /** Oldest first; the last is the latest complete week (the week in progress is not charted). Empty when nothing is scored yet. */
   weeks: EffortWeek[];
-  /** No max heart rate is set and a workout has heart rate that could be scored with one. */
+  /** No max heart rate is set and a cardio workout has heart rate that could be scored with one. */
   needsMaxHeartRate: boolean;
 };
 
-/** A counted (merged) cardio workout, as `countedWorkouts` gives it. */
+/** A counted (merged) cardio or strength workout, as `countedWorkouts` gives it. */
 export type CardioRow = {
   id: string;
   /** The lead record's source. */
   source: SourceId;
   startedAt: string;
+  endedAt: string;
+  workoutType: EffortType;
   name: string | null;
   kind: string;
   durationS: number | null;
@@ -95,29 +101,35 @@ export type CardioRow = {
   avgHr: number | null;
   /** Total work in kJ, where the source reports it. */
   output: number | null;
-  /** The ranked effort, and the source it came from (null when no member has one). */
-  effort: number | null;
-  effortSource: SourceId | null;
-  /** Heart-rate samples, [seconds from start, bpm], from the heart-rate measure's top source. */
+  /**
+   * Heart-rate samples, [seconds from start, bpm], from the heart-rate measure's top source; a
+   * workout without any of its own takes the all-day samples over its time (`withSamples`).
+   */
   hrSeries: [number, number][] | null;
 };
 
 /**
- * The counted cardio workouts of the connected sources, from `from` (an ISO time) on. The one
- * selection of cardio records: the Overview's effort card and the Cardio page (every figure of it
+ * The counted workouts of `types` of the connected sources, from `from` (an ISO time) on, each with
+ * the all-day samples over its time when it has none of its own (`withSamples`). The one selection
+ * of cardio and strength records: the Overview's effort card and the Cardio page (every figure of it
  * but the body measures) read it.
  */
-function cardioRows(db: Database, connected: readonly SourceId[], from: string): CardioRow[] {
+function cardioRows(
+  db: Database,
+  connected: readonly SourceId[],
+  ctx: EffortContext,
+  from: string,
+  types: readonly EffortType[],
+): CardioRow[] {
   const w = countedWorkouts(db, connected);
   return db
     .query<Omit<CardioRow, 'hrSeries'> & { hrSeries: string | null }, string[]>(
-      `SELECT id, source, started_at AS startedAt, name, kind, duration_s AS durationS,
-         distance_m AS distanceM, avg_hr AS avgHr, output, effort, effort_source AS effortSource,
-         hr_series AS hrSeries
-       FROM ${w.sql} w WHERE workout_type = 'cardio' AND started_at >= ?`,
+      `SELECT id, source, started_at AS startedAt, ended_at AS endedAt, workout_type AS workoutType, name, kind,
+         duration_s AS durationS, distance_m AS distanceM, avg_hr AS avgHr, output, hr_series AS hrSeries
+       FROM ${w.sql} w WHERE workout_type IN (${types.map(() => '?').join(', ')}) AND started_at >= ?`,
     )
-    .all(...w.params, from)
-    .map((r) => ({ ...r, hrSeries: r.hrSeries === null ? null : (JSON.parse(r.hrSeries) as [number, number][]) }));
+    .all(...w.params, ...types, from)
+    .map((r) => withSamples({ ...r, hrSeries: r.hrSeries === null ? null : (JSON.parse(r.hrSeries) as [number, number][]) }, ctx));
 }
 
 const sourceLabel = (id: SourceId) => SOURCES.find((s) => s.id === id)?.label ?? id;
@@ -155,36 +167,23 @@ const latestWeek = (today: string) => addDays(weekStart(today), -7);
 /** The first week fetched: enough before the chart for the oldest shown week's usual range. */
 const earliestWeek = (today: string) => addDays(latestWeek(today), -7 * (CHART_WEEKS - 1 + USUAL_RANGE.weeks));
 
-/**
- * A cardio workout's score on the chart's one scale: Peloton's Strive Score where Peloton gave one
- * (no other source's effort counts, its scale would differ), else Peloton's formula on its
- * heart-rate samples (cardio-zones.ts) with the max heart rate of its day. Null without samples or
- * max heart rate: not scored, never 0.
- */
-export function cardioScore(row: CardioRow, maxHeartRate: MaxHeartRate | null): number | null {
-  if (row.effortSource === 'peloton' && row.effort !== null) return row.effort;
-  const maxHr = maxHrOn(maxHeartRate, localDate(new Date(row.startedAt)));
-  if (maxHr === null || !row.hrSeries?.length) return null;
-  return heartRateEffort(row.hrSeries, row.durationS, maxHr);
-}
+/** A counted workout with its score (`workoutEffort`). */
+export type ScoredRow = { row: CardioRow; effort: Effort | null };
 
 /**
- * The chart's weeks, from counted cardio workouts, each scored by `cardioScore`. Weeks start no
- * earlier than the one holding the first scored workout, so the usual range is never dragged to
- * zero by weeks before any score; none at all without one. At most CHART_WEEKS weeks, ending with
- * the last complete week before `today`.
+ * The chart's weeks, from scored counted workouts. Weeks start no earlier than the one holding the
+ * first scored workout, so the usual range is never dragged to zero by weeks before any score; none
+ * at all without one. At most CHART_WEEKS weeks, ending with the last complete week before `today`.
  */
-export function weeklyEffort(rows: readonly CardioRow[], maxHeartRate: MaxHeartRate | null, today: string): EffortWeek[] {
-  const scored = [...rows]
-    .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
-    .map((r) => ({ r, effort: cardioScore(r, maxHeartRate) }));
+export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortWeek[] {
+  const scored = [...rows].sort((a, b) => Date.parse(a.row.startedAt) - Date.parse(b.row.startedAt));
   const firstScored = scored.find((s) => s.effort !== null);
   if (!firstScored) return [];
-  const fromScore = weekStart(localDate(new Date(firstScored.r.startedAt)));
+  const fromScore = weekStart(localDate(new Date(firstScored.row.startedAt)));
   const first = fromScore > earliestWeek(today) ? fromScore : earliestWeek(today);
   const byWeek = new Map<string, EffortWorkout[]>();
   for (let w = first; w <= latestWeek(today); w = addDays(w, 7)) byWeek.set(w, []);
-  for (const { r, effort } of scored) {
+  for (const { row: r, effort } of scored) {
     byWeek.get(weekStart(localDate(new Date(r.startedAt))))?.push({
       id: r.id,
       source: r.source,
@@ -192,9 +191,11 @@ export function weeklyEffort(rows: readonly CardioRow[], maxHeartRate: MaxHeartR
       name: displayName(r.name, r.kind),
       kind: r.kind,
       startedAt: r.startedAt,
+      workoutType: r.workoutType,
       durationS: r.durationS,
       avgHr: r.avgHr,
-      effort,
+      effort: effort?.value ?? null,
+      estimated: effort?.estimated ?? false,
     });
   }
   const weeks: EffortWeek[] = [];
@@ -215,25 +216,28 @@ export function weeklyEffort(rows: readonly CardioRow[], maxHeartRate: MaxHeartR
 const effortSince = (today: string) => new Date(`${addDays(earliestWeek(today), -1)}T00:00:00`).toISOString();
 
 /**
- * The weekly effort chart from counted cardio rows, of which it keeps those from `effortSince`.
- * Every workout is scored on read (`cardioScore`, the maxHeartRate setting through `maxHrOn`), so
- * history and a ranking or setting change need no sync. Null, and the card absent, when no workout
- * is scored outside the week in progress and none waits on a max heart rate; without one, the card asks for it.
+ * The weekly effort chart from counted cardio and strength rows, of which it keeps those from
+ * `effortSince`. Every workout is scored on read (`workoutEffort`), so history and a ranking or
+ * setting change need no sync. Null, and the card absent, when no workout is scored outside the
+ * week in progress and none waits on a max heart rate; without one, the card asks for it.
  */
-export function effortOf(rows: readonly CardioRow[], maxHeartRate: MaxHeartRate | null, today: string): CardioEffort | null {
+export function effortOf(rows: readonly CardioRow[], ctx: EffortContext, today: string): CardioEffort | null {
   const since = effortSince(today);
   const recent = rows.filter((r) => r.startedAt >= since);
-  const needsMaxHeartRate =
-    maxHeartRate === null && recent.some((r) => cardioScore(r, null) === null && (r.hrSeries?.length ?? 0) > 0);
-  const weeks = weeklyEffort(recent, maxHeartRate, today);
+  const needsMaxHeartRate = ctx.maxHeartRate === null && recent.some((r) => r.workoutType === 'cardio' && (r.hrSeries?.length ?? 0) > 0);
+  const weeks = weeklyEffort(
+    recent.map((row) => ({ row, effort: workoutEffort(row, ctx) })),
+    today,
+  );
   if (weeks.length === 0 && !needsMaxHeartRate) return null;
   return { weeks, needsMaxHeartRate };
 }
 
-/** The Overview's cardio effort chart (`effortOf`), over every type: never filtered. */
+/** The Overview's cardio effort chart (`effortOf`), over every cardio and strength workout: never filtered. */
 export function cardioEffort(db: Database, connected: readonly SourceId[], now: Date): CardioEffort | null {
   const today = localDate(now);
-  return effortOf(cardioRows(db, connected, effortSince(today)), readSettings(db).maxHeartRate, today);
+  const ctx = effortContext(db, connected);
+  return effortOf(cardioRows(db, connected, ctx, effortSince(today), EFFORT_TYPES), ctx, today);
 }
 
 /** Days per point of a fitness line, counted from the range's first day. A draft, to tune on real data. */
@@ -650,27 +654,30 @@ export function heartRateZones(rows: readonly CardioRow[], maxHeartRate: MaxHear
 }
 
 /**
- * The Cardio page, from every counted cardio record of the connected sources, read once and
- * narrowed by `ofType` to `type` when it is one of the families with data (`cardioTypes`); any
- * other value is every type. Under a family the trend, Your workouts and zones still group by kind. From those rows: the fitness trend (whose lines keep to their ranges) and
- * the repeated workouts over all time, the weekly effort (`effortOf`), the last 30 days' heart rate
- * zones and workout figures. The body figure reads no workout, so the type never narrows it.
+ * The Cardio page, from every counted cardio and strength record of the connected sources, read
+ * once. The cardio records are narrowed by `ofType` to `type` when it is one of the families with
+ * data (`cardioTypes`); any other value is every type. Under a family the trend, Your workouts and
+ * zones still group by kind. From those rows: the fitness trend (whose lines keep to their ranges)
+ * and the repeated workouts over all time, the last 30 days' heart rate zones and workout figures.
+ * The weekly effort (`effortOf`) reads strength records too, which a family leaves out (no strength
+ * kind is in one). The body figure reads no workout, so the type never narrows it.
  * `opens` says, by merged id, whether a workout has a sheet (`opensSheet` in workouts.ts).
  */
 export function cardioPage(db: Database, connected: readonly SourceId[], now: Date, type: string | null = null): CardioPage {
   const labels = new Map(workoutKinds(db, connected).map((k) => [k.key, k.label]));
-  const { maxHeartRate } = readSettings(db);
+  const ctx = effortContext(db, connected);
   const today = localDate(now);
   // From the start ('' sorts before every time): repeated workouts are all time; the others keep to their spans.
-  const all = cardioRows(db, connected, '');
+  const scored = cardioRows(db, connected, ctx, '', EFFORT_TYPES);
+  const all = scored.filter((r) => r.workoutType === 'cardio');
   const types = cardioTypes(all);
   const applied = types.find((t) => t.key === type)?.key ?? null;
   const rows = ofType(all, applied);
   return {
     ...cardioFigures(rows, labels, today),
     workouts: yourWorkouts(rows, labels, opensSheet(db, connected)),
-    heartRateZones: heartRateZones(rows, maxHeartRate, today),
-    effort: effortOf(rows, maxHeartRate, today),
+    heartRateZones: heartRateZones(rows, ctx.maxHeartRate, today),
+    effort: effortOf(ofType(scored, applied), ctx, today),
     last30: { workouts: cardioLast30Workouts(rows, now), body: cardioLast30Body(db, connected, now) },
     filter: { types, type: applied },
   };

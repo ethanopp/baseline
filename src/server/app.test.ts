@@ -721,15 +721,16 @@ describe('workout types', () => {
         avgHr: null,
         maxHr: null,
         output: null,
-        effort: 100,
+        effort: null,
         custom: null,
         program: null,
         exerciseCount: null,
         volumeKg: null,
-        hrSeries: null,
+        hrSeries: [[0, 150]],
         intensity: null,
       });
     }
+    writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 190 } });
     const app = createApp(ctxFor(db));
     const page = async (q: string) => (await (await app.request(`/api/cardio${q}`)).json()) as CardioPage;
     const count = (p: CardioPage) => p.last30.workouts.find((t) => t.id === 'workouts')?.value;
@@ -834,9 +835,11 @@ describe('measure sources', () => {
 
   test('the cardio effort chart is absent with nothing connected, and a chart once sources are connected', async () => {
     const db = openDb(tempDir());
-    for (const [source, effort] of [
-      ['oura', null],
-      ['peloton', 300],
+    writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 190 } });
+    // Only Peloton's ride has heart rate, so only it is scored.
+    for (const [source, withHeartRate] of [
+      ['oura', false],
+      ['peloton', true],
     ] as const) {
       upsertWorkoutSummary(db, {
         source,
@@ -852,12 +855,12 @@ describe('measure sources', () => {
         avgHr: null,
         maxHr: null,
         output: null,
-        effort,
+        effort: null,
         custom: null,
         program: null,
         exerciseCount: null,
         volumeKg: null,
-        hrSeries: null,
+        hrSeries: withHeartRate ? [[0, 150]] : null,
         intensity: null,
       });
     }

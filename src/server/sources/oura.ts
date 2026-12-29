@@ -366,9 +366,6 @@ class Run {
  */
 function normalize(db: Database): void {
   const raw = (kind: string) => liveRaw(db, SOURCE, kind) as Item[];
-  const samplesOn = db.query<{ payload: string }, [string, string]>(
-    "SELECT payload FROM raw_records WHERE source = ? AND kind = 'heartrate_day' AND vendor_id = ?",
-  );
   db.transaction(() => {
     const days = new Map<string, DailyScores>();
     const on = (day: string): DailyScores => {
@@ -393,12 +390,7 @@ function normalize(db: Database): void {
       const start = Date.parse(String(w.start_datetime));
       const end = Date.parse(String(w.end_datetime));
       if (Number.isNaN(start) || Number.isNaN(end)) continue;
-      const samples: Item[] = [];
-      for (let day = isoDate(new Date(start)); day <= isoDate(new Date(end)); day = addDays(day, 1)) {
-        const row = samplesOn.get(SOURCE, day);
-        if (row) samples.push(...(JSON.parse(row.payload) as Item[]));
-      }
-      const series = hrSeries(samples, start, end);
+      const series = ouraSamplesBetween(db, start, end);
       const bpm = series.map(([, b]) => b);
       // Oura's own figures when it has them; otherwise from the samples.
       let hr = { avg: num(w.average_heart_rate), max: num(w.max_heart_rate) };
@@ -433,6 +425,24 @@ function normalize(db: Database): void {
       });
     }
   })();
+}
+
+/**
+ * Oura's all-day heart-rate samples (its `heartrate_day` raw rows, one per UTC date) whose time falls
+ * within [startMs, endMs], as [seconds from start, bpm], oldest first. The one reader of Oura's
+ * samples for a window: Oura's own workouts take their series from it, and so does a workout of
+ * another source that has none of its own (analytics/cardio-effort.ts `withSamples`).
+ */
+export function ouraSamplesBetween(db: Database, startMs: number, endMs: number): [number, number][] {
+  const samplesOn = db.query<{ payload: string }, [string, string]>(
+    "SELECT payload FROM raw_records WHERE source = ? AND kind = 'heartrate_day' AND vendor_id = ?",
+  );
+  const samples: Item[] = [];
+  for (let day = isoDate(new Date(startMs)); day <= isoDate(new Date(endMs)); day = addDays(day, 1)) {
+    const row = samplesOn.get(SOURCE, day);
+    if (row) samples.push(...(JSON.parse(row.payload) as Item[]));
+  }
+  return hrSeries(samples, startMs, endMs);
 }
 
 /** The samples whose timestamp falls within [startMs, endMs], as [seconds from start, bpm], oldest first. */

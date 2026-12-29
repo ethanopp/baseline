@@ -122,17 +122,25 @@ const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 /** The first day that counts: today and the WINDOW_DAYS - 1 days before it. */
 const firstDay = (today: string) => addDays(today, -(WINDOW_DAYS - 1));
 
-/** The max heart rate on a day: as set, or AGE_MAX_HR minus whole years of age then. */
-export function maxHrOn(setting: MaxHeartRate | null, day: string): number | null {
+/**
+ * The max heart rate on a day: as set, or `fromAge` of the whole years of age then (by default
+ * AGE_MAX_HR minus age, the zones' and the muscle map's rule). The one place age on a day is worked out.
+ */
+export function maxHrOn(
+  setting: MaxHeartRate | null,
+  day: string,
+  fromAge: (age: number) => number = (age) => AGE_MAX_HR - age,
+): number | null {
   if (!setting) return null;
   if (setting.kind === 'max') return setting.bpm;
   const [by = 0, bm = 0, bd = 0] = setting.date.split('-').map(Number);
   const [y = 0, m = 0, d = 0] = day.split('-').map(Number);
   const age = y - by - (m < bm || (m === bm && d < bd) ? 1 : 0);
-  return AGE_MAX_HR - age;
+  return fromAge(age);
 }
 
-function median(values: number[]): number {
+/** The middle value, or the mean of the two middle values of an even count; 0 for none. */
+export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? (sorted[mid] ?? 0) : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;

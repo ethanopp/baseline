@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
+import type { Effort } from '../server/analytics/cardio-effort';
 import type { MergeDetail, WorkoutDetail, WorkoutSection } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
 import { TYPE_LABELS } from '../server/workout-types';
@@ -15,7 +16,6 @@ const MEASURE_LABEL: Record<Measure, string> = {
   duration: 'Duration',
   distance: 'Distance',
   output: 'Output',
-  effort: 'Effort',
 };
 
 /** One figure in the person's units. */
@@ -31,9 +31,24 @@ function formatFigure(measure: Measure, value: number, units: Units): string {
       return formatDistance(value, units);
     case 'output':
       return `${Math.round(value)} kJ`;
-    case 'effort':
-      return String(Math.round(value));
   }
+}
+
+/** Baseline's effort score, whole, with "Est." when estimated from the workout's length. */
+export function EffortFigure({ effort }: { effort: Effort }) {
+  return (
+    <>
+      {Math.round(effort.value)}
+      {effort.estimated && (
+        <>
+          {' '}
+          <abbr className="est" title="Estimated from the workout's length">
+            Est.
+          </abbr>
+        </>
+      )}
+    </>
+  );
 }
 
 /** "Peloton and Oura", "Peloton, Oura and Tonal". */
@@ -257,6 +272,18 @@ export function WorkoutSheet({
           <span>{formatDay(detail.day)}</span>
           <span className="chip">{TYPE_LABELS[detail.workoutType]}</span>
         </p>
+        {detail.effort && (
+          <ul className="sheet-figures">
+            <li className="sheet-figure">
+              <span className="label">Effort</span>
+              <span className="sheet-used">
+                <span className="reading">
+                  <EffortFigure effort={detail.effort} />
+                </span>
+              </span>
+            </li>
+          </ul>
+        )}
         {detail.merge && <Merge merge={detail.merge} units={units} busy={busy} onSplit={onSplit} onMerge={onMerge} />}
         {detail.sections.map((section) => (
           <Section key={section.kind} section={section} units={units} onOpenWorkout={onOpenWorkout} />

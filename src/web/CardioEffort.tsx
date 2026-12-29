@@ -4,6 +4,7 @@ import { ChartGuide, ChartTip, type TipPoint, tipLabel, useChartTip } from './Ch
 import { niceStep, smoothPath, useChartSize } from './chart';
 import { Icon } from './Icon';
 import { ShowAllButton, useShortList } from './ShortList';
+import { EffortFigure } from './WorkoutSheet';
 import { formatDay, formatMinutes } from './units';
 
 /** The range choices: how many of the latest weeks each shows. 6 months is every week the server sends. */
@@ -42,7 +43,7 @@ const workoutDay = (iso: string) => {
 
 /**
  * The weekly cardio effort trend: a line over the person's usual range and a week chosen by click
- * or keyboard, the latest at first. Choosing a week opens its cardio workouts; choosing it again
+ * or keyboard, the latest at first. Choosing a week opens its cardio and strength workouts; choosing it again
  * closes them (`initialWeek`, a week's start, opens one). Every figure comes from the server as given.
  */
 export function CardioEffortCard({ data, initialWeek }: { data: CardioEffort; initialWeek?: string }) {
@@ -113,13 +114,13 @@ export function CardioEffortCard({ data, initialWeek }: { data: CardioEffort; in
       {openWeek === week.start && (
         <>
           {week.workouts.length === 0 ? (
-            <p className="note">No cardio workouts this week</p>
+            <p className="note">No workouts this week</p>
           ) : (
             <ul className="cardio-workouts">
               {workouts.rows.map((w) => (
                 <li key={w.id}>
                   <span className="cardio-workout-icon">
-                    <Icon name="cardio" />
+                    <Icon name={w.workoutType} />
                   </span>
                   <div className="cardio-workout-name">
                     <span>{w.name}</span>
@@ -127,12 +128,18 @@ export function CardioEffortCard({ data, initialWeek }: { data: CardioEffort; in
                   </div>
                   <span className="note">{formatMinutes(w.durationS)}</span>
                   <span className="note">{bpm(w.avgHr)}</span>
-                  <span className={w.effort === null ? 'chip empty' : 'chip'}>{w.effort === null ? '—' : whole(w.effort)}</span>
+                  <span className={w.effort === null ? 'chip empty' : 'chip'}>
+                    {w.effort === null ? '—' : <EffortFigure effort={{ value: w.effort, estimated: w.estimated }} />}
+                  </span>
                 </li>
               ))}
             </ul>
           )}
           <ShowAllButton hidden={workouts.hidden} count={week.workouts.length} onClick={workouts.showAll} />
+          <p className="note">
+            Baseline's estimate from heart rate against your resting and max heart rate; strength without enough heart rate is
+            estimated from its length (Est.).
+          </p>
         </>
       )}
     </section>

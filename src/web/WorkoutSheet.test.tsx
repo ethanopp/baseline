@@ -44,14 +44,21 @@ const MERGE: MergeDetail = {
     { measure: 'duration', column: 'duration_s', value: 1800, source: 'peloton', sourceLabel: 'Peloton' },
     { measure: 'distance', column: 'distance_m', value: 5000, source: 'oura', sourceLabel: 'Oura' },
     { measure: 'output', column: 'output', value: 300, source: 'peloton', sourceLabel: 'Peloton' },
-    { measure: 'effort', column: 'effort', value: 80, source: 'oura', sourceLabel: 'Oura' },
   ],
   canSplit: true,
   candidates: [
     { id: 'tonal:s2', name: 'Full Body', day: '2026-06-13', sources: [{ id: 'tonal', label: 'Tonal' }] },
   ],
 };
-const RUN: WorkoutDetail = { id: 'oura:s1', name: '30 min Tempo Run', day: '2026-06-13', workoutType: 'cardio', merge: MERGE, sections: [] };
+const RUN: WorkoutDetail = {
+  id: 'oura:s1',
+  name: '30 min Tempo Run',
+  day: '2026-06-13',
+  workoutType: 'cardio',
+  effort: { value: 41.6, estimated: false },
+  merge: MERGE,
+  sections: [],
+};
 
 /** A Tonal workout's part with one of every measure on its first set and none but weight and reps on its second. */
 const TONAL: TonalSection = {
@@ -75,7 +82,15 @@ const TONAL: TonalSection = {
     },
   ],
 };
-const LIFT: WorkoutDetail = { id: 'tonal:a1', name: 'Full Body Strength', day: '2026-06-13', workoutType: 'strength', merge: null, sections: [TONAL] };
+const LIFT: WorkoutDetail = {
+  id: 'tonal:a1',
+  name: 'Full Body Strength',
+  day: '2026-06-13',
+  workoutType: 'strength',
+  effort: { value: 19.5, estimated: true },
+  merge: null,
+  sections: [TONAL],
+};
 
 const series = (...values: number[]): [number, number][] => values.map((v, i) => [i * 5, v]);
 /** A Peloton ride's part with all four metrics, 45 minutes long. */
@@ -89,7 +104,15 @@ const PERFORMANCE: PelotonSection = {
   ],
 };
 /** A Peloton ride alone: one source, no merge details. */
-const RIDE: WorkoutDetail = { id: 'peloton:r1', name: '45 min Climb Ride', day: '2026-06-13', workoutType: 'cardio', merge: null, sections: [PERFORMANCE] };
+const RIDE: WorkoutDetail = {
+  id: 'peloton:r1',
+  name: '45 min Climb Ride',
+  day: '2026-06-13',
+  workoutType: 'cardio',
+  effort: null,
+  merge: null,
+  sections: [PERFORMANCE],
+};
 const ridePart = (metrics: PelotonSection['metrics']): WorkoutDetail => ({ ...RIDE, sections: [{ kind: 'peloton', metrics }] });
 const performance = (html: string) => html.match(/<section class="sheet-performance"[^>]*>(.*?)<\/section>/s)?.[1] ?? null;
 
@@ -136,11 +159,18 @@ describe("a workout's sheet", () => {
       Duration: '30 min from Peloton Oura: 32 min',
       Distance: '5.00 km from Oura',
       Output: '300 kJ from Peloton',
-      Effort: '80 from Oura Peloton: 50',
+      // Baseline's score, not a source's.
+      Effort: '42',
     });
     // A measure nobody recorded has no row.
     expect(html).not.toContain('Calories');
     expect(figureRows(render(RUN, 'lb')).Distance).toBe('3.11 mi from Oura');
+  });
+
+  test('its effort is Baseline\'s score, "Est." when estimated from its length, and absent when not scored', () => {
+    expect(figureRows(render(LIFT)).Effort).toBe('20 Est.');
+    expect(render(LIFT)).toContain('title="Estimated from the workout&#x27;s length"');
+    expect(figureRows(render(RIDE)).Effort).toBeUndefined();
   });
 
   test('an imported copy is marked so', () => {

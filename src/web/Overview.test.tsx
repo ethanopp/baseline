@@ -11,6 +11,7 @@ import { cardioEffort } from '../server/analytics/cardio';
 import { muscleMap } from '../server/analytics/muscles';
 import { type KpiSection, kpiTiles } from '../server/analytics/overview';
 import { localDate, openDb, replaceWorkoutSets, upsertDailyScores, upsertWorkoutSummary } from '../server/db';
+import { writeSettings } from '../server/settings';
 import { SOURCES, type SourceId } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 import { CardioEffortCard } from './CardioEffort';
@@ -53,8 +54,15 @@ function workout(
     workoutType = 'other',
     effort = null,
     volumeKg = null,
+    hrSeries = null,
     minutesLater = 0,
-  }: { workoutType?: WorkoutType; effort?: number | null; volumeKg?: number | null; minutesLater?: number } = {},
+  }: {
+    workoutType?: WorkoutType;
+    effort?: number | null;
+    volumeKg?: number | null;
+    hrSeries?: [number, number][] | null;
+    minutesLater?: number;
+  } = {},
 ) {
   const start = new Date(noon(daysAgo).getTime() + minutesLater * 60_000);
   upsertWorkoutSummary(db, {
@@ -76,7 +84,7 @@ function workout(
     program: null,
     exerciseCount: null,
     volumeKg,
-    hrSeries: null,
+    hrSeries,
     intensity: null,
   });
 }
@@ -84,8 +92,9 @@ function workout(
 /**
  * Every source's data, written through the real writers whatever is connected: the common records
  * each adapter writes (Peloton has no adapter yet, so its fakes are the records it will write).
- * Only Peloton's rides carry an effort (its Strive Score): Oura's adapter stores none. Only Tonal's
- * workouts carry a volume and recorded sets with muscles, and only Tonal stores a strength score.
+ * Only Peloton's rides carry an effort (its Strive Score) and heart-rate samples: Oura's adapter
+ * stores neither. Only Tonal's workouts carry a volume and recorded sets with muscles, and only Tonal
+ * stores a strength score. A max heart rate is set, so the rides are scored from heart rate.
  */
 function fixtures(db: Database) {
   for (const [daysAgo, grams, fat, sleep] of [
@@ -107,8 +116,9 @@ function fixtures(db: Database) {
   replaceWorkoutSets(db, 'tonal', `tonal-${CURRENT}`, [{ movementId: 'mv-bench', muscles: ['chest', 'triceps'] }]);
   upsertDailyScores(db, { source: 'tonal', day: localDate(noon(PREVIOUS)), strength: 470 });
   upsertDailyScores(db, { source: 'tonal', day: localDate(noon(CURRENT)), strength: 487 });
-  workout(db, 'peloton', CURRENT, { workoutType: 'cardio', effort: 300 });
-  workout(db, 'peloton', PREVIOUS, { workoutType: 'cardio', effort: 250 });
+  workout(db, 'peloton', CURRENT, { workoutType: 'cardio', effort: 300, hrSeries: [[0, 150]] });
+  workout(db, 'peloton', PREVIOUS, { workoutType: 'cardio', effort: 250, hrSeries: [[0, 150]] });
+  writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 190 } });
 }
 
 /** What each tile needs: it shows when any of these sources is connected (the fixtures' reports table). */
@@ -175,9 +185,10 @@ describe('every combination of sources', () => {
     for (const [label, by] of Object.entries(REPORTED_BY)) {
       expect([label, label in tiles]).toEqual([label, on(by)]);
     }
-    // The cardio card only where a connected source stores effort (Peloton here); the muscle card only
-    // where one has workouts with muscles (Tonal's recorded sets here), on the left; a lone card fills the row.
-    expect(html.includes('Cardio effort')).toBe(on(['peloton']));
+    // The cardio card only where a connected source has a scored workout (Peloton's rides from heart
+    // rate, Tonal's lifts estimated); the muscle card only where one has workouts with muscles (Tonal's
+    // recorded sets here), on the left; a lone card fills the row.
+    expect(html.includes('Cardio effort')).toBe(on(['peloton', 'tonal']));
     expect(html.includes('Muscle load')).toBe(on(['tonal']));
     const pair = html.split('<div class="card-pair">')[1]?.split('</section></div>')[0] ?? '';
     if (on(['tonal'])) expect(pair.startsWith('<section class="card muscles"')).toBe(true);
@@ -185,7 +196,8 @@ describe('every combination of sources', () => {
       expect(html).toMatch(/<div class="card-pair"><section class="card cardio"[^]*<\/section><\/div>/);
       expect(pair).not.toContain('</section>');
     }
-    if (on(['tonal']) && !on(['peloton'])) expect(pair.split('</section>')).toHaveLength(1);
+    // With Tonal both cards share the row: its lifts are scored (estimated), so the cardio card is there too.
+    if (on(['tonal'])) expect(pair.split('</section>').map((p) => p.match(/^<section class="card (\w+)"/)?.[1])).toEqual(['muscles', 'cardio']);
     if (connected.length === 0) {
       expect(html).toContain('Connect a source');
       expect(html).toContain('href="#settings"');
