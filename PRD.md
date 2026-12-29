@@ -288,6 +288,17 @@ Owner's review on a large screen, 2026-12-29. Where this differs from an earlier
 - [ ] Body, Movements, Strength and Workout History use the whole window like the Overview and Cardio: no side margins beyond the frame's padding, content growing with the window, and no page scroll on a computer. A long list fills the height left and scrolls inside its own card.
 - [ ] Windows too small to stay readable may still scroll, and phones stack and scroll.
 
+### One Strength tab (before Phase 8)
+
+Owner's request, 2026-12-29. The Movements and Strength pages become one. Where this differs from an earlier line, this section wins.
+
+- [ ] There is one Strength tab and no Movements tab; an old Movements address opens Strength.
+- [ ] Top: one card with the strength score figures and, under them, the progress chart with its line pills.
+- [ ] Beside it: one "Muscles" card joining muscle ranking and volume by muscle group, one row per muscle with its strength score and its volume for the chosen range, strongest to weakest; sessions, training time and total volume for that range sit at its top.
+- [ ] Bottom row: the movements list (with its effort figures, search, filter and sort) beside the selected movement's progress chart. The list has a capped height and scrolls inside its card.
+- [ ] The Workouts list on the Strength page is removed; Workout History has the workouts.
+- [ ] The page fills the window with no page scroll on a computer, and stacks on a phone. Without Tonal, the parts that need it are absent and the rest still works.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
