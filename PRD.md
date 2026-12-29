@@ -303,8 +303,8 @@ Owner's request, 2026-12-29. The Movements and Strength pages become one. Where 
 
 Owner's request, 2026-12-29. Replaces the earlier rule that the week in progress is not charted.
 
-- [ ] The cardio effort chart ends with the week in progress, labelled "so far", with its workouts listed.
-- [ ] The week in progress is not called above, within or below the usual range until it ends; the range itself is still shown.
+- [x] The cardio effort chart ends with the week in progress, labelled "so far", with its workouts listed.
+- [x] The week in progress is not called above, within or below the usual range until it ends; the range itself is still shown.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 

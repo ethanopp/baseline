@@ -56,8 +56,8 @@ function totals(db: Database, connected: SourceId[]) {
     // Heatmap: the workouts its days list, and the day's minutes.
     heatmapWorkouts: year ? sum(year.days.map((d) => d.workouts.length)) || null : null,
     heatmapMinutes: year?.days.find((d) => d.day === SESSION_DAY)?.minutes ?? null,
-    // Cardio effort: the last complete week's cardio and strength workouts, charted once a workout is scored.
-    cardioWeek: effort ? (effort.weeks.at(-1)?.workouts.length ?? 0) : null,
+    // Cardio effort: the sessions' week's cardio and strength workouts, charted once a workout is scored.
+    cardioWeek: effort ? (effort.weeks.find((w) => w.start === SESSION_WEEK)?.workouts.length ?? 0) : null,
     // Muscle map: the workouts that loaded any muscle.
     muscleWorkouts: new Set(map?.muscles.flatMap((m) => m.workouts.map((w) => w.id))).size,
     history: workoutHistory(db, connected, NOW, { type: null, source: null, limit: 100 }).workouts.length,
