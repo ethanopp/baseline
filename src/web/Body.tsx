@@ -53,6 +53,7 @@ function MeasureCard({ m, units, range }: { m: BodyMeasure; units: Units; range:
         format={tick}
         valueText={(n) => `${n.toFixed(1)} ${unit}`}
         minStep={0.1}
+        height="fill"
       />
       <p className="note">{summary(m, shown, range, unit)}</p>
     </section>
@@ -63,7 +64,7 @@ export type BodyViewProps = { data: BodyPage; units: Units; range: RangeId; onRa
 
 /**
  * The Body page: one trend card per body measure the scale reports, weight first, two to a row
- * (one on a phone), mass in the person's units. One range governs every card. Every number comes
+ * (one on a phone), the rows sharing the window's height, mass in the person's units. One range governs every card. Every number comes
  * from the server.
  */
 export function BodyView({ data, units, range: rangeId, onRange }: BodyViewProps) {
@@ -89,7 +90,7 @@ export function BodyView({ data, units, range: rangeId, onRange }: BodyViewProps
         )}
       </section>
       {data.measures.length > 0 && (
-        <div className="body-grid">
+        <div className="body-grid fill-height">
           {data.measures.map((m) => (
             <MeasureCard key={m.id} m={m} units={units} range={range} />
           ))}

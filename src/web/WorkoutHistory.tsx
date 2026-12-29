@@ -108,7 +108,7 @@ export function WorkoutHistoryCard({
   const sourceLabel = sources.find((s) => s.id === source)?.label;
   const filtered = [type && TYPE_LABELS[type].toLowerCase(), 'workouts', sourceLabel && `from ${sourceLabel}`];
   return (
-    <section className="card workouts" aria-label="Workout History">
+    <section className="card workouts fill-height" aria-label="Workout History">
       <div className="workouts-head">
         <h2 className="label">Workout History</h2>
         <div className="workouts-filters">
@@ -125,7 +125,7 @@ export function WorkoutHistoryCard({
         (history.workouts.length === 0 ? (
           <p className="note">{type || sourceLabel ? `No ${filtered.filter(Boolean).join(' ')}` : 'No workouts yet'}</p>
         ) : (
-          <ul className="workout-list">
+          <ul className="workout-list fill-scroll">
             {history.workouts.map((w) => (
               <Row key={w.id} w={w} units={units} onOpen={onOpen} />
             ))}

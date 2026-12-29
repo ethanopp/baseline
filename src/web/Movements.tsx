@@ -185,7 +185,7 @@ export function MovementList({
       {rows.length === 0 ? (
         <p className="note">No movements match</p>
       ) : (
-        <ul className="movement-rows">
+        <ul className="movement-rows fill-scroll">
           {rows.map((l) => (
             <li key={l.id}>
               {l.row ? (
@@ -212,15 +212,14 @@ export function MovementList({
   );
 }
 
-// The chart draws at its card's width and this height; 320 is its width before it is measured.
-const FALLBACK = { width: 320, height: 0 };
-const H = 150;
+// The size the chart is drawn at before its box is measured (server rendering, tests).
+const FALLBACK = { width: 320, height: 160 };
 const PAD = { left: 8, right: 40, top: 10, bottom: 10 };
 const tick = (n: number) => String(Number(n.toFixed(2)));
 
 /** One point per workout, evenly spaced, in the person's unit; one point is just a dot. */
 function ProgressChart({ progress, units }: { progress: MovementProgress; units: Units }) {
-  const [{ width: W }, ref] = useChartSize<HTMLDivElement>(FALLBACK);
+  const [{ width: W, height: H }, ref] = useChartSize<HTMLDivElement>(FALLBACK);
   const values = progress.points.map((p) => toUnits(p.valueKg, units));
   const lo = Math.min(...values);
   const hi = Math.max(...values);
@@ -240,7 +239,7 @@ function ProgressChart({ progress, units }: { progress: MovementProgress; units:
   );
   return (
     <>
-      <div ref={ref} className="chart-box">
+      <div ref={ref} className="chart-box fill">
       <svg
         className="movement-chart"
         viewBox={`0 0 ${W} ${H}`}
@@ -368,7 +367,7 @@ export function MovementsPage({
     );
   }
   return (
-    <div className="movements">
+    <div className="movements fill-height">
       <MovementList
         movements={movements}
         effort={effort}

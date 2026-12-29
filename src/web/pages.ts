@@ -11,18 +11,19 @@ export type IconName = 'overview' | 'body' | 'settings' | 'cardio' | 'workouts' 
 type Shown = { anyOf?: readonly SourceId[]; workouts?: never } | { workouts: WorkoutType | 'any'; anyOf?: never };
 
 /**
- * A page of the app. `wide`: its frame grows with the screen (`main.page.wide`), as a page whose
- * rows of cards fit one screen does; other pages keep their width, as their charts grow taller when widened.
+ * A page of the app. Every page's frame is the whole window (`main.page.wide`): on a computer its rows
+ * fill the height and a long list scrolls inside its card (design.md, Layout). Settings is not a page
+ * in this list and keeps the narrow frame.
  */
-export type Page = { id: PageId; label: string; icon: IconName; wide?: true } & Shown;
+export type Page = { id: PageId; label: string; icon: IconName } & Shown;
 
 /** The one list of pages, in tab order. */
 export const PAGES: readonly Page[] = [
-  { id: 'overview', label: 'Overview', icon: 'overview', wide: true },
+  { id: 'overview', label: 'Overview', icon: 'overview' },
   { id: 'body', label: 'Body', icon: 'body', anyOf: ['withings'] },
   { id: 'movements', label: 'Movements', icon: 'movements', anyOf: ['tonal'] },
   { id: 'strength', label: 'Strength', icon: 'strength', workouts: 'strength' },
-  { id: 'cardio', label: 'Cardio', icon: 'cardio', workouts: 'cardio', wide: true },
+  { id: 'cardio', label: 'Cardio', icon: 'cardio', workouts: 'cardio' },
   { id: 'workouts', label: 'Workout History', icon: 'workouts', workouts: 'any' },
 ];
 

@@ -114,6 +114,12 @@ const text = (html: string) =>
 const rows = (html: string) => html.split(/<li class="workout-row[^"]*">/).slice(1);
 
 describe('Workout History', () => {
+  test('the card fills the height left and its list scrolls inside it, "Show more" staying below the list', () => {
+    expect(render({ ...of([base]), more: true })).toMatch(
+      /^<section class="card workouts fill-height".*<ul class="workout-list fill-scroll">.*<\/ul><button type="button" class="workouts-more"/,
+    );
+  });
+
   test('each row shows name, type, duration, counts, volume, date, days ago and source', () => {
     const html = render(of([base, FULL, OTHER]));
     const [run, lift, yoga] = rows(html).map(text);

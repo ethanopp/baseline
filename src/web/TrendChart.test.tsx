@@ -55,3 +55,12 @@ test('a short chart labels only every other tick, so its axis text never crowds;
 test('the chart takes keyboard focus, so its values can be reached without a pointer', () => {
   expect(draw([line('a', 0, [1, 2])])).toMatch(/<svg class="trend-chart"[^>]*tabindex="0"/);
 });
+
+test("height 'fill' draws in the box that takes its card's height left; a number keeps its own height", () => {
+  const lines = [line('a', 0, [1, 2])];
+  const fill = renderToString(<TrendChart lines={lines} label="Scores" height="fill" />);
+  expect(fill).toContain('<div class="chart-box fill">');
+  // Before it is measured it draws at a real height, never zero.
+  expect(fill).toContain('viewBox="0 0 320 160"');
+  expect(renderToString(<TrendChart lines={lines} label="Scores" height={56} />)).toContain('<div class="chart-box"><svg class="trend-chart" viewBox="0 0 320 56"');
+});

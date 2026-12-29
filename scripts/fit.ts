@@ -1,20 +1,24 @@
-// `bun run fit`: whether the Cardio page and the Overview fit the screen and every chart fills its
-// box and shows its values, and whether the page stays put behind an open workout sheet, measured
+// `bun run fit`: whether every page fits the screen and every chart fills its box and shows its values,
+// and whether the page stays put behind an open workout sheet, measured
 // offline in headless Chromium. Builds the UI, seeds the fit fixtures (in src/server/analytics/:
-// cardio.fixture.ts, overview.fixture.ts for the Overview with every source's data, and
+// cardio.fixture.ts, overview.fixture.ts for the other pages with every source's data, and
 // charts.fixture.ts for the Movements chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
 // for All or for one type; when the Overview scrolls down at 1440x900 or 2000x1650, or at 2000x1650
-// is narrower than the window or leaves its bottom empty; when a page scrolls sideways on a 390 px
-// phone; when any chart's drawing is not as wide as the chart; when hovering the Overview's cardio
+// is narrower than the window or leaves its bottom empty; when Body, Movements, Strength or Workout
+// History, at either size, scrolls down or sideways, is narrower than the window less its padding,
+// leaves its bottom empty, or (at 1440x900) has a long list that is not cut by its card, or on a phone
+// has a list that is; when a page scrolls sideways on a 390 px
+// phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
 // chart, or tapping one shows no values (or the wrong ones); or when the heatmap has no January
 // label, or scrolls sideways at 1440x900, or cuts off its newest week at 390 px or 800 px (on load,
 // after a reload, or after the window narrows from 1440 px), or hides its weekday labels, or covers
 // its newest week or a day moved to with the arrow keys with them, at 390 px or 800 px; or when, on
 // the Overview, Cardio or Workout History, the wheel scrolls the page behind an open workout sheet,
-// closing the sheet leaves the page anywhere but where it was, or the page then no longer scrolls.
+// closing the sheet leaves the page anywhere but where it was, or the page then no longer scrolls; or
+// when Workout History's own list moves behind an open sheet.
 // `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -80,15 +84,32 @@ const LOADED = {
   overview: `!!document.querySelector('.kpis .kpi') && !!document.querySelector('.heatmap') && !!document.querySelector('.cardio-chart') && ${NOT_BUSY}`,
   movements: `!!document.querySelector('.movement-row') && ${NOT_BUSY}`,
   workouts: `!!document.querySelector('.workout-open') && ${NOT_BUSY}`,
+  body: `!!document.querySelector('.body-grid .card') && ${NOT_BUSY}`,
+  strength: `!!document.querySelector('.strength-page .workout-list') && ${NOT_BUSY}`,
 } as const;
 
 /** Rows measured on each page, by selector, for the report. */
 const ROWS: Record<keyof typeof LOADED, Record<string, string>> = {
   cardio: { filter: '.cardio-filter', strip: '.cardio-strip', middle: '.cardio-middle', bottom: '.cardio-bottom' },
   overview: { kpis: '.kpis', activity: '.heatmap', pair: '.overview > .card-pair' },
-  movements: {},
-  workouts: {},
+  movements: { list: '.movement-list', progress: '.movement-progress' },
+  workouts: { list: '.workout-list' },
+  body: { cards: '.body-grid' },
+  strength: { cards: '.strength-page' },
 };
+
+/** The pages that fill the window with one part (`fills`), and the long list in it that scrolls in its card. */
+const FILLED = [
+  { view: 'body', label: 'Body', fills: '.body-grid', list: null },
+  { view: 'movements', label: 'Movements', fills: '.movements', list: '.movement-rows' },
+  { view: 'strength', label: 'Strength', fills: '.strength-page', list: '.strength-page .workout-list' },
+  { view: 'workouts', label: 'Workout History', fills: '.workouts', list: '.workout-list' },
+] as const;
+
+/** The frame's padding, both sides. */
+const FRAME_PADDING = 32;
+/** The most a page may leave under its last row, in px: the frame's padding and a little. */
+const EMPTY_BOTTOM = 40;
 
 type Measure = {
   width: number;
@@ -99,7 +120,7 @@ type Measure = {
   mainWidth: number;
   /** The bottom of the Overview's last row, in px from the top of the page. */
   pairBottom: number;
-  /** Charts whose drawing (viewBox) is not as wide as the chart is drawn, by more than 1 px. */
+  /** Charts whose drawing (viewBox) is not the size the chart is drawn at, by more than 1 px. */
   letterboxed: string[];
 };
 
@@ -118,10 +139,11 @@ async function measure(page: Page, name: string, rows: Record<string, string>): 
       mainWidth: Math.round(document.querySelector('main').getBoundingClientRect().width),
       pairBottom: Math.round((document.querySelector('.overview > .card-pair')?.getBoundingClientRect().bottom ?? 0) + scrollY),
       letterboxed: [...document.querySelectorAll('.chart-box > svg')].flatMap((svg) => {
-        const drawn = svg.getBoundingClientRect().width;
-        const box = svg.viewBox.baseVal.width;
+        const drawn = svg.getBoundingClientRect();
+        const box = svg.viewBox.baseVal;
         const name = svg.getAttribute('class') ?? svg.getAttribute('aria-label');
-        return Math.abs(drawn - box) > 1 ? [name + ' ' + Math.round(box) + ' in ' + Math.round(drawn)] : [];
+        const size = (r) => Math.round(r.width) + 'x' + Math.round(r.height);
+        return Math.abs(drawn.width - box.width) > 1 || Math.abs(drawn.height - box.height) > 1 ? [name + ' ' + size(box) + ' in ' + size(drawn)] : [];
       }),
     };
   })()`);
@@ -192,7 +214,7 @@ async function main(): Promise<number> {
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
   let current: keyof typeof LOADED = 'cardio';
-  const open = async (view: keyof typeof LOADED, width: number, height: number, mobile: boolean, base = view === 'overview' ? fullUrl : cardioUrl) => {
+  const open = async (view: keyof typeof LOADED, width: number, height: number, mobile: boolean, base = view === 'cardio' ? cardioUrl : fullUrl) => {
     current = view;
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
     await page.send('Page.navigate', { url: `${base}#${view}` });
@@ -226,17 +248,33 @@ async function main(): Promise<number> {
     if (s.left + s.width < s.scrollWidth - 1) failures.push(`${name}: the heatmap's newest week is cut off (scrolled ${s.left} of ${s.scrollWidth - s.width})`);
   };
 
+  const wheel = async (x: number, deltaY: number) => {
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: 300, deltaX: 0, deltaY });
+    // A moment for the scroll to run.
+    await Bun.sleep(250);
+  };
+  /** Over the backdrop's edge and over the sheet, up and down, past the sheet's own ends; what `read` gave after each. */
+  const wheelOverSheet = async (read: () => Promise<number>) => {
+    const seen: number[] = [];
+    for (const x of [20, 640]) {
+      for (const deltaY of [-3000, -300, 3000, 300]) {
+        await wheel(x, deltaY);
+        seen.push(await read());
+      }
+    }
+    return seen;
+  };
+  const closeSheet = async (name: string) => {
+    await page.evaluate(`document.querySelector('.sheet-close').click()`);
+    await until(page, `the ${name} sheet to close`, `!document.querySelector('.sheet')`);
+  };
+
   /**
    * Fails unless the page, scrolled part way, stays exactly there while the sheet `opener` (an
    * expression for a button) opens is wheeled over, and once it closes, and then scrolls again.
    */
   const lockedBehindSheet = async (name: string, opener: string) => {
     const scrollY = () => page.evaluate<number>('scrollY');
-    const wheel = async (x: number, deltaY: number) => {
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: 300, deltaX: 0, deltaY });
-      // A moment for the scroll to run.
-      await Bun.sleep(250);
-    };
     const start = await page.evaluate<number>(`(() => {
       const el = ${opener};
       el.scrollIntoView({ block: 'center' });
@@ -247,18 +285,11 @@ async function main(): Promise<number> {
       return scrollY;
     })()`);
     await until(page, `the ${name} sheet`, `!!document.querySelector('.sheet')`);
-    const seen: number[] = [];
-    // Over the backdrop's edge and over the sheet, up and down, past the sheet's own ends.
-    for (const x of [20, 640]) {
-      for (const deltaY of [-3000, -300, 3000, 300]) {
-        await wheel(x, deltaY);
-        seen.push(await scrollY());
-      }
-    }
-    await page.evaluate(`document.querySelector('.sheet-close').click()`);
-    await until(page, `the ${name} sheet to close`, `!document.querySelector('.sheet')`);
+    const seen = await wheelOverSheet(scrollY);
+    await closeSheet(name);
     const closed = await scrollY();
-    await wheel(640, -300);
+    // In the page's margin, clear of any list that scrolls by itself.
+    await wheel(4, -300);
     const after = await scrollY();
     lines.push(`${`${name} sheet`.padEnd(30)} page at ${start}, wheeled behind it ${[...new Set(seen)].join('/')}, closed ${closed}, then wheeled to ${after}`);
     if (start <= 0) failures.push(`${name}: the page does not scroll, so its lock behind the sheet is not checked`);
@@ -324,7 +355,7 @@ async function main(): Promise<number> {
     await Bun.sleep(100);
   };
 
-  console.log(`Cardio page and Overview on the fit fixtures, server time ${NOW.toISOString()}`);
+  console.log(`Every page on the fit fixtures, server time ${NOW.toISOString()}`);
   const lines: string[] = [];
   const failures: string[] = [];
   const report = (name: string, m: Measure, check: 'height' | 'width' | null) => {
@@ -428,7 +459,7 @@ async function main(): Promise<number> {
   const large = await shot(`${LARGE_SCREEN.width}x${LARGE_SCREEN.height}`);
   report(`Overview ${LARGE_SCREEN.width}x${LARGE_SCREEN.height}`, large, 'height');
   if (large.mainWidth !== large.width) failures.push(`Overview at ${large.width}x${large.height}: the page is ${large.mainWidth} px wide`);
-  if (large.height - large.pairBottom > 40)
+  if (large.height - large.pairBottom > EMPTY_BOTTOM)
     failures.push(`Overview at ${large.width}x${large.height}: ${large.height - large.pairBottom} px empty under the last row`);
 
   await open('overview', 390, 844, true);
@@ -445,6 +476,56 @@ async function main(): Promise<number> {
   await newestWeek('Overview 800x1100');
   await labelsInView('Overview 800x1100');
 
+  // The pages one part fills: the whole window on a computer, their long list cut by its card and
+  // scrolling there; everything at full length on a phone.
+  for (const { view, label, fills, list } of FILLED) {
+    for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
+      const size = `${width}x${height}`;
+      const name = `${label} ${size}`;
+      await open(view, width, height, mobile);
+      const m = await shot(`${size}-full`);
+      report(name, m, mobile ? 'width' : 'height');
+      const r = await page.evaluate<{ width: number; bottom: number; cut: number | null; inner: number }>(`(() => {
+        const part = document.querySelector(${JSON.stringify(fills)}).getBoundingClientRect();
+        const list = document.querySelector(${JSON.stringify(list ?? 'none')});
+        const over = (el) => el.scrollHeight - el.clientHeight;
+        return {
+          width: Math.round(part.width),
+          bottom: Math.round(part.bottom + scrollY),
+          cut: list && over(list),
+          inner: [...document.querySelectorAll('.fill-scroll')].filter((el) => over(el) > 1).length,
+        };
+      })()`);
+      lines.push(`${''.padEnd(30)} content ${r.width} wide, ends at ${r.bottom}, list hides ${r.cut ?? '-'} px, ${r.inner} scrolling inside`);
+      if (mobile) {
+        if (r.inner > 0) failures.push(`${name}: ${r.inner} lists scroll inside their card on a phone`);
+        continue;
+      }
+      if (m.mainWidth !== m.width) failures.push(`${name}: the page is ${m.mainWidth} px wide`);
+      if (r.width !== m.width - FRAME_PADDING) failures.push(`${name}: the content is ${r.width} px wide`);
+      if (m.height - r.bottom > EMPTY_BOTTOM) failures.push(`${name}: ${m.height - r.bottom} px empty under the last row`);
+      if (list && height === ONE_SCREEN.height && !r.cut) failures.push(`${name}: the long list does not scroll inside its card`);
+    }
+  }
+
+  // A list that scrolls in its card keeps its place behind a workout's sheet, as the page does.
+  await open('workouts', ONE_SCREEN.width, ONE_SCREEN.height, false);
+  await page.evaluate(`(() => {
+    const list = document.querySelector('.workout-list');
+    list.scrollTop = 200;
+    const top = list.getBoundingClientRect().top;
+    const button = [...list.querySelectorAll('.workout-open')].find((b) => b.getBoundingClientRect().top > top);
+    button.focus({ preventScroll: true });
+    button.click();
+  })()`);
+  await until(page, 'the sheet over the list', `!!document.querySelector('.sheet')`);
+  const listTop = () => page.evaluate<number>(`document.querySelector('.workout-list').scrollTop`);
+  const kept = await wheelOverSheet(listTop);
+  await closeSheet('Workout History list');
+  kept.push(await listTop());
+  lines.push(`${'Workout History list'.padEnd(30)} at 200, behind the sheet and once closed ${[...new Set(kept)].join('/')}`);
+  if (kept.some((y) => y !== 200)) failures.push('Workout History: the list moves behind the workout sheet');
+
   // Windows short enough to scroll: the page stays put behind a workout's sheet, wherever it opens from.
   await open('overview', 1280, 600, false);
   await lockedBehindSheet('Overview 1280x600', `document.querySelector('button.day[tabindex="0"]')`);
@@ -454,8 +535,8 @@ async function main(): Promise<number> {
   // A moment for the row's chart to take its measured size, which moves the page.
   await Bun.sleep(400);
   await lockedBehindSheet('Cardio 1280x600', `document.querySelector('.your-workouts-open .text-button')`);
-  await open('workouts', 1280, 720, false, fullUrl);
-  await lockedBehindSheet('Workout History 1280x720', `document.querySelectorAll('.workout-open')[8]`);
+  await open('workouts', 1280, 450, false);
+  await lockedBehindSheet('Workout History 1280x450', `document.querySelectorAll('.workout-open')[8]`);
 
   // The charts the other fixtures never draw: a movement's progression and a ride's performance.
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [390, 844, true]] as const) {

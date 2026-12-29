@@ -44,8 +44,9 @@ body {
   min-width: 0;
 }
 
-/* The Overview's and the Cardio page's frame is the whole window, as wide and at least as tall
-   (design.md, Layout). */
+/* Every page's frame is the whole window, as wide and at least as tall (design.md, Layout); Settings
+   keeps the narrow one. Its height is a floor, not a lock: a window too small for the rows' own floors
+   (.fill-scroll, .chart-box.fill) scrolls the page. */
 .page.wide {
   max-width: none;
   min-height: 100dvh;
@@ -53,11 +54,35 @@ body {
 
 /* A row that takes the height the frame's other rows leave. It starts from 0, so its floor is what
    its content needs: a basis in px counts as content, and makes the page taller than a window that
-   would fit it (a 400 px one overran 1440x900). On a phone nothing stretches. */
+   would fit it (a 400 px one overran 1440x900). Inside such a row, in a card that is a flex column,
+   a long list (.fill-scroll) or a chart (.chart-box.fill) takes the height the card has left: the
+   list scrolls there and its rows never size the card (contain). On a phone nothing stretches and
+   lists show at full length. */
 @media (min-width: 600px) {
   .page.wide .fill-height {
     flex: 1 1 0;
   }
+
+  .page.wide .fill-scroll {
+    /* Keeps absolutely placed children inside the scroller. */
+    position: relative;
+    flex: 1 1 0;
+    min-height: 200px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    contain: size;
+  }
+
+  .page.wide .chart-box.fill {
+    flex: 1 1 0;
+    height: auto;
+  }
+}
+
+/* Inset, so the scroller does not clip it. */
+.fill-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* The Overview fills the window's height: its last row, the soreness and cardio pair, takes what the
@@ -516,24 +541,6 @@ button:disabled {
 
 .cardio-status {
   font-size: 0.9rem;
-}
-
-/* The effort chart takes its box's size, so its svg sits over the box rather than sizing it: 150 px
-   high, and on the Overview whatever height its card has left. */
-.cardio-chart-box {
-  height: 150px;
-}
-
-.overview .cardio-chart-box {
-  flex: 1 1 150px;
-  height: auto;
-  min-height: 150px;
-}
-
-.cardio-chart {
-  position: absolute;
-  inset: 0;
-  display: block;
 }
 
 .cardio-chart .grid {
@@ -1330,6 +1337,7 @@ button:disabled {
 @media (min-width: 600px) {
   .movements {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: stretch;
   }
 }
 
@@ -1844,6 +1852,64 @@ button:disabled {
   stroke-width: 2;
 }
 
+/* The Strength page: on a phone its cards stack; from 600 px they sit two by two, a last lone one
+   taking its row; a window wide enough but too short for two rows gets one row. */
+.strength-page,
+.strength-scores {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.strength-scores > :last-child {
+  flex: 1 1 auto;
+}
+
+.strength-scores .chart-box.fill {
+  height: 220px;
+}
+
+@media (min-width: 600px) {
+  .strength-page {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+  }
+
+  .strength-page > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1240px) and (max-height: 1199px) {
+  .strength-page {
+    display: flex;
+    flex-direction: row;
+  }
+
+  .strength-page > * {
+    flex: 1 1 0;
+  }
+
+  .strength-page > .strength-scores {
+    flex-grow: 1.4;
+  }
+}
+
+.strength-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Scrolled, not squeezed, when the list is shorter than its rows. */
+.strength-groups > *,
+.strength-bars > * {
+  flex: none;
+}
+
 .strength-lists {
   display: flex;
   flex-wrap: wrap;
@@ -1905,8 +1971,9 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+/* A basis small enough that a scrollbar beside the narrowest column does not wrap it. */
 .strength-bar {
-  flex: 1 1 6em;
+  flex: 1 1 4em;
   min-width: 0;
   height: 8px;
 }
@@ -2352,6 +2419,20 @@ button:disabled {
   min-width: 0;
 }
 
+/* A chart whose box sets its height: 150 px, and in the wide frame whatever its card has left (see
+   .fill-height). Its svg sits over the box rather than sizing it. */
+.chart-box.fill {
+  height: 150px;
+  min-height: 150px;
+}
+
+.chart-box.fill > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
 .chart-box svg {
   touch-action: pan-y;
 }
@@ -2399,7 +2480,8 @@ button:disabled {
   stroke-width: 2;
 }
 
-/* Body: two measure cards to a row, one on a phone; a lone card fills its row. */
+/* Body: two measure cards to a row, one on a phone; a lone card fills its row. The rows share the
+   height left, and the cards are a little tighter so two rows fit one screen. */
 .body-grid {
   display: grid;
   gap: 16px;
@@ -2410,7 +2492,12 @@ button:disabled {
 @media (min-width: 600px) {
   .body-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
   }
+}
+
+.body-grid .body-card {
+  gap: 8px;
 }
 
 .body-grid > :only-child {

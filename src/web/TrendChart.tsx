@@ -11,8 +11,8 @@ const MIN_TICK_GAP = 18;
 /** One line of a trend chart: its readings, oldest first, and its colour (a `seriesTone` class). */
 export type ChartLine = { key: string; label: string; tone: string; points: { day: string; value: number }[] };
 
-/** The size the chart is drawn at before it is measured (server rendering, tests); only its width is measured. */
-const FALLBACK = { width: 320, height: 0 };
+/** The size the chart is drawn at before it is measured (server rendering, tests). */
+const FALLBACK = { width: 320, height: 160 };
 
 /**
  * A trend chart's tip points: one per day any shown line has a reading, oldest first, at that day's
@@ -39,7 +39,8 @@ export function trendTips(
 
 /**
  * One or more lines, spaced by day on one shared axis, with faint gridlines, drawn as wide as its
- * card at `height` px, so its axis text keeps its size on a phone and a computer. Each line draws in
+ * card at `height` px, or, with 'fill', as tall as its box (`.chart-box.fill`, which takes the height
+ * its card has left), so its axis text keeps its size on a phone and a computer. Each line draws in
  * its tone with a dot on its newest reading; a lone line also gets a soft fill below it. `format`
  * writes the axis ticks; `minStep` is the smallest gap between them, so a series that barely moves
  * still shows its movement. Hover, a tap or focus shows a day's values, written by `valueText` (by
@@ -58,7 +59,7 @@ type TrendChartProps = {
   format?: (n: number) => string;
   valueText?: (n: number) => string;
   minStep?: number;
-  height?: number;
+  height?: number | 'fill';
   marks?: { day: string; value: number; label: string }[];
 };
 
@@ -74,8 +75,9 @@ function TrendDrawing({
 }: TrendChartProps) {
   // React's ids carry characters a url(#…) reference may not survive.
   const fillId = `trend-fill-${useId().replace(/[^\w-]/g, '')}`;
-  const [{ width: W }, ref] = useChartSize<HTMLDivElement>(FALLBACK);
-  const H = height;
+  const [{ width: W, height: boxHeight }, ref] = useChartSize<HTMLDivElement>(FALLBACK);
+  const fill = height === 'fill';
+  const H = fill ? boxHeight : height;
   const PAD = { left: 8, right: 36, top: 10, bottom: 10 };
   const all = lines.flatMap((l) => l.points);
   const values = all.map((p) => p.value);
@@ -98,7 +100,7 @@ function TrendDrawing({
   const filled = lines.length === 1;
   const { active, svgProps } = useChartTip(trendTips(lines, (day) => x(Date.parse(day)), y, valueText));
   return (
-    <div ref={ref} className="chart-box">
+    <div ref={ref} className={fill ? 'chart-box fill' : 'chart-box'}>
       <svg className="trend-chart" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label} {...svgProps}>
         {ticks.map((t) => (
           <g key={t}>

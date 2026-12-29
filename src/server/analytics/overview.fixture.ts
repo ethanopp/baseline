@@ -1,14 +1,25 @@
 import type { Database } from 'bun:sqlite';
-import { addDays, replaceMuscleReadiness, replaceWorkoutSets, upsertDailyScores, upsertWorkoutSummary } from '../db';
-import { MUSCLES } from '../muscles';
+import {
+  addDays,
+  type Region,
+  replaceMuscleReadiness,
+  replaceMuscleScores,
+  replaceStrengthSets,
+  replaceWorkoutSets,
+  upsertDailyScores,
+  upsertMovement,
+  upsertWorkoutSummary,
+} from '../db';
+import { MUSCLES, type MuscleId } from '../muscles';
 import type { SourceId } from '../sources';
 import { CONNECTED as CARDIO_CONNECTED, NOW, seedCardio } from './cardio.fixture';
 
 /**
  * A full Overview: the Cardio fixture's six months, plus Tonal and Withings, so the KPI bar has every
  * tile, each with a change. The muscle map has a reading for one muscle only: the others' tags are
- * marked "estimate" and wrap onto more rows, which makes a tall map. The fit check (`bun run fit`) measures the Overview on it;
- * overview.fixture.test.ts keeps every part of it non-empty. The Cardio page keeps its own fixture,
+ * marked "estimate" and wrap onto more rows, which makes a tall map. It also fills Body, Movements,
+ * Strength and Workout History, with more rows in each long list than a computer's screen holds. The
+ * fit check (`bun run fit`) measures them all on it; overview.fixture.test.ts keeps every part of it non-empty. The Cardio page keeps its own fixture,
  * whose two sources cardio.fixture.test.ts pins.
  */
 export const CONNECTED: SourceId[] = [...CARDIO_CONNECTED, 'tonal', 'withings'];
@@ -23,6 +34,18 @@ const BODY = [
 
 const DAYS = 60;
 
+/** Movements in every lift, one muscle group each taken in turn. */
+const MOVEMENTS = Array.from({ length: 40 }, (_, i) => ({
+  id: `fit-move-${i}`,
+  name: `Movement ${i + 1}`,
+  muscle: MUSCLES[i % MUSCLES.length]?.label ?? '',
+  startKg: 20 + i,
+}));
+
+const LOWER: readonly MuscleId[] = ['quads', 'glutes', 'hamstrings', 'calves'];
+const CORE: readonly MuscleId[] = ['abs', 'obliques'];
+const regionOf = (m: MuscleId): Region => (LOWER.includes(m) ? 'lower' : CORE.includes(m) ? 'core' : 'upper');
+
 /** Seed the fixture into an empty database, in one transaction: a commit per row takes seconds. */
 export function seedOverview(db: Database): void {
   db.transaction(() => seed(db))();
@@ -33,6 +56,8 @@ function seed(db: Database): void {
   for (const source of CONNECTED.filter((s) => !CARDIO_CONNECTED.includes(s))) {
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, new Date(2026, 0, 1).toISOString());
   }
+  for (const m of MOVEMENTS)
+    upsertMovement(db, { source: 'tonal', vendorId: m.id, name: m.name, muscleGroups: [m.muscle], equipment: null });
   const today = NOW.getTime();
   const measure = db.query(
     "INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES ('withings', ?, ?, ?, ?, -2)",
@@ -44,7 +69,15 @@ function seed(db: Database): void {
     const low = d === 0 ? 0 : 14 + (d % 5);
     upsertDailyScores(db, { source: 'oura', day, sleep: 88 - low, readiness: 86 - low, activity: 91 - low });
     upsertDailyScores(db, { source: 'withings', day, sleep: 80 - low });
-    upsertDailyScores(db, { source: 'tonal', day, strength: Math.round(600 + 140 * done) });
+    const strength = Math.round(600 + 140 * done);
+    upsertDailyScores(db, {
+      source: 'tonal',
+      day,
+      strength,
+      strengthUpper: strength + 40,
+      strengthLower: strength - 30,
+      strengthCore: strength - 80,
+    });
     const measuredAt = new Date(today - d * 86_400_000 - 5 * 3_600_000).toISOString();
     for (const { type, from, to } of BODY) measure.run(`fit-${day}`, type, measuredAt, Math.round((from + (to - from) * done) * 100));
     if (d % 2 === 0) continue;
@@ -74,6 +107,20 @@ function seed(db: Database): void {
       intensity: null,
     });
     replaceWorkoutSets(db, 'tonal', vendorId, MUSCLES.map((m) => ({ movementId: `fit-${m.id}`, muscles: [m.id] })));
+    replaceStrengthSets(
+      db,
+      'tonal',
+      vendorId,
+      MOVEMENTS.map((m) => {
+        const weightKg = m.startKg + 10 * done;
+        return { movementId: m.id, startedAt, weightKg, volumeKg: weightKg * 10, reps: 10, oneRepMaxKg: weightKg * 1.3 };
+      }),
+    );
   }
+  replaceMuscleScores(
+    db,
+    'tonal',
+    MUSCLES.map((m, i) => ({ muscle: m.label, region: regionOf(m.id), score: 700 - 15 * i, updatedAt: NOW.toISOString() })),
+  );
   replaceMuscleReadiness(db, 'tonal', [{ muscle: 'chest', score: 60 }], new Date(today - 3_600_000).toISOString());
 }

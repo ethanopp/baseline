@@ -216,6 +216,20 @@ describe('Strength', () => {
     expect(none).not.toContain('<svg');
   });
 
+  test('the page fills the height left; the bars, the ranking and the workouts scroll in their cards, each named and a Tab stop', () => {
+    const db = tempDb();
+    tonal(db);
+    const html = render(db, ['tonal']);
+    expect(html).toMatch(/^<div class="strength-page fill-height">/);
+    const scrollers = [...html.matchAll(/<(?:ul|div) class="[^"]*fill-scroll"[^>]*>/g)].map((m) => m[0]);
+    expect(scrollers.map((s) => /aria-label="([^"]+)"/.exec(s)?.[1])).toEqual([
+      'Volume by muscle group',
+      'Every muscle, ranked by region',
+      'Workouts',
+    ]);
+    for (const s of scrollers) expect(s).toContain('tabindex="0"');
+  });
+
   test('the muscle ranking: strongest and weakest three, then ranked bars per region', () => {
     const db = tempDb();
     tonal(db);

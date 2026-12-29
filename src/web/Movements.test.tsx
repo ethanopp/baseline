@@ -162,6 +162,13 @@ describe('the movement list', () => {
     expect(visible({ ...ALL, sort: 'name' })).toEqual(['bench', 'row', 'mv-squat']);
   });
 
+  test('the page fills the height left, its list scrolling in its card and its chart as tall as its box', () => {
+    const html = page(BENCH_PROGRESS);
+    expect(html).toContain('<div class="movements fill-height">');
+    expect(html).toContain('<ul class="movement-rows fill-scroll">');
+    expect(html).toContain('<div class="chart-box fill">');
+  });
+
   test('the chosen movement is marked', () => {
     const pressed = [...page(BENCH_PROGRESS).matchAll(/aria-pressed="true"[^>]*>(.*?)<\/button>/g)].map((m) => text(m[1] ?? ''));
     expect(pressed[0]).toContain('Bench Press');
