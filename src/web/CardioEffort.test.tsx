@@ -94,7 +94,7 @@ describe('the cardio effort card', () => {
       <CardioEffortCard data={{ weeks: [...weeks.slice(0, -1), current], needsMaxHeartRate: false }} initialWeek={current.start} />,
     );
     expect(text).toContain('<p class="note">Jun 28 – Jul 4 · so far</p>');
-    expect(text).toContain('Usual 210–340');
+    expect(text).toContain('<p class="note">Usual 210–340</p>');
     expect(text).not.toMatch(/your usual range/);
     expect(text).toContain('45 min Ride');
     const targets = [...text.matchAll(/class="week-target"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1]?.includes('so far'));
