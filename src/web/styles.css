@@ -51,21 +51,24 @@ body {
   min-height: 100dvh;
 }
 
+/* A row that takes the height the frame's other rows leave. It starts from 0, so its floor is what
+   its content needs: a basis in px counts as content, and makes the page taller than a window that
+   would fit it (a 400 px one overran 1440x900). On a phone nothing stretches. */
+@media (min-width: 600px) {
+  .page.wide .fill-height {
+    flex: 1 1 0;
+  }
+}
+
 /* The Overview fills the window's height: its last row, the soreness and cardio pair, takes what the
-   other rows leave (at least 400 px), and each card's chart or figure grows into it. On a phone
-   nothing stretches and the cards stack. */
+   other rows leave (.fill-height), and each card's chart or figure grows into it. On a phone the
+   cards stack. */
 .overview {
   display: flex;
   flex-direction: column;
   gap: 16px;
   flex: 1 1 auto;
   min-width: 0;
-}
-
-@media (min-width: 600px) {
-  .overview > .card-pair {
-    flex: 1 1 400px;
-  }
 }
 
 .topbar {
@@ -346,15 +349,8 @@ button:disabled {
   padding-block: 16px;
 }
 
-/* The KPI bar: one slim row, the section label on the left and its tiles beside it; the tiles wrap
-   onto more rows only when the screen is narrow. On a phone the label sits above two columns. */
-.kpis .kpi-section {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 12px 24px;
-}
-
+/* The KPI bar's tiles: one slim row across the card, wrapping onto more rows only when the screen is
+   narrow; two columns on a phone. */
 .kpis .kpi-tiles {
   list-style: none;
   margin: 0;
@@ -364,17 +360,7 @@ button:disabled {
   gap: 12px 16px;
 }
 
-.kpi-section + .kpi-section {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
 @media (max-width: 600px) {
-  .kpis .kpi-section {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .kpis .kpi-tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -756,6 +742,18 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
     gap: 16px;
+  }
+
+  /* Slim tags: however the twelve muscles fall into the levels, all marked estimate but one, the card
+     needs at most 393 px at 1440 wide, and its row has 396 px at 1440x900. */
+  .page.wide .muscle-tags {
+    gap: 4px;
+  }
+
+  .page.wide .muscle-tag {
+    min-height: 24px;
+    padding: 2px 10px;
+    font-size: 0.75rem;
   }
 }
 
@@ -2186,6 +2184,8 @@ button:disabled {
 }
 
 .cardio-strip .kpi-section {
+  display: grid;
+  align-items: start;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
@@ -2195,9 +2195,6 @@ button:disabled {
 }
 
 .cardio-strip .kpi-section + .kpi-section {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
   padding-left: 24px;
   border-left: 1px solid var(--border);
 }

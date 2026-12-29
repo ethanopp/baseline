@@ -1,7 +1,8 @@
 // `bun run fit`: whether the Cardio page and the Overview fit the screen and every chart fills its
-// box and shows its values, measured offline in headless Chromium. Builds the UI, seeds the fit
-// fixtures (src/server/analytics/cardio.fixture.ts, and charts.fixture.ts for the Movements chart
-// and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
+// box and shows its values, and whether the page stays put behind an open workout sheet, measured
+// offline in headless Chromium. Builds the UI, seeds the fit fixtures (in src/server/analytics/:
+// cardio.fixture.ts, overview.fixture.ts for the Overview with every source's data, and
+// charts.fixture.ts for the Movements chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
 // for All or for one type; when the Overview scrolls down at 1440x900 or 2000x1650, or at 2000x1650
@@ -11,13 +12,16 @@
 // chart, or tapping one shows no values (or the wrong ones); or when the heatmap has no January
 // label, or scrolls sideways at 1440x900, or cuts off its newest week at 390 px or 800 px (on load,
 // after a reload, or after the window narrows from 1440 px), or hides its weekday labels, or covers
-// its newest week or a day moved to with the arrow keys with them, at 390 px or 800 px.
+// its newest week or a day moved to with the arrow keys with them, at 390 px or 800 px; or when, on
+// the Overview, Cardio or Workout History, the wheel scrolls the page behind an open workout sheet,
+// closing the sheet leaves the page anywhere but where it was, or the page then no longer scrolls.
 // `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONNECTED, NOW, seedCardio } from '../src/server/analytics/cardio.fixture';
+import { NOW, seedCardio } from '../src/server/analytics/cardio.fixture';
 import { RIDE, seedCharts } from '../src/server/analytics/charts.fixture';
+import { seedOverview } from '../src/server/analytics/overview.fixture';
 import { createApp } from '../src/server/app';
 import { openDb } from '../src/server/db';
 import { LARGE_SCREEN, ONE_SCREEN } from '../src/web/layout';
@@ -73,7 +77,7 @@ async function until(page: Page, what: string, expression: string) {
 const NOT_BUSY = `!document.querySelector('[aria-busy="true"]')`;
 const LOADED = {
   cardio: `!!document.querySelector('.cardio-strip') && ${NOT_BUSY}`,
-  overview: `!!document.querySelector('.heatmap') && !!document.querySelector('.cardio-chart') && ${NOT_BUSY}`,
+  overview: `!!document.querySelector('.kpis .kpi') && !!document.querySelector('.heatmap') && !!document.querySelector('.cardio-chart') && ${NOT_BUSY}`,
   movements: `!!document.querySelector('.movement-row') && ${NOT_BUSY}`,
   workouts: `!!document.querySelector('.workout-open') && ${NOT_BUSY}`,
 } as const;
@@ -138,7 +142,8 @@ async function main(): Promise<number> {
   const refuse = (async () => {
     throw new Error('the fit check makes no network calls');
   }) as unknown as typeof fetch;
-  // One scratch database and server per fixture: the Cardio fixture, and the charts it never draws.
+  // One scratch database and server per fixture: the Cardio page's, the Overview's with every source's
+  // data, and the charts neither draws.
   const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void) => {
     const db = openDb(join(scratch, name));
     cleanups.push(() => db.close());
@@ -149,6 +154,7 @@ async function main(): Promise<number> {
     return server.url;
   };
   const cardioUrl = serve('data', seedCardio);
+  const fullUrl = serve('full', seedOverview);
   const chartsUrl = serve('charts', seedCharts);
 
   const browser = Bun.spawn(
@@ -186,7 +192,7 @@ async function main(): Promise<number> {
   await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
 
   let current: keyof typeof LOADED = 'cardio';
-  const open = async (view: keyof typeof LOADED, width: number, height: number, mobile: boolean, base = cardioUrl) => {
+  const open = async (view: keyof typeof LOADED, width: number, height: number, mobile: boolean, base = view === 'overview' ? fullUrl : cardioUrl) => {
     current = view;
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
     await page.send('Page.navigate', { url: `${base}#${view}` });
@@ -218,6 +224,47 @@ async function main(): Promise<number> {
     })()`);
     lines.push(`${`${name} heatmap`.padEnd(30)} scrolled ${s.left} of ${s.scrollWidth - s.width} (${s.width} of ${s.scrollWidth} px shown)`);
     if (s.left + s.width < s.scrollWidth - 1) failures.push(`${name}: the heatmap's newest week is cut off (scrolled ${s.left} of ${s.scrollWidth - s.width})`);
+  };
+
+  /**
+   * Fails unless the page, scrolled part way, stays exactly there while the sheet `opener` (an
+   * expression for a button) opens is wheeled over, and once it closes, and then scrolls again.
+   */
+  const lockedBehindSheet = async (name: string, opener: string) => {
+    const scrollY = () => page.evaluate<number>('scrollY');
+    const wheel = async (x: number, deltaY: number) => {
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: 300, deltaX: 0, deltaY });
+      // A moment for the scroll to run.
+      await Bun.sleep(250);
+    };
+    const start = await page.evaluate<number>(`(() => {
+      const el = ${opener};
+      el.scrollIntoView({ block: 'center' });
+      // Part way down, so a wheel either way would move it.
+      if (scrollY < 40) scrollTo(0, 40);
+      el.focus({ preventScroll: true });
+      el.click();
+      return scrollY;
+    })()`);
+    await until(page, `the ${name} sheet`, `!!document.querySelector('.sheet')`);
+    const seen: number[] = [];
+    // Over the backdrop's edge and over the sheet, up and down, past the sheet's own ends.
+    for (const x of [20, 640]) {
+      for (const deltaY of [-3000, -300, 3000, 300]) {
+        await wheel(x, deltaY);
+        seen.push(await scrollY());
+      }
+    }
+    await page.evaluate(`document.querySelector('.sheet-close').click()`);
+    await until(page, `the ${name} sheet to close`, `!document.querySelector('.sheet')`);
+    const closed = await scrollY();
+    await wheel(640, -300);
+    const after = await scrollY();
+    lines.push(`${`${name} sheet`.padEnd(30)} page at ${start}, wheeled behind it ${[...new Set(seen)].join('/')}, closed ${closed}, then wheeled to ${after}`);
+    if (start <= 0) failures.push(`${name}: the page does not scroll, so its lock behind the sheet is not checked`);
+    if (seen.some((y) => y !== start)) failures.push(`${name}: the page scrolls behind the workout sheet`);
+    if (closed !== start) failures.push(`${name}: closing the workout sheet moves the page from ${start} to ${closed}`);
+    if (after === closed) failures.push(`${name}: the page no longer scrolls once the workout sheet closes`);
   };
 
   /**
@@ -277,7 +324,7 @@ async function main(): Promise<number> {
     await Bun.sleep(100);
   };
 
-  console.log(`Cardio page and Overview on the fit fixture (${CONNECTED.join(', ')}), server time ${NOW.toISOString()}`);
+  console.log(`Cardio page and Overview on the fit fixtures, server time ${NOW.toISOString()}`);
   const lines: string[] = [];
   const failures: string[] = [];
   const report = (name: string, m: Measure, check: 'height' | 'width' | null) => {
@@ -398,7 +445,19 @@ async function main(): Promise<number> {
   await newestWeek('Overview 800x1100');
   await labelsInView('Overview 800x1100');
 
-  // The charts the Cardio fixture never draws: a movement's progression and a ride's performance.
+  // Windows short enough to scroll: the page stays put behind a workout's sheet, wherever it opens from.
+  await open('overview', 1280, 600, false);
+  await lockedBehindSheet('Overview 1280x600', `document.querySelector('button.day[tabindex="0"]')`);
+  await open('cardio', 1280, 600, false, fullUrl);
+  await page.evaluate(`document.querySelector('.your-workouts-row').click()`);
+  await until(page, 'the open row', `!!document.querySelector('.your-workouts-open svg') && !!document.querySelector('.your-workouts-open .text-button')`);
+  // A moment for the row's chart to take its measured size, which moves the page.
+  await Bun.sleep(400);
+  await lockedBehindSheet('Cardio 1280x600', `document.querySelector('.your-workouts-open .text-button')`);
+  await open('workouts', 1280, 720, false, fullUrl);
+  await lockedBehindSheet('Workout History 1280x720', `document.querySelectorAll('.workout-open')[8]`);
+
+  // The charts the other fixtures never draw: a movement's progression and a ride's performance.
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [390, 844, true]] as const) {
     const size = `${width}x${height}`;
     await open('movements', width, height, mobile, chartsUrl);

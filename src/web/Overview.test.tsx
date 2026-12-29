@@ -190,10 +190,10 @@ describe('every combination of sources', () => {
     // recorded sets here), on the left; a lone card fills the row.
     expect(html.includes('Cardio effort')).toBe(on(['peloton', 'tonal']));
     expect(html.includes('Muscle load')).toBe(on(['tonal']));
-    const pair = html.split('<div class="card-pair">')[1]?.split('</section></div>')[0] ?? '';
+    const pair = html.split('<div class="card-pair fill-height">')[1]?.split('</section></div>')[0] ?? '';
     if (on(['tonal'])) expect(pair.startsWith('<section class="card muscles"')).toBe(true);
     if (on(['peloton']) && !on(['tonal'])) {
-      expect(html).toMatch(/<div class="card-pair"><section class="card cardio"[^]*<\/section><\/div>/);
+      expect(html).toMatch(/<div class="card-pair fill-height"><section class="card cardio"[^]*<\/section><\/div>/);
       expect(pair).not.toContain('</section>');
     }
     // With Tonal both cards share the row: its lifts are scored (estimated), so the cardio card is there too.
@@ -263,15 +263,15 @@ describe('the KPI bar', () => {
     expect(tilesIn(render(['oura'], kpiTiles(db, ['oura'], NOW)))['Readiness']).toMatch(/>72<[^]*▼ 5% vs 30-day avg/);
   });
 
-  test('the KPI bar holds Latest; the last 30 days sit in the activity card in its place of the counts', () => {
+  test('the KPI bar holds the newest figures with no title; the last 30 days sit in the activity card in its place of the counts', () => {
     const db = tempDb();
     fixtures(db);
     const connected: SourceId[] = ['oura', 'tonal', 'withings'];
     const html = render(connected, kpiTiles(db, connected, NOW), 'kg', { activity: activity(db, connected, NOW) });
     const bar = keyFigures(html);
-    expect(bar).toContain('>Latest<');
+    expect(Object.keys(tilesIn(bar))).toEqual(['Sleep score', 'Readiness', 'Activity score', 'Weight', 'Body fat', 'Strength score']);
+    expect(bar).not.toContain('>Latest<');
     expect(bar).not.toContain('Last 30 days');
-    expect(bar.match(/class="kpi-section"/g)?.length).toBe(1);
     const act = activityCard(html);
     expect(act).toContain('>Last 30 days<');
     expect(Object.keys(tilesIn(act))).toEqual(['Workouts', 'Training time', 'Volume']);
@@ -285,7 +285,8 @@ describe('the KPI bar', () => {
     const scores = tempDb();
     upsertDailyScores(scores, { source: 'oura', day: localDate(noon(CURRENT)), sleep: 77 });
     const latest = render(['oura'], kpiTiles(scores, ['oura'], NOW), 'kg', { activity: activity(scores, ['oura'], NOW) });
-    expect(latest).toContain('>Latest<');
+    expect(latest).toContain('aria-label="Key figures"');
+    expect(latest).not.toContain('>Latest<');
     expect(latest).not.toContain('Last 30 days');
     expect(latest).not.toContain('aria-label="Activity"');
   });
@@ -337,6 +338,13 @@ describe('the heatmap', () => {
 });
 
 describe('layout', () => {
+  // No browser runs in the tests (`bun run fit` measures it): a px basis would count as content and
+  // make the page taller than a window that would fit it.
+  test('the row that takes the height left starts from 0', async () => {
+    const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
+    expect(css).toMatch(/\.page\.wide \.fill-height \{\s*flex: 1 1 0;\s*\}/);
+  });
+
   const kpis: KpiSection[] = [
     {
       id: 'latest',
@@ -368,6 +376,6 @@ describe('layout', () => {
     const none = renderToString(<Overview kpis={kpis} units="kg" anyConnected activity={null} />);
     expect(none).not.toContain('card-pair');
     const lone = renderToString(<Overview kpis={kpis} units="kg" anyConnected activity={null} cardio={slot('cardio')} />);
-    expect(lone).toContain('<div class="card-pair"><section class="card">cardio-slot</section></div>');
+    expect(lone).toContain('<div class="card-pair fill-height"><section class="card">cardio-slot</section></div>');
   });
 });

@@ -163,12 +163,31 @@ export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
   return dx < 0 ? 1 : -1;
 }
 
+/** What `lockPage` needs of the page's root element. */
+type PageRoot = { clientWidth: number; style: { overflow: string; scrollbarGutter: string } };
+
+/**
+ * Stops the page scrolling and returns what lets it scroll again; the browser keeps its place
+ * meanwhile. Where a scrollbar takes width (the window is wider than the root), its room stays
+ * reserved, so nothing behind the sheet shifts.
+ */
+export function lockPage({ clientWidth, style }: PageRoot, windowWidth: number): () => void {
+  const { overflow, scrollbarGutter } = style;
+  // `clientWidth` is read above, before the scrollbar goes.
+  if (windowWidth > clientWidth) style.scrollbarGutter = 'stable';
+  style.overflow = 'hidden';
+  return () => {
+    style.overflow = overflow;
+    style.scrollbarGutter = scrollbarGutter;
+  };
+}
+
 /**
  * A workout's sheet (design.md: a modal sheet, full screen on a phone): its name, date and type,
  * the merge details when two or more sources record workouts, then each source's own part. Only
  * the server's answer is shown; the buttons wait while a request is under way. With a `pager` it
  * pages through several workouts: arrows named after the neighbours and "n of N", Left and Right,
- * and a sideways swipe.
+ * and a sideways swipe. The page behind it does not scroll while it is open.
  */
 export function WorkoutSheet({
   detail,
@@ -204,6 +223,7 @@ export function WorkoutSheet({
   const prev = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => lockPage(document.documentElement, window.innerWidth), []);
   useEffect(() => {
     const arrows = focusOn === 'prev' ? [prev, next] : focusOn === 'next' ? [next, prev] : [];
     (arrows.map((a) => a.current).find(Boolean) ?? close.current)?.focus();
