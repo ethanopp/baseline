@@ -306,6 +306,43 @@ Owner's request, 2026-12-29. Replaces the earlier rule that the week in progress
 - [x] The cardio effort chart ends with the week in progress, labelled "so far", with its workouts listed.
 - [x] The week in progress is not called above, within or below the usual range until it ends; the range itself is still shown.
 
+### Owner review round (before Phase 8)
+
+Owner's review, 2026-12-29. Where this differs from an earlier line, this section wins.
+
+**Muscle load: match Tonal's readiness levels**
+
+- [ ] A Tonal readiness score below 30 is fatigued, 30 to 79 recovering, 80 and up fresh. On the owner's account the app showed 13 as fatigued, 39 and 52 as recovering, 95 and 100 as fresh; the old cut-off of 60 showed 39 and 52 as fatigued. The cut-offs stay a draft in one place.
+
+**Tab order, newest workouts first, heart rate zones in the workout window**
+
+- [ ] Tabs read Overview, Strength, Cardio, Body, Workout History.
+- [ ] Workouts listed under the cardio effort chart are newest first.
+- [ ] The workout window of a cardio workout with heart rate shows its heart rate zones chart.
+
+**One date filter per page, date labels on every trend chart, card titles aligned**
+
+- [ ] Each page with charts has one date filter with the buttons 30 days, 90 days, 1 year and all time, on the same row as the tabs, right aligned (on a phone, directly under them). It drives every dated chart on the page; per-card range dropdowns and buttons, including cardio effort's 1, 3 and 6 months, are removed. Today's figures, the muscle map and the year heatmap do not change with it.
+- [ ] Every trend and line chart on every page labels its dates on the x axis.
+- [ ] Every card's title sits at the same place in the card's top left, including Muscle load, Cardio effort and the last 30 days figures beside the heatmap. Check every card in the app.
+
+**Body: four full-width charts with a shared hover**
+
+- [ ] Each Body chart has its own full-width row, four rows in all, filling the window with no page scroll on a computer.
+- [ ] Hovering (or tapping) one chart shows the tooltip for the same date on all of them; a chart without a value that day says so.
+
+**Cardio: no workouts list, typical range bands, distance this year against last**
+
+- [ ] The Your workouts card is removed from Cardio; Workout History has the workouts.
+- [ ] The resting heart rate and HRV charts show the person's typical range as a band: the middle half (25th to 75th percentile) of the previous 60 days' values, none until there are enough. A draft, in one place.
+- [ ] A chart shows cumulative distance this calendar year against the same days of last year, counting each merged workout once.
+
+**Strength muscles: training time share and a previous-period volume marker**
+
+- [ ] In the Muscles card the score bar is replaced by the time spent training that muscle in the chosen range, with its percent of the total across muscles, so neglected muscles stand out. Use recorded set durations; if the data has none, say so in the ask and propose the split rule.
+- [ ] The volume bar has no percent; it carries a marker at that muscle's volume in the previous period of the same length. All time has no marker.
+- [ ] The "No muscle group" list is removed.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
