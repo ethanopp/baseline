@@ -216,17 +216,18 @@ export function WorkoutSheet({
   pager?: Pager | null;
   /** Show the neighbouring workout `id`, reached by the `from` arrow. */
   onPage?: (id: string, from: 'prev' | 'next') => void;
-  /** The arrow this workout was reached by, which takes focus (the other one at an end); else Close. */
+  /** The arrow this workout was reached by, which takes focus (the other one at an end); else the sheet itself. */
   focusOn?: 'prev' | 'next' | null;
 }) {
-  const close = useRef<HTMLButtonElement>(null);
+  const sheet = useRef<HTMLElement>(null);
   const prev = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => lockPage(document.documentElement, window.innerWidth), []);
   useEffect(() => {
     const arrows = focusOn === 'prev' ? [prev, next] : focusOn === 'next' ? [next, prev] : [];
-    (arrows.map((a) => a.current).find(Boolean) ?? close.current)?.focus();
+    // The dialog itself, not a control in it: a long sheet opens at its top, and Tab goes to its first control.
+    (arrows.map((a) => a.current).find(Boolean) ?? sheet.current)?.focus({ preventScroll: true });
   }, []);
   const page = (step: -1 | 0 | 1) => {
     const to = step === -1 ? pager?.prev : step === 1 ? pager?.next : null;
@@ -235,7 +236,9 @@ export function WorkoutSheet({
   return (
     <div className="sheet-backdrop">
       <section
+        ref={sheet}
         className="card sheet"
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={detail.name}
@@ -313,7 +316,7 @@ export function WorkoutSheet({
             {error}
           </p>
         )}
-        <button type="button" ref={close} className="sheet-close" onClick={onClose}>
+        <button type="button" className="sheet-close" onClick={onClose}>
           Close
         </button>
       </section>
