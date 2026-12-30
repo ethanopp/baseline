@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useRef, useState } from 'react';
-import { DEFAULT_MOVEMENT_RANGE, type MovementProgress } from '../server/analytics/movements';
+import { DEFAULT_MOVEMENT_RANGE } from '../server/analytics/movements';
 import type { WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
 import type { CardioFamily } from '../server/workout-types';
@@ -20,7 +20,7 @@ import { CardioSignalsCard } from './CardioSignals';
 import { CardioStrip } from './CardioStrip';
 import { HeartRateZonesCard } from './CardioZones';
 import { dayPages } from './Heatmap';
-import { Loaded, type Read } from './Loaded';
+import { Loaded } from './Loaded';
 import { MovementsRow } from './Movements';
 import { MuscleMapCard } from './MuscleMap';
 import { ActivityCard, KeyFigures, NothingConnected, OverviewLayout } from './Overview';
@@ -130,8 +130,8 @@ function BodyView() {
 
 /**
  * The Strength page's two rows, each with its own reads, so a failure in one leaves the other: the
- * scores beside the muscles, then the movements beside the chosen one's progression. Without a
- * movement (no Tonal, or no sets yet) there is no second row.
+ * scores beside the muscles, then the movements with the chosen one's progression, whose own read
+ * loads and fails in its place. Without a movement (no Tonal, or no sets yet) there is no second row.
  */
 function StrengthPageView() {
   const [query, setQuery] = useState<MovementQuery>({ id: null, range: DEFAULT_MOVEMENT_RANGE });
@@ -142,19 +142,17 @@ function StrengthPageView() {
   // The chosen movement's progression; with none chosen, the most recently trained one's.
   const selected = shownMovement(query.id, movements.data ?? []);
   const progress = useQuery(queries.movement(selected, query.range));
-  // With no movement there is no progression to wait for.
-  const shown: Read<MovementProgress | null> = selected === null ? { data: null, error: null, refetch: progress.refetch } : progress;
   return (
     <div className="strength-page fill-height">
       <Loaded label="Strength" results={[strength, settings]}>
         {(st, s) => <Strength data={st} units={s.units} />}
       </Loaded>
       {!(movements.data?.length === 0 && effort.data === null) && (
-        <Loaded label="Movements" results={[movements, effort, settings, shown]}>
-          {(list, e, s, p) => (
+        <Loaded label="Movements" results={[movements, effort, settings]}>
+          {(list, e, s) => (
             <MovementsRow
               movements={list}
-              progress={p}
+              progress={progress}
               effort={e}
               selected={selected}
               range={query.range}
