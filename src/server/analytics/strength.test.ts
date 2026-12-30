@@ -256,8 +256,10 @@ describe('muscles', () => {
     const db = tempDb();
     movements(db, { press: ['Chest'] });
     lift(db, 10, [['press', 40, 300]]);
-    workout(db, 'peloton', 10, { durationS: 5000, name: 'Lower Body Strength' });
-    const page = strengthPage(db, ['tonal', 'peloton'], NOW);
+    // Oura's record is the session's first member and, ranked first for the name, its lead; it has no sets.
+    workout(db, 'oura', 10, { durationS: 5000, name: 'Lower Body Strength' });
+    writeSettings(db, { measureSources: { workoutName: ['oura'] } });
+    const page = strengthPage(db, ['tonal', 'oura'], NOW);
     expect(page.training?.all.sessions).toBe(1);
     expect(figures(page.muscles.all)).toEqual([['Chest', 40, 100, 300]]);
   });
