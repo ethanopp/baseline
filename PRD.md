@@ -343,6 +343,13 @@ Owner's review, 2026-12-29. Where this differs from an earlier line, this sectio
 - [ ] The volume bar has no percent; it carries a marker at that muscle's volume in the previous period of the same length. All time has no marker.
 - [ ] The "No muscle group" list is removed.
 
+### Muscles card: set time and muscle credit
+
+Owner's decision, 2026-12-30. Where this differs from an earlier line, this section wins.
+
+- [ ] Muscle time uses each Tonal set's recorded duration; Rest entries are ignored and a set without a duration adds no time.
+- [ ] In the Muscles card the first listed muscle gets a set's full time and volume and each other listed muscle half; percentages are of the summed muscle time.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
