@@ -151,7 +151,7 @@ describe('activity', () => {
   test("each workout carries its merged id, the one its sheet opens by, and whether it has a sheet", () => {
     const db = tempDb();
     store(db, 'oura', 1);
-    // Oura alone: nothing merges and Oura adds no part of its own, so no sheet.
+    // Oura alone: nothing merges, Oura adds no part of its own and this has no heart rate samples, so no sheet.
     const alone = activity(db, ['oura'], NOW)?.days.find((x) => x.day === day(1))?.workouts ?? [];
     expect(alone.map((x) => x.opens)).toEqual([false]);
     store(db, 'peloton', 1);

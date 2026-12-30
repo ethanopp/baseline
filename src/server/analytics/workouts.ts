@@ -4,6 +4,7 @@ import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { type PerformanceMetric, storedPerformance } from '../sources/peloton';
 import { displayName, kindLabel, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { EFFORT_TYPES, type Effort, effortContext, withSamples, workoutEffort } from './cardio-effort';
+import { workoutZones, type ZoneTime } from './cardio-zones';
 import { type FigureColumn, type Member, type MergedWorkout, RESOLVED, type ResolvedColumn, canMergeByHand } from './merge';
 import { MERGE_RULES } from './merge-rules';
 import { measureLabel } from './measures';
@@ -146,6 +147,7 @@ export function workoutHistory(
     .all(...params);
   const today = localDate(now);
   const sourceIds = workoutSources(db, connected);
+  const opens = opensSheet(db, connected);
   const workouts = rows.slice(0, opts.limit).map((r): HistoryWorkout => {
     const day = localDate(new Date(r.startedAt));
     const members = JSON.parse(r.members) as Member[];
@@ -166,7 +168,7 @@ export function workoutHistory(
       day,
       daysAgo: daysBetween(day, today),
       excluded: r.excluded === 1,
-      opens: hasSheet(members, merging(sourceIds)),
+      opens: opens(r.id),
     };
   });
   const sources = sourceIds.map((id) => ({ id, label: sourceLabel(id) }));
@@ -237,12 +239,19 @@ const SECTIONS: Partial<Record<SourceId, SectionBuilder>> = {
 /** Whether workouts can merge, given the connected sources that record workouts: two or more. */
 const merging = (workoutSourceIds: readonly SourceId[]) => workoutSourceIds.length >= 2;
 
+/** A merged workout's own heart-rate samples, [seconds from start, bpm]; null without any. */
+function samplesOf(w: MergedWorkout): [number, number][] | null {
+  const series = typeof w.hr_series === 'string' ? (JSON.parse(w.hr_series) as [number, number][]) : [];
+  return series.length > 0 ? series : null;
+}
+
 /**
- * Whether a workout (by its members) has a sheet: when workouts can merge (`merging`), so it can be
- * split or merged, or when one of its sources adds its own part. The one owner of that rule.
+ * Whether a workout has a sheet: when workouts can merge (`merging`), so it can be split or merged,
+ * when one of its sources adds its own part, or when it is cardio with heart-rate samples, so it has
+ * heart rate zones. The one owner of that rule.
  */
-function hasSheet(members: readonly { source: SourceId }[], merges: boolean): boolean {
-  return merges || members.some((m) => m.source in SECTIONS);
+function hasSheet(w: MergedWorkout, merges: boolean): boolean {
+  return merges || w.members.some((m) => m.source in SECTIONS) || (w.workout_type === 'cardio' && samplesOf(w) !== null);
 }
 
 /** Whether a merged workout, by id, has a sheet (`hasSheet`); false for an id that is not listed. */
@@ -251,7 +260,7 @@ export function opensSheet(db: Database, connected: readonly SourceId[]): (id: s
   const merges = merging(workoutSources(db, connected));
   return (id) => {
     const w = byId.get(id);
-    return w !== undefined && hasSheet(w.members, merges);
+    return w !== undefined && hasSheet(w, merges);
   };
 }
 
@@ -277,7 +286,7 @@ export type MergeDetail = {
 
 /**
  * A workout's sheet: its merge details (null when fewer than two connected sources record
- * workouts, as then nothing merges), then each of its sources' own parts (`SECTIONS`), in member order.
+ * workouts, as then nothing merges), its heart rate zones, then each of its sources' own parts (`SECTIONS`), in member order.
  */
 export type WorkoutDetail = {
   id: string;
@@ -286,6 +295,8 @@ export type WorkoutDetail = {
   workoutType: WorkoutType;
   /** Its score (`workoutEffort` in cardio-effort.ts), as the cardio effort chart lists it; null when not scored or not a scored type. */
   effort: Effort | null;
+  /** Time in each heart rate zone, as the Heart rate zones card counts it; null unless it is a cardio workout with heart rate samples. */
+  zones: ZoneTime | null;
   merge: MergeDetail | null;
   sections: WorkoutSection[];
 };
@@ -303,10 +314,14 @@ const dayOf = (w: MergedWorkout) => localDate(new Date(w.started_at));
 const nameOf = (w: MergedWorkout) => displayName(typeof w.name === 'string' ? w.name : null, w.kind);
 const num = (v: unknown) => (typeof v === 'number' ? v : null);
 
-/** A merged workout's effort (`workoutEffort`), with the all-day samples when it has none (`withSamples`); null for a type not scored. */
-function sheetEffort(db: Database, connected: readonly SourceId[], w: MergedWorkout): Effort | null {
+/**
+ * A merged workout's effort (`workoutEffort`) and heart rate zones (`workoutZones`), both with the
+ * all-day samples when it has none (`withSamples`): no effort for a type not scored, and no zones
+ * unless it is cardio with samples.
+ */
+function heartRateFigures(db: Database, connected: readonly SourceId[], w: MergedWorkout): Pick<WorkoutDetail, 'effort' | 'zones'> {
   const workoutType = EFFORT_TYPES.find((t) => t === w.workout_type);
-  if (!workoutType) return null;
+  if (!workoutType) return { effort: null, zones: null };
   const ctx = effortContext(db, connected);
   const row = withSamples(
     {
@@ -315,11 +330,14 @@ function sheetEffort(db: Database, connected: readonly SourceId[], w: MergedWork
       workoutType,
       durationS: num(w.duration_s),
       avgHr: num(w.avg_hr),
-      hrSeries: typeof w.hr_series === 'string' ? (JSON.parse(w.hr_series) as [number, number][]) : null,
+      hrSeries: samplesOf(w),
     },
     ctx,
   );
-  return workoutEffort(row, ctx);
+  return {
+    effort: workoutEffort(row, ctx),
+    zones: workoutType === 'cardio' && row.hrSeries ? workoutZones(row, ctx.maxHeartRate) : null,
+  };
 }
 
 function mergeDetail(all: readonly MergedWorkout[], w: MergedWorkout): MergeDetail {
@@ -351,7 +369,7 @@ export function workoutDetail(db: Database, connected: readonly SourceId[], id: 
   const all = mergedWorkoutList(db, connected);
   const w = all.find((x) => x.id === id);
   const merges = merging(workoutSources(db, connected));
-  if (!w || !hasSheet(w.members, merges)) return null;
+  if (!w || !hasSheet(w, merges)) return null;
   const idOf = (source: SourceId) => (vendorId: string) =>
     all.find((x) => x.members.some((m) => m.source === source && m.vendorId === vendorId))?.id ?? null;
   return {
@@ -359,7 +377,7 @@ export function workoutDetail(db: Database, connected: readonly SourceId[], id: 
     name: nameOf(w),
     day: dayOf(w),
     workoutType: w.workout_type as WorkoutType,
-    effort: sheetEffort(db, connected, w),
+    ...heartRateFigures(db, connected, w),
     merge: merges ? mergeDetail(all, w) : null,
     sections: w.members.flatMap((m) => SECTIONS[m.source]?.(db, connected, m.vendorId, idOf(m.source)) ?? []),
   };

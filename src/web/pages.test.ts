@@ -36,6 +36,12 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
   });
 });
 
+test('the tabs read Overview, Strength, Cardio, Body, Workout History', () => {
+  const order = ['Overview', 'Strength', 'Cardio', 'Body', 'Workout History'];
+  expect(PAGES.map((p) => p.label)).toEqual(order);
+  expect(tabsFor(['withings', 'tonal'], WORKOUT_TYPES).map((t) => t.label)).toEqual(order);
+});
+
 test('the address names the view; anything else is the Overview', () => {
   const tabs = tabsFor(['withings'], [], TEST_PAGES);
   expect(viewFor('', tabs)).toBe('overview');

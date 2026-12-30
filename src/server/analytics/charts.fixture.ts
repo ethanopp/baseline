@@ -1,11 +1,12 @@
 import type { Database } from 'bun:sqlite';
 import { addDays, replaceStrengthSets, upsertMovement, upsertRaw, upsertWorkoutSummary } from '../db';
+import { writeSettings } from '../settings';
 import type { SourceId } from '../sources';
 
 /**
  * The charts the Cardio fixture never draws: Tonal movements with a year of sets (the Strength
- * page's movement chart) and a Peloton ride with a stored performance graph (its sheet's
- * performance charts). The fit check (`bun run fit`) opens both and checks each chart is drawn as
+ * page's movement chart) and a Peloton ride with a stored performance graph and heart rate (its
+ * sheet's performance charts and heart rate zones). The fit check (`bun run fit`) opens both and checks each chart is drawn as
  * wide as it is shown; charts.fixture.test.ts keeps both non-empty.
  */
 
@@ -23,6 +24,7 @@ const MOVEMENTS = [
 
 /** Seed the fixture into an empty database. */
 export function seedCharts(db: Database): void {
+  writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 170 } });
   for (const source of CONNECTED) {
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, new Date(2026, 0, 1).toISOString());
   }
@@ -45,6 +47,8 @@ export function seedCharts(db: Database): void {
       })),
     );
   }
+  const seconds = Array.from({ length: 360 }, (_, i) => i * 5);
+  const heartRate = seconds.map((s): [number, number] => [s, Math.round(120 + s / 60)]);
   const startedAt = new Date(`${addDays(TODAY, -1)}T07:00:00`).toISOString();
   upsertWorkoutSummary(db, {
     source: 'peloton',
@@ -65,10 +69,9 @@ export function seedCharts(db: Database): void {
     program: null,
     exerciseCount: null,
     volumeKg: null,
-    hrSeries: null,
+    hrSeries: heartRate,
     intensity: null,
   });
-  const seconds = Array.from({ length: 360 }, (_, i) => i * 5);
   upsertRaw(db, {
     source: 'peloton',
     kind: 'performance_graph',
@@ -77,7 +80,7 @@ export function seedCharts(db: Database): void {
       seconds_since_pedaling_start: seconds,
       metrics: [
         { slug: 'output', values: seconds.map((s) => Math.round(160 + 40 * Math.sin(s / 120))) },
-        { slug: 'heart_rate', values: seconds.map((s) => Math.round(120 + s / 60)) },
+        { slug: 'heart_rate', values: heartRate.map(([, bpm]) => bpm) },
       ],
     },
     fetchedAt: NOW,

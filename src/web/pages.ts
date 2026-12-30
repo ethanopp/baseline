@@ -20,9 +20,9 @@ export type Page = { id: PageId; label: string; icon: IconName } & Shown;
 /** The one list of pages, in tab order. */
 export const PAGES: readonly Page[] = [
   { id: 'overview', label: 'Overview', icon: 'overview' },
-  { id: 'body', label: 'Body', icon: 'body', anyOf: ['withings'] },
   { id: 'strength', label: 'Strength', icon: 'strength', anyOf: ['tonal'], workouts: 'strength' },
   { id: 'cardio', label: 'Cardio', icon: 'cardio', workouts: 'cardio' },
+  { id: 'body', label: 'Body', icon: 'body', anyOf: ['withings'] },
   { id: 'workouts', label: 'Workout History', icon: 'workouts', workouts: 'any' },
 ];
 

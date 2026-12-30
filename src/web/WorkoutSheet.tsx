@@ -4,6 +4,7 @@ import type { Effort } from '../server/analytics/cardio-effort';
 import type { MergeDetail, WorkoutDetail, WorkoutSection } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
 import { TYPE_LABELS } from '../server/workout-types';
+import { ZoneTimes } from './CardioZones';
 import { PelotonPerformance } from './PelotonPerformance';
 import { TonalWorkout } from './TonalWorkout';
 import { formatDay, formatDistance, formatMinutes } from './units';
@@ -184,8 +185,8 @@ export function lockPage({ clientWidth, style }: PageRoot, windowWidth: number):
 
 /**
  * A workout's sheet (design.md: a modal sheet, full screen on a phone): its name, date and type,
- * the merge details when two or more sources record workouts, then each source's own part. Only
- * the server's answer is shown; the buttons wait while a request is under way. With a `pager` it
+ * the merge details when two or more sources record workouts, a cardio workout's heart rate zones,
+ * then each source's own part. Only the server's answer is shown; the buttons wait while a request is under way. With a `pager` it
  * pages through several workouts: arrows named after the neighbours and "n of N", Left and Right,
  * and a sideways swipe. The page behind it does not scroll while it is open.
  */
@@ -308,6 +309,12 @@ export function WorkoutSheet({
           </ul>
         )}
         {detail.merge && <Merge merge={detail.merge} units={units} busy={busy} onSplit={onSplit} onMerge={onMerge} />}
+        {detail.zones && (
+          <section className="sheet-zones" aria-label="Heart rate zones">
+            <h3 className="label">Heart rate zones</h3>
+            <ZoneTimes data={detail.zones} />
+          </section>
+        )}
         {detail.sections.map((section) => (
           <Section key={section.kind} section={section} units={units} onOpenWorkout={onOpenWorkout} />
         ))}

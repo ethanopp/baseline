@@ -1284,7 +1284,8 @@ button:disabled {
   font-weight: 600;
 }
 
-/* A Peloton recording's performance in the sheet: one full-width chart per metric. */
+/* The sheet's heart rate zones, and a Peloton recording's performance: one full-width chart per metric. */
+.sheet-zones,
 .sheet-performance {
   display: flex;
   flex-direction: column;
@@ -1293,6 +1294,7 @@ button:disabled {
   border-top: 1px solid var(--border);
 }
 
+.sheet-zones h3,
 .sheet-performance h3 {
   margin: 0;
 }
