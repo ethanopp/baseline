@@ -161,12 +161,12 @@ describe('weeklyEffort', () => {
     expect(weeks()[11]?.workouts).toEqual([]);
   });
 
-  test('every workout of the week is listed, a strength one marked estimated, one without a score unscored', () => {
+  test('every workout of the week is listed, newest first, a strength one marked estimated, one without a score unscored', () => {
     expect(weekOf(weeks(), LAST)?.workouts.map((w) => [w.source, w.workoutType, w.name, w.effort, w.estimated, w.avgHr])).toEqual([
-      ['peloton', 'cardio', '45 min Ride', 150, false, 132],
-      ['oura', 'cardio', 'Evening walk', null, false, null],
-      ['oura', 'cardio', 'Outdoor ride', 25, false, 132],
       ['tonal', 'strength', 'Full body', 12, true, null],
+      ['oura', 'cardio', 'Outdoor ride', 25, false, 132],
+      ['oura', 'cardio', 'Evening walk', null, false, null],
+      ['peloton', 'cardio', '45 min Ride', 150, false, 132],
     ]);
   });
 
@@ -290,7 +290,7 @@ describe('cardioEffort', () => {
     const weeks = cardioEffort(db, ['oura', 'tonal'], NOW)?.weeks;
     expect(weeks).toHaveLength(1);
     expect(weeks?.[0]).toMatchObject({ start: TODAY, range: null, status: null, inProgress: true });
-    expect(weeks?.[0]?.workouts.map((w) => w.source)).toEqual(['oura', 'tonal']);
+    expect(weeks?.[0]?.workouts.map((w) => w.source)).toEqual(['tonal', 'oura']);
   });
 
   test("cardio from heart rate and strength by estimate share the chart; Peloton's Strive Score is replaced by heart rate", () => {
@@ -308,8 +308,8 @@ describe('cardioEffort', () => {
       [TODAY, 0],
     ]);
     expect(listed(db, ['peloton', 'tonal'])).toEqual([
-      ['peloton', 'cardio', r6(atHrr(30, 0.5)), false],
       ['tonal', 'strength', r6(estimate(30)), true],
+      ['peloton', 'cardio', r6(atHrr(30, 0.5)), false],
     ]);
   });
 
@@ -342,7 +342,7 @@ describe('cardioEffort', () => {
     const ride = new Date(Date.parse(lift) + 7_200_000).toISOString();
     workout(db, 'peloton', LAST, { hrSeries: steady(30, bpmAt(0.5)), minutesLater: 120 });
     ouraSamples(db, [...ouraOver(lift, 30, 300, bpmAt(0.7)), ...ouraOver(ride, 30, 5, 190)]);
-    expect(listed(db, ['oura', 'peloton', 'tonal'])?.at(-1)).toEqual(['peloton', 'cardio', r6(atHrr(30, 0.5)), false]);
+    expect(listed(db, ['oura', 'peloton', 'tonal'])?.[0]).toEqual(['peloton', 'cardio', r6(atHrr(30, 0.5)), false]);
   });
 
   test("one session recorded by Peloton and Oura counts once, with the heart-rate measure's samples", () => {
@@ -375,11 +375,11 @@ describe('cardioEffort', () => {
       const week = weekOf(cardioEffort(db, ['tonal'], NOW)?.weeks, LAST);
       return [r6(week?.effort ?? null), week?.workouts.map((w) => w.kind)];
     };
-    expect(last()).toEqual([r6(2 * estimate(30)), ['strength_training', 'Yoga flow']]);
+    expect(last()).toEqual([r6(2 * estimate(30)), ['Yoga flow', 'strength_training']]);
     writeSettings(db, { excludedKinds: ['yogaflow'] });
     expect(last()).toEqual([r6(estimate(30)), ['strength_training']]);
     writeSettings(db, { excludedKinds: [] });
-    expect(last()).toEqual([r6(2 * estimate(30)), ['strength_training', 'Yoga flow']]);
+    expect(last()).toEqual([r6(2 * estimate(30)), ['Yoga flow', 'strength_training']]);
   });
 
   test('scored on read: history, the max heart rate and resting heart rate need no sync', () => {
@@ -875,7 +875,7 @@ describe('cardioPage: your workouts', () => {
       expect(attempts.length).toBeGreaterThan(1);
       for (const a of attempts) expect(a.opens).toBe(listed.get(a.id) ?? false);
     }
-    // Oura alone adds no part of its own and nothing merges: no sheet.
+    // Oura alone adds no part of its own, nothing merges and these have no heart rate samples: no sheet.
     expect(cardioPage(db, ['oura'], NOW).workouts.flatMap((w) => w.attempts.map((a) => a.opens))).not.toContain(true);
   });
 });

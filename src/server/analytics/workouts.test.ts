@@ -7,6 +7,7 @@ import { type WorkoutSummary, localDate, openDb, placeWorkouts, upsertRaw, upser
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
+import { cardioPage } from './cardio';
 import { EFFORT } from './cardio-effort';
 import { NOW as SESSIONS_NOW, seedMergeSessions } from './merge.fixture';
 import type { TonalSection } from './tonal-workout';
@@ -232,7 +233,7 @@ describe("a workout's sheet, split and merge", () => {
     expect(effort('oura:s3')).toBeNull();
   });
 
-  test("a workout without heart rate takes Oura's all-day samples over its time for its effort", () => {
+  test("a workout without heart rate takes Oura's all-day samples over its time for its effort and zones", () => {
     const db = tempDb();
     seedMergeSessions(db);
     writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 200 } });
@@ -241,10 +242,12 @@ describe("a workout's sheet, split and merge", () => {
     // A made-up sample every 5 s over the run's 30 minutes, at HRR 0.7 against resting 60 and max 200.
     const samples = Array.from({ length: 360 }, (_, i) => ({ bpm: 158, timestamp: new Date(start + i * 5000).toISOString() }));
     upsertRaw(db, { source: 'oura', kind: 'heartrate_day', vendorId: new Date(start).toISOString().slice(0, 10), payload: samples, fetchedAt: NOW });
-    expect(run?.effort).toBeNull();
-    const filled = workoutDetail(db, ALL, 'oura:s1')?.effort;
-    expect(filled?.estimated).toBe(false);
-    expect(filled?.value).toBeCloseTo(EFFORT.scale * (30 * (0.7 - EFFORT.floor) * Math.exp(EFFORT.growth * 0.7)) ** EFFORT.power, 6);
+    expect(run).toMatchObject({ effort: null, zones: null });
+    const filled = workoutDetail(db, ALL, 'oura:s1');
+    // 158 of 200 bpm is the third zone.
+    expect(filled?.zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 1800, 0, 0]);
+    expect(filled?.effort?.estimated).toBe(false);
+    expect(filled?.effort?.value).toBeCloseTo(EFFORT.scale * (30 * (0.7 - EFFORT.floor) * Math.exp(EFFORT.growth * 0.7)) ** EFFORT.power, 6);
   });
 
   test('it may be merged only with workouts of other sources starting within the window, nearest first', () => {
@@ -366,7 +369,7 @@ describe('which workouts have a sheet', () => {
     expect(history.map((w) => w.source).sort()).toEqual(connected.filter((s) => s !== 'withings').sort());
     for (const w of history) {
       const detail = workoutDetail(db, connected, w.id);
-      // A Tonal or Peloton workout opens with its source alone or with others; any other only when workouts can merge.
+      // A Tonal or Peloton workout opens with its source alone or with others; any other (here without heart rate) only when workouts can merge.
       expect(w.opens).toBe(w.source === 'tonal' || w.source === 'peloton' || merging);
       expect(detail !== null).toBe(w.opens);
       if (!detail) continue;
@@ -399,6 +402,53 @@ describe('which workouts have a sheet', () => {
     const detail = workoutDetail(db, ['oura', 'tonal'], 'tonal:now')?.sections.find((x): x is TonalSection => x.kind === 'tonal');
     expect(detail?.last).toMatchObject({ id: 'oura:o-prev', day: localDate(noon(8)), volumeChangeKg: 0 });
     expect(detail?.times).toEqual({ n: 2, of: 2 });
+  });
+});
+
+describe("a workout's heart rate zones", () => {
+  /** A made-up sample a minute over a workout's 30 minutes. */
+  const steady = (bpm: number) => Array.from({ length: 30 }, (_, i): [number, number] => [i * 60, bpm]);
+  const seconds = (db: Database, connected: SourceId[], id: string) =>
+    workoutDetail(db, connected, id)?.zones?.zones?.map((z) => z.seconds);
+
+  test('with Oura alone a cardio workout with samples has a sheet, for its zones; one without samples or of another type has none', () => {
+    const db = tempDb();
+    writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 200 } });
+    workout(db, 'oura', 1, { workoutType: 'cardio', hrSeries: steady(160) });
+    workout(db, 'oura', 2, { workoutType: 'cardio', avgHr: 140 });
+    workout(db, 'oura', 3, { workoutType: 'cardio', hrSeries: [] });
+    workout(db, 'oura', 4, { workoutType: 'strength', hrSeries: steady(160) });
+    const history = workoutHistory(db, ['oura'], NOW, all).workouts;
+    expect(history.map((w) => w.opens)).toEqual([true, false, false, false]);
+    for (const w of history) expect(workoutDetail(db, ['oura'], w.id) !== null).toBe(w.opens);
+    expect(workoutDetail(db, ['oura'], 'oura:oura-1')).toMatchObject({ merge: null, sections: [], zones: { noHeartRateS: 0, totalS: 1800 } });
+    expect(seconds(db, ['oura'], 'oura:oura-1')).toEqual([0, 0, 1800, 0, 0]);
+  });
+
+  test("a ride two sources recorded has one zones figure, from the heart-rate measure's source, equal to the Cardio page's card", () => {
+    const db = tempDb();
+    const connected: SourceId[] = ['oura', 'peloton'];
+    writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 200 } });
+    workout(db, 'peloton', 1, { workoutType: 'cardio', kind: 'cycling', avgHr: 180, hrSeries: steady(180) });
+    // Twenty of its thirty minutes covered.
+    workout(db, 'oura', 1, { workoutType: 'cardio', kind: 'cycling', avgHr: 160, hrSeries: steady(160).slice(0, 20) });
+    const zones = workoutDetail(db, connected, 'oura:oura-1')?.zones;
+    expect(zones).toMatchObject({ noHeartRateS: 600, totalS: 1800 });
+    expect(zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 1200, 0, 0]);
+    const { since: _, ...card } = cardioPage(db, connected, NOW).heartRateZones;
+    expect(zones).toEqual(card);
+  });
+
+  test('a strength workout has none; without a max heart rate a cardio workout has the figure without zones', () => {
+    const db = tempDb();
+    workout(db, 'tonal', 1, { workoutType: 'strength', hrSeries: steady(160) });
+    workout(db, 'peloton', 2, { workoutType: 'cardio', hrSeries: steady(160) });
+    const connected: SourceId[] = ['tonal', 'peloton'];
+    expect(workoutDetail(db, connected, 'peloton:peloton-2')?.zones).toMatchObject({ zones: null });
+    writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 200 } });
+    const lift = workoutDetail(db, connected, 'tonal:tonal-1');
+    expect(lift?.effort?.estimated).toBe(false);
+    expect(lift?.zones).toBeNull();
   });
 });
 

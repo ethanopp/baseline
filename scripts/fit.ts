@@ -28,7 +28,9 @@
 // 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the heatmap's
 // Last 30 days is not level with its title, a trend or line chart has no dates under it, or dates that
 // overlap or leave it (at the default range or All time), or the date filter is not at the right of the
-// tab row (under it on a phone), makes that row taller, or shows on a page with nothing dated.
+// tab row (under it on a phone), makes that row taller, or shows on a page with nothing dated; or when
+// a ride's sheet, at 1440x900, 2000x1650 or 390 px, does not show its five heart rate zones, or it or
+// the page scrolls sideways.
 // `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -803,8 +805,8 @@ async function main(): Promise<number> {
     if (!closed) failures.push(`${name}: Escape after Tab does not close it`);
   }
 
-  // The charts the other fixtures never draw: a movement's progression and a ride's performance.
-  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [390, 844, true]] as const) {
+  // The charts the other fixtures never draw: a movement's progression, and a ride's performance and heart rate zones.
+  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
     const size = `${width}x${height}`;
     await open('strength', width, height, mobile, chartsUrl);
     await page.evaluate(`document.querySelector('.movement-row').click()`);
@@ -813,7 +815,18 @@ async function main(): Promise<number> {
     await open('workouts', width, height, mobile, chartsUrl);
     await page.evaluate(`[...document.querySelectorAll('.workout-open')].find((b) => b.textContent.includes('Ride')).click()`);
     await until(page, `the sheet of ${RIDE}`, `document.querySelectorAll('.sheet-chart svg').length === 2 && ${NOT_BUSY}`);
-    report(`Peloton sheet ${size}`, await shot(`${size}-sheet`), null);
+    report(`Peloton sheet ${size}`, await shot(`${size}-sheet`), 'width');
+    const sheet = await page.evaluate<{ zones: number; over: number }>(`(() => {
+      const el = document.querySelector('.sheet');
+      const backdrop = document.querySelector('.sheet-backdrop');
+      return {
+        zones: el.querySelectorAll('.cardio-zone').length,
+        over: Math.max(el.scrollWidth - el.clientWidth, backdrop.scrollWidth - backdrop.clientWidth),
+      };
+    })()`);
+    lines.push(`${`Peloton sheet ${size}`.padEnd(30)} ${sheet.zones} heart rate zones, ${sheet.over} px wider than its window`);
+    if (sheet.zones !== 5) failures.push(`Peloton sheet ${size}: shows ${sheet.zones} heart rate zones, not 5`);
+    if (sheet.over > 0) failures.push(`Peloton sheet ${size}: scrolls sideways by ${sheet.over} px`);
   }
 
   for (const l of lines) console.log(l);

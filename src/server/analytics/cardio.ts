@@ -5,7 +5,7 @@ import { SOURCES, type SourceId } from '../sources';
 import { CARDIO_FAMILIES, type CardioFamily, cardioFamily, displayName, kindLabel } from '../workout-types';
 import type { MaxHeartRate } from '../settings';
 import { EFFORT_TYPES, type Effort, type EffortContext, type EffortType, effortContext, withSamples, workoutEffort } from './cardio-effort';
-import { CARDIO_ZONES, timeInZones } from './cardio-zones';
+import { CARDIO_ZONES, workoutZones, type ZoneTime } from './cardio-zones';
 import {
   type ChangeTone,
   type DailyMeasureId,
@@ -16,7 +16,6 @@ import {
   resolvedDailyValues,
   toneOf,
 } from './measures';
-import { maxHrOn } from './muscles';
 import {
   type Agg,
   type KpiTile,
@@ -71,7 +70,7 @@ export type EffortWeek = {
   status: EffortStatus | null;
   /** The week holding today, server-local: its effort is a sum so far, and it has no status until it ends. */
   inProgress: boolean;
-  /** Every connected source's cardio and strength workouts that week, oldest first. */
+  /** Every connected source's cardio and strength workouts that week, newest first. */
   workouts: EffortWorkout[];
 };
 
@@ -194,7 +193,7 @@ export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortW
     const range = usualRange(sums.slice(-USUAL_RANGE.weeks));
     const inProgress = start === current;
     const status = inProgress ? null : statusOf(effort, range);
-    weeks.push({ start, end: addDays(start, 6), effort, range, status, inProgress, workouts });
+    weeks.push({ start, end: addDays(start, 6), effort, range, status, inProgress, workouts: [...workouts].reverse() });
     sums.push(effort);
   }
   return weeks;
@@ -290,15 +289,9 @@ export type FitnessTrend = {
 };
 
 /** The Heart rate zones card's figure (`heartRateZones`). */
-export type HeartRateZones = {
+export type HeartRateZones = ZoneTime & {
   /** The window's first day (RANGES' 30 days); today is its last. */
   since: string;
-  /** Seconds in each CARDIO_ZONES entry, in its order, with its lower bound; null when no max heart rate is set. */
-  zones: { from: number; seconds: number }[] | null;
-  /** Workout time no heart-rate sample covers: a workout without samples, and what samples leave uncovered. */
-  noHeartRateS: number;
-  /** Every counted second: the zones' seconds plus noHeartRateS. */
-  totalS: number;
 };
 
 /** A cardio family the page can be narrowed to, and its label. */
@@ -613,32 +606,19 @@ export function yourWorkouts(
 }
 
 /**
- * Time in each heart-rate zone over the last 30 days (RANGES' '30d'), from counted cardio rows'
- * samples (`timeInZones`), each workout against the max heart rate of its day (`maxHrOn`). A
- * workout's duration its samples do not cover, all of it when it has none, is time without heart
- * rate; a workout with neither duration nor samples adds nothing.
+ * Time in each heart-rate zone over the last 30 days (RANGES' '30d'): the counted cardio rows'
+ * `workoutZones` added up.
  */
 export function heartRateZones(rows: readonly CardioRow[], maxHeartRate: MaxHeartRate | null, today: string): HeartRateZones {
   const since = rangeSince(today, RANGES.find((r) => r.id === '30d') ?? RANGES[0]) ?? today;
-  const seconds = CARDIO_ZONES.map(() => 0);
-  let noHeartRateS = 0;
-  for (const r of rows) {
-    const day = dayOf(r);
-    if (day < since || day > today) continue;
-    if (!r.hrSeries?.length) {
-      noHeartRateS += r.durationS ?? 0;
-      continue;
-    }
-    const maxHr = maxHrOn(maxHeartRate, day);
-    if (maxHr === null) continue;
-    const zoned = timeInZones(r.hrSeries, r.durationS, maxHr);
-    zoned.forEach((s, i) => {
-      seconds[i] = (seconds[i] ?? 0) + s;
-    });
-    noHeartRateS += Math.max(0, (r.durationS ?? 0) - zoned.reduce((a, b) => a + b, 0));
-  }
-  const zones = maxHeartRate === null ? null : CARDIO_ZONES.map((z, i) => ({ from: z.from, seconds: seconds[i] ?? 0 }));
-  return { since, zones, noHeartRateS, totalS: (zones ?? []).reduce((a, z) => a + z.seconds, noHeartRateS) };
+  const each = rows.filter((r) => dayOf(r) >= since && dayOf(r) <= today).map((r) => workoutZones(r, maxHeartRate));
+  const sum = (read: (z: ZoneTime) => number) => each.reduce((a, z) => a + read(z), 0);
+  return {
+    since,
+    zones: maxHeartRate && CARDIO_ZONES.map(({ from }, i) => ({ from, seconds: sum((z) => z.zones?.[i]?.seconds ?? 0) })),
+    noHeartRateS: sum((z) => z.noHeartRateS),
+    totalS: sum((z) => z.totalS),
+  };
 }
 
 /**

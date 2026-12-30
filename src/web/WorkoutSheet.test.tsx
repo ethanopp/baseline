@@ -56,6 +56,7 @@ const RUN: WorkoutDetail = {
   day: '2026-06-13',
   workoutType: 'cardio',
   effort: { value: 41.6, estimated: false },
+  zones: null,
   merge: MERGE,
   sections: [],
 };
@@ -88,6 +89,7 @@ const LIFT: WorkoutDetail = {
   day: '2026-06-13',
   workoutType: 'strength',
   effort: { value: 19.5, estimated: true },
+  zones: null,
   merge: null,
   sections: [TONAL],
 };
@@ -110,6 +112,7 @@ const RIDE: WorkoutDetail = {
   day: '2026-06-13',
   workoutType: 'cardio',
   effort: null,
+  zones: null,
   merge: null,
   sections: [PERFORMANCE],
 };
@@ -278,6 +281,21 @@ describe("a workout's sheet", () => {
     expect(text(html)).toContain('Recorded by Peloton and Oura');
     expect(html).toContain('Split into separate workouts');
     expect(html).toContain('Merge with…');
+  });
+
+  test("a cardio workout's heart rate zones, highest first with the time without heart rate, once above a Peloton part's own charts", () => {
+    const zones = [0, 0.65, 0.75, 0.85, 0.95].map((from, i) => ({ from, seconds: [300, 600, 1200, 300, 0][i] ?? 0 }));
+    const html = render({ ...RIDE, zones: { zones, noHeartRateS: 300, totalS: 2700 } });
+    expect(html.match(/<section class="sheet-zones"/g)).toHaveLength(1);
+    expect(text(html)).toContain(
+      'Heart rate zones 95%+ 0 min 0% 85–95% 5 min 13% 75–85% 20 min 50% 65–75% 10 min 25% Under 65% 5 min 13% 5 min of 45 min without heart rate Performance',
+    );
+    expect(performance(html)).toContain('aria-label="Heart rate over the workout');
+    // Without a max heart rate: the card's note.
+    const unset = render({ ...RIDE, zones: { zones: null, noHeartRateS: 0, totalS: 0 } });
+    expect(unset).toMatch(/<section class="sheet-zones".*Set your max heart rate or birthday in <a href="#settings">Settings<\/a>/s);
+    expect(unset).not.toContain('cardio-zone');
+    expect(render(RIDE)).not.toContain('sheet-zones');
   });
 
   test('a split or merge that was not saved says why inside the sheet', () => {
