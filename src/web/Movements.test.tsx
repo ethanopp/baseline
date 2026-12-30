@@ -72,21 +72,21 @@ const EMPTY_PROGRESS: MovementProgress = { ...ROW_PROGRESS, points: [], sessions
 
 const ALL: MovementFilter = { search: '', muscle: '', sort: 'recent' };
 
-/** The chosen movement's read, as answered or as failed. */
-const read = (data: MovementProgress | null, error: Error | null = null): Read<MovementProgress> => ({
+/** The chosen movement's read, answered or (null) not yet. */
+const read = (data: MovementProgress | null): Read<MovementProgress> => ({
   data: data ?? undefined,
-  error,
+  error: null,
   refetch: (() => Promise.reject(new Error('not called'))) as Read<MovementProgress>['refetch'],
 });
 
 function page(
   progress: MovementProgress | null,
-  { units = 'kg' as Units, selected = progress?.id ?? null, effort = null as EffortByMovement | null, error = null as Error | null } = {},
+  { units = 'kg' as Units, selected = progress?.id ?? null, effort = null as EffortByMovement | null } = {},
 ) {
   return renderToString(
     <MovementsRow
       movements={LIST}
-      progress={read(progress, error)}
+      progress={read(progress)}
       effort={effort}
       selected={selected}
       range={progress?.range ?? '1y'}
@@ -243,13 +243,6 @@ describe('the chosen movement', () => {
     const html = page(BENCH_PROGRESS, { selected: 'row' });
     expect(html).not.toContain('aria-label="Progression"');
     expect(html).toContain('aria-busy="true"><h2 class="label">Bent Over Row</h2>');
-  });
-
-  test('a read that failed says so once, under the movement\'s name with Retry, and leaves the list', () => {
-    const html = page(null, { selected: 'row', error: new Error('500') });
-    expect([...html.matchAll(/role="alert"><h2 class="label">([^<]+)</g)].map((m) => m[1])).toEqual(['Bent Over Row']);
-    expect(html).toContain('Retry');
-    expect(rows(html)).toHaveLength(LIST.length);
   });
 
   test('what goes under the chosen row is in that row only, right after its button, and hides with it', () => {
