@@ -69,3 +69,17 @@ test("height 'fill' draws in the box that takes its card's height left; a number
   expect(fill).toContain('viewBox="0 0 320 160"');
   expect(renderToString(<TrendChart lines={lines} label="Scores" height={56} />)).toContain('<div class="chart-box"><svg class="trend-chart" viewBox="0 0 320 56"');
 });
+
+test('shared days space the chart and its dates; the chosen day it has no reading on says so', () => {
+  const lines = [line('a', 0, [1, 2])];
+  const days = ['2026-06-08', '2026-06-09', '2026-06-10', '2026-06-11', '2026-06-12'];
+  const at = (index: number) =>
+    renderToString(<TrendChart lines={lines} label="Scores" shared={{ days, tip: [{ index, by: 'another chart' }, () => {}] }} />);
+  const html = at(0);
+  expect([...html.matchAll(/class="axis axis-date"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(['Jun 8', 'Jun 11', 'Jun 12']);
+  // 276 px of plot from x 8: June 10 and 11 are half and three quarters along it.
+  expect(html).toContain('<path class="line" d="M146,');
+  expect(html).toContain('<circle class="dot" cx="215"');
+  expect(html).toContain('<span class="chart-tip-title">Jun 8</span><span>No reading</span>');
+  expect(at(3)).toContain('<span class="chart-tip-title">Jun 11</span><span>2</span>');
+});

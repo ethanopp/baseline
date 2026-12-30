@@ -34,6 +34,8 @@ const BODY = [
 ];
 
 const DAYS = 60;
+/** The day, back from today, the scale read weight alone: Body's other charts have no reading then. */
+const WEIGHT_ONLY = 30;
 
 /** Movements in every lift, one muscle group each taken in turn. */
 const MOVEMENTS = Array.from({ length: 40 }, (_, i) => ({
@@ -80,7 +82,8 @@ function seed(db: Database): void {
       strengthCore: strength - 80,
     });
     const measuredAt = new Date(today - d * 86_400_000 - 5 * 3_600_000).toISOString();
-    for (const { type, from, to } of BODY) measure.run(`fit-${day}`, type, measuredAt, Math.round((from + (to - from) * done) * 100));
+    for (const { type, from, to } of d === WEIGHT_ONLY ? BODY.slice(0, 1) : BODY)
+      measure.run(`fit-${day}`, type, measuredAt, Math.round((from + (to - from) * done) * 100));
     if (d % 2 === 0) continue;
     // Midday, clear of the Cardio fixture's morning and evening sessions, so nothing merges.
     const startedAt = new Date(`${day}T12:00:00`).toISOString();
