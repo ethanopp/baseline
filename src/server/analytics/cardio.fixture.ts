@@ -4,7 +4,7 @@ import { writeSettings } from '../settings';
 import type { SourceId } from '../sources';
 
 /**
- * A full Cardio page: about fourteen months (so 1 year and all time differ) of Peloton rides, runs
+ * A full Cardio page: two years (so 1 year and all time differ, and last year's distance is real) of Peloton rides, runs
  * and walks with output, distance, heart rate and samples, Oura's own workouts (so both sources lead workouts, as real data from
  * both does), kinds in no filter family (a row, a bike bootcamp, the elliptical) and a second kind
  * in each of two families (indoor cycling, hiking), and Oura's resting heart rate and HRV. The fit
@@ -45,10 +45,10 @@ export function seedCardio(db: Database): void {
 
 function seed(db: Database): void {
   for (const source of CONNECTED) {
-    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, new Date(2025, 9, 1).toISOString());
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, new Date(2024, 11, 1).toISOString());
   }
   writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 190 } });
-  const weeks = 60;
+  const weeks = 104;
   for (let w = weeks; w >= 0; w--) {
     const sunday = addDays(TODAY, -7 * w);
     const gain = 1 + (weeks - w) * 0.0035;

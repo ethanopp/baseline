@@ -333,9 +333,9 @@ Owner's review, 2026-12-29. Where this differs from an earlier line, this sectio
 
 **Cardio: no workouts list, typical range bands, distance this year against last**
 
-- [ ] The Your workouts card is removed from Cardio; Workout History has the workouts.
-- [ ] The resting heart rate and HRV charts show the person's typical range as a band: the middle half (25th to 75th percentile) of the previous 60 days' values, none until there are enough. A draft, in one place.
-- [ ] A chart shows cumulative distance this calendar year against the same days of last year, counting each merged workout once.
+- [x] The Your workouts card is removed from Cardio; Workout History has the workouts.
+- [x] The resting heart rate and HRV charts show the person's typical range as a band: the middle half (25th to 75th percentile) of the previous 60 days' values, none until there are enough. A draft, in one place.
+- [x] A chart shows cumulative distance this calendar year against the same days of last year, counting each merged workout once.
 
 **Strength muscles: training time share and a previous-period volume marker**
 

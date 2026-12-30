@@ -7,13 +7,11 @@ import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import {
   type CardioPage,
-  type CardioRow,
   type EffortWeek,
   cardioFigures,
   cardioLast30Workouts,
   cardioSignalFigures,
   heartRateZones,
-  yourWorkouts,
 } from '../server/analytics/cardio';
 import { effortByMovement } from '../server/analytics/effort-by-movement';
 import { movementList, movementProgress } from '../server/analytics/movements';
@@ -342,27 +340,10 @@ test('on the Strength page a failed read leaves the rest: the movements, the sco
   expect(list).toContain('class="movement-row"');
 });
 
-/** Two 30-minute runs at 0.3 s/m, as the server would send them: one Your workouts row. */
-const run = (id: string, day: string): CardioRow => ({
-  id,
-  source: 'oura',
-  startedAt: `${day}T12:00:00.000Z`,
-  endedAt: `${day}T12:30:00.000Z`,
-  workoutType: 'cardio',
-  name: 'Morning run',
-  kind: 'running',
-  durationS: 1800,
-  distanceM: 6000,
-  avgHr: 140,
-  output: null,
-  hrSeries: null,
-});
-const RUNS = yourWorkouts([run('oura:r1', '2026-12-13'), run('oura:r2', '2026-12-20')], new Map(), () => true);
-
 /** A Cardio page answer, as the server sends it for every type, with nothing in it but what `over` gives. */
 const cardioAnswer = (over: Partial<CardioPage> = {}): CardioPage => ({
   ...cardioFigures([], new Map(), '2026-12-27'),
-  workouts: [],
+  distance: [],
   heartRateZones: heartRateZones([], null, '2026-12-27'),
   effort: null,
   last30: { workouts: cardioLast30Workouts([], new Date(2026, 11, 27, 12)), body: [] },
@@ -388,22 +369,23 @@ const TYPES: CardioPage['filter']['types'] = [
   { key: 'bike', label: 'Bike' },
 ];
 
-test('the Cardio page is three rows: the strip, the fitness trend beside the effort from the same read, then your workouts, zones and body signals', () => {
+test('the Cardio page is three rows: the strip, the fitness trend beside the effort from the same read, then distance, zones and body signals', () => {
   const client = createQueryClient();
-  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ workouts: RUNS, effort: { ranges: [], weeks: [], needsMaxHeartRate: true } }));
+  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ effort: { ranges: [], weeks: [], needsMaxHeartRate: true } }));
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.cardioSignals.queryKey, SIGNALS);
   const html = render(client, <PageView id="cardio" range="90d" report={() => {}} />);
   expect(html).toMatch(
-    /^<div class="cardio-page"><section class="card kpis cardio-strip" aria-label="Last 30 days">.*<div class="cardio-row cardio-middle"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">.*<div class="cardio-row cardio-bottom"><section class="card cardio" aria-label="Your workouts">.*aria-label="Heart rate zones">.*aria-label="Body signals"/,
+    /^<div class="cardio-page"><section class="card kpis cardio-strip" aria-label="Last 30 days">.*<div class="cardio-row cardio-middle"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">.*<div class="cardio-row cardio-bottom"><section class="card cardio" aria-label="Distance this year">.*aria-label="Heart rate zones">.*aria-label="Body signals"/,
   );
   // Every figure of the strip is there, even with no data: a dash.
   for (const label of ['Time', 'Workouts', 'Distance', 'Output', 'Avg heart rate']) expect(html).toContain(`<h3 class="label">${label}</h3>`);
   expect(html).not.toContain('Personal bests');
+  expect(html).not.toContain('Your workouts');
   expect(html).not.toContain('Not filtered by type');
 });
 
-test('the Cardio page leaves out what the server says has nothing to show; the zones card is always there', () => {
+test('the Cardio page leaves out what the server says has nothing to show; the distance and zones cards are always there', () => {
   const client = createQueryClient();
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer());
   client.setQueryData(queries.settings.queryKey, settings);
@@ -411,7 +393,8 @@ test('the Cardio page leaves out what the server says has nothing to show; the z
   const html = render(client, <PageView id="cardio" range="90d" report={() => {}} />);
   expect(html).toContain('aria-label="Fitness trend"');
   expect(html).toContain('aria-label="Heart rate zones"');
-  for (const absent of ['Cardio effort', 'Your workouts', 'Body signals', 'aria-label="Workout type"', '>Body<']) expect(html).not.toContain(absent);
+  expect(html).toContain('No workouts with distance this year, or by this day last year');
+  for (const absent of ['Cardio effort', 'Body signals', 'aria-label="Workout type"', '>Body<']) expect(html).not.toContain(absent);
 });
 
 test("the type filter offers All and the server's types, pressed as the server applied; none with one type", () => {
@@ -453,10 +436,10 @@ test('while a type is chosen, the body figures and the body signals say they are
   expect(runs).toMatch(/aria-label="Body signals">.*Not filtered by type/);
 });
 
-test('the Cardio page shows your workouts in the units of the settings', () => {
+test('the Cardio page shows distance in the units of the settings', () => {
   const client = createQueryClient();
-  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ workouts: RUNS }));
+  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ distance: [{ year: 2026, points: [{ day: '2026-01-01', value: 16_093.44 }] }] }));
   client.setQueryData(queries.cardioSignals.queryKey, null);
   client.setQueryData(queries.settings.queryKey, { ...settings, units: 'lb' });
-  expect(render(client, <PageView id="cardio" range="90d" report={() => {}} />)).toContain('8:03 /mi');
+  expect(render(client, <PageView id="cardio" range="90d" report={() => {}} />)).toContain('10.00 mi');
 });

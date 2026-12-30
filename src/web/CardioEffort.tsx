@@ -7,6 +7,7 @@ import { DATE_AXIS_HEIGHT, DateAxis } from './DateAxis';
 import { Icon } from './Icon';
 import { ShowAllButton, useShortList } from './ShortList';
 import { EffortFigure } from './WorkoutSheet';
+import { RangeBand } from './RangeBand';
 import { formatDay, formatMinutes } from './units';
 
 const STATUS_TEXT: Record<EffortStatus, string> = {
@@ -163,18 +164,6 @@ function EffortChart({
     { keyboard: false },
   );
 
-  // The band breaks where a week has no usual range yet.
-  const bands: number[][] = [];
-  weeks.forEach((w, i) => {
-    const last = bands.at(-1);
-    if (!w.range) return;
-    if (last && last.at(-1) === i - 1) last.push(i);
-    else bands.push([i]);
-  });
-  const bandPoints = (b: number[]) => {
-    const edge = (side: 'low' | 'high') => (i: number) => `${x(i)},${y(weeks[i]?.range?.[side] ?? 0)}`;
-    return [...b.map(edge('high')), ...[...b].reverse().map(edge('low'))].join(' ');
-  };
   const onKey = (i: number) => (e: KeyboardEvent<SVGRectElement>) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
@@ -207,9 +196,7 @@ function EffortChart({
             </text>
           </g>
         ))}
-        {bands.map((b) => (
-          <polygon key={b[0]} className="band" points={bandPoints(b)} />
-        ))}
+        <RangeBand points={weeks.map((w, i) => ({ x: x(i), range: w.range }))} y={y} />
         <path className="line" d={smoothPath(weeks.map((w, i) => [x(i), y(w.effort)]))} />
         <line className="marker" x1={x(selected)} x2={x(selected)} y1={PAD.top} y2={H - PAD.bottom} />
         {week && <circle className="dot" cx={x(selected)} cy={y(week.effort)} r={4} />}

@@ -53,26 +53,23 @@ export function formatMonth(day: string): string {
 /** Metres per mile. Distances are stored in metres and shown in miles alongside pounds, else in km. */
 const M_PER_MILE = 1609.344;
 
-/**
- * A distance in metres for display, to two decimals: miles when weights are in lb, else km, as
- * its number and unit. The one distance formatter.
- */
+/** A distance in metres as a number in the person's unit: miles when weights are in lb, else km. The one conversion for display. */
+export function toDistance(m: number, units: Units): number {
+  return units === 'lb' ? m / M_PER_MILE : m / 1000;
+}
+
+/** A distance already in the person's unit (`toDistance`) for display, to two decimals, as its number and unit. The one distance formatter. */
+export function distanceParts(n: number, units: Units): { value: string; unit: 'mi' | 'km' } {
+  return { value: n.toFixed(2), unit: units === 'lb' ? 'mi' : 'km' };
+}
+
+/** A distance in metres for display, as its number and unit. */
 export function formatDistanceParts(m: number, units: Units): { value: string; unit: 'mi' | 'km' } {
-  return units === 'lb' ? { value: (m / M_PER_MILE).toFixed(2), unit: 'mi' } : { value: (m / 1000).toFixed(2), unit: 'km' };
+  return distanceParts(toDistance(m, units), units);
 }
 
 /** A distance in metres as one string ("5.00 km"), through formatDistanceParts. */
 export function formatDistance(m: number, units: Units): string {
   const { value, unit } = formatDistanceParts(m, units);
   return `${value} ${unit}`;
-}
-
-/**
- * A pace in seconds per metre for display, as minutes and whole seconds per mile when weights are
- * in lb, else per km ("5:12 /km"). The one pace formatter.
- */
-export function formatPace(secondsPerMetre: number, units: Units): string {
-  const [metres, unit] = units === 'lb' ? [M_PER_MILE, 'mi'] : [1000, 'km'];
-  const total = Math.round(secondsPerMetre * metres);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} /${unit}`;
 }

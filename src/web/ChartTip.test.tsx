@@ -36,6 +36,11 @@ describe('trend chart tips', () => {
     expect(trendTips([a], x, y, (n) => `${n.toFixed(1)} kg`).map((t) => t.lines)).toEqual([['5.0 kg'], ['7.0 kg']]);
   });
 
+  test('a day with a usual range says it under its value, the unit once', () => {
+    const banded = { ...a, points: [{ day: '2026-06-01', value: 5, range: { low: 4, high: 6 } }, { day: '2026-06-08', value: 7, range: null }] };
+    expect(trendTips([banded], x, y, (n) => `${n} bpm`, undefined, undefined, String).map((t) => t.lines)).toEqual([['5 bpm', 'Usual 4–6 bpm'], ['7 bpm']]);
+  });
+
   test('a tip shows its title and lines, and is hidden with no point', () => {
     const html = renderToString(<ChartTip point={{ x: 40, y: 20, title: 'Jun 8', lines: ['Run 7%', 'Ride 3%'] }} width={300} />);
     expect(html).toContain('>Jun 8<');
