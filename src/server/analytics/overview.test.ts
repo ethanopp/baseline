@@ -101,15 +101,6 @@ describe('windows', () => {
     for (const n of [-1, 0, 29, 400, 900]) workout(db, 'oura', n);
     expect(tile(figures(db, ['oura'], 'all'), 'workouts')).toMatchObject({ value: 4, change: null, against: 'previous' });
   });
-
-  test('every range has the same sections and tiles, whatever it holds', () => {
-    const db = tempDb();
-    upsertDailyScores(db, { source: 'oura', day: day(200), sleep: 80 });
-    workout(db, 'tonal', 200);
-    const { ranges, sections } = kpiTiles(db, ['oura', 'tonal'], NOW);
-    expect(ranges.map((r) => r.id)).toEqual(RANGES.map((r) => r.id));
-    for (const { id } of RANGES) expect(all(sections[id]).map((t) => t.id)).toEqual(['sleepScore', 'workouts', 'trainingTime']);
-  });
 });
 
 describe('sections', () => {

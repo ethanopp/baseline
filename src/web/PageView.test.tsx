@@ -218,7 +218,10 @@ test('on the Overview the range changes the key figures, the totals and the effo
       { id: 'totals' as const, tiles: [{ ...RESTING, id: 'workouts', label: 'Workouts', unit: 'count' as const, value: values[id] }] },
     ]),
   });
-  client.setQueryData(queries.activity.queryKey, { days: [{ day: '2026-12-27', minutes: 30, level: 2 as const, workouts: [] }] });
+  client.setQueryData(queries.activity.queryKey, {
+    // One day before the 30 days and one in them, so a filtered heatmap would differ.
+    days: ['2026-02-01', '2026-12-27'].map((day) => ({ day, minutes: 30, level: 2 as const, workouts: [] })),
+  });
   client.setQueryData(queries.muscles.queryKey, { reading: null, muscles: [] });
   client.setQueryData(queries.cardioEffort.queryKey, {
     ranges,
@@ -479,6 +482,30 @@ describe('the type filter', () => {
     );
     expect(client.getQueryCache().getAll().map((q) => q.queryKey).filter((k) => k[0] === 'cardio')).toEqual([['cardio', 'bike']]);
   });
+});
+
+test("the Cardio strip and the heart rate zones show the chosen range's own figures", () => {
+  const ranges = cardRanges('2026-12-27');
+  const values = { '30d': 11, '90d': 22, '1y': 33, all: 44 };
+  const client = createQueryClient();
+  client.setQueryData(queries.settings.queryKey, settings);
+  client.setQueryData(queries.cardioSignals.queryKey, null);
+  client.setQueryData(
+    queries.cardio(null).queryKey,
+    cardioAnswer({
+      figures: perRange(ranges, ({ id }) => ({
+        workouts: [{ ...RESTING, id: 'workouts', label: 'Workouts', unit: 'count', value: values[id] }],
+        body: [{ ...RESTING, value: values[id] + 40 }],
+      })),
+      heartRateZones: perRange(ranges, ({ id }) => ({ zones: [], noHeartRateS: values[id] * 60, totalS: values[id] * 60 })),
+    }),
+  );
+  for (const { id } of RANGES) {
+    const html = render(client, <PageView id="cardio" range={id} cardioType={null} report={() => {}} />);
+    const strip = html.slice(html.indexOf('cardio-strip'), html.indexOf('</section>'));
+    expect([...strip.matchAll(/class="kpi-value">(\d+)/g)].map((v) => Number(v[1]))).toEqual([values[id], values[id] + 40]);
+    expect(html).toContain(`${values[id]} min of ${values[id]} min without heart rate`);
+  }
 });
 
 test('while a type is chosen, the body figures and the body signals say they are not filtered by it', () => {
