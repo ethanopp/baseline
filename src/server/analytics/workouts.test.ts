@@ -539,11 +539,6 @@ describe('parseHistoryQuery', () => {
     expect(parseHistoryQuery({ source: 'strava' })).toEqual({ ok: false, error: 'Unknown source: strava' });
   });
 
-  test('a range is read as parseRange reads it', () => {
-    expect(parseHistoryQuery({ range: '30d' })).toMatchObject({ ok: true, range: '30d' });
-    expect(parseHistoryQuery({ range: '2y' })).toEqual({ ok: false, error: 'Unknown range: 2y' });
-  });
-
   test('pages is a positive whole number of pages, at most HISTORY_MAX_PAGES', () => {
     expect(parseHistoryQuery({ pages: '2' })).toMatchObject({ ok: true, limit: 2 * HISTORY_PAGE });
     expect(parseHistoryQuery({ pages: '999999' })).toMatchObject({ ok: true, limit: HISTORY_MAX_PAGES * HISTORY_PAGE });

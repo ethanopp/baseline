@@ -10,7 +10,8 @@
 // their card empty; when Body, Strength or Workout
 // History, at either size, scrolls down or sideways, is narrower than the window less its padding,
 // leaves its bottom empty, or (at 1440x900) has a long list that is not cut by its card, or on a phone
-// has a list that is; when changing what such a list shows leaves it part way down; when, at 390x844, choosing a
+// has a list that is; when changing what such a list shows leaves it part way down; when pressing
+// 30 days leaves Workout History's older workouts listed; when, at 390x844, choosing a
 // movement by press or by Enter does not bring its row, name and whole chart on screen, chart under
 // row, or loses the sort or the focus, or when loading Strength scrolls the page; when an old
 // #movements address does not open the Strength page; when Body's cards are not each a full-width row,
@@ -116,6 +117,8 @@ const ROWS: Record<keyof typeof LOADED, Record<string, string>> = {
 const FILTERED: readonly (keyof typeof LOADED)[] = ['overview', 'body', 'strength', 'cardio', 'workouts'];
 /** Presses a button of the date filter. */
 const rangeButton = (label: string) => `[...document.querySelectorAll('.date-filter button')].find((b) => b.textContent === '${label}').click()`;
+/** Presses Strength in Workout History's type filter. */
+const strengthOnly = `[...document.querySelectorAll('.workouts-filters button')].find((b) => b.textContent === 'Strength').click()`;
 /** Where every card's title sits, in px from the card's left and top edges: a 1 px border and 16 px of padding. */
 const TITLE_AT = 17;
 /** The tallest the tab row may be on a computer, in px: the tabs' own height, so the filter costs the page nothing. */
@@ -760,7 +763,7 @@ async function main(): Promise<number> {
   // A list scrolled to its end opens at its top once its filter, sort or range changes what it shows. A blank
   // page first, as the address alone does not load the page again and would keep the last one's choices.
   for (const { view, name, list, change } of [
-    { view: 'workouts', name: 'Workout History by type', list: '.workout-list', change: `[...document.querySelectorAll('.workouts-filters button')].find((b) => b.textContent === 'Strength').click()` },
+    { view: 'workouts', name: 'Workout History by type', list: '.workout-list', change: strengthOnly },
     { view: 'workouts', name: 'Workout History by range', list: '.workout-list', change: rangeButton('30 days') },
     { view: 'strength', name: 'Strength muscles by range', list: '.muscle-list', change: rangeButton('30 days') },
     { view: 'strength', name: 'Strength movements by name', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
@@ -776,6 +779,21 @@ async function main(): Promise<number> {
     if (from <= 0) failures.push(`${name}: the list does not scroll, so its reset is not checked`);
     if (to !== 0) failures.push(`${name}: the changed list opens ${to} px down`);
   }
+
+  // A date button narrows Workout History's list. Its lifts alone, all of them shown, as the first page of
+  // every type is all within 30 days.
+  await page.send('Page.navigate', { url: 'about:blank' });
+  await open('workouts', ONE_SCREEN.width, ONE_SCREEN.height, false);
+  const rows = `document.querySelectorAll('.workout-list > li').length`;
+  const firstPage = await page.evaluate<number>(rows);
+  await page.evaluate(strengthOnly);
+  await until(page, 'only lifts in Workout History', `[...document.querySelectorAll('.workout-list > li')].every((li) => li.textContent.includes('Full Body Strength'))`);
+  await page.evaluate(`[...document.querySelectorAll('.workouts button')].find((b) => b.textContent === 'Show more').click()`);
+  await until(page, "Workout History's second page", `${rows} > ${firstPage}`);
+  const listed = await page.evaluate<number>(rows);
+  await page.evaluate(rangeButton('30 days'));
+  await until(page, 'Workout History to list fewer workouts once 30 days is pressed', `${rows} < ${listed}`);
+  lines.push(`${'Workout History in 30 days'.padEnd(30)} ${listed} lifts, then ${await page.evaluate<number>(rows)}`);
 
   // On a phone the chosen movement's chart opens under its row, on screen, wherever the row is; the
   // page loads unscrolled. A blank page first, as a reload keeps the old scroll position.
