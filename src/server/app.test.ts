@@ -216,6 +216,53 @@ describe('connecting Tonal with a password', () => {
   });
 });
 
+describe('disconnecting a source', () => {
+  const disconnect = (app: ReturnType<typeof createApp>, id: string) =>
+    app.request(`/api/sources/${id}/disconnect`, { method: 'POST' });
+
+  test('Tonal stops being connected and its workouts leave the pages; its records stay and show again once reconnected', async () => {
+    const db = openDb(tempDir());
+    const app = createApp({ ...ctxFor(db), fetch: fakeTonal().fetch });
+    const signIn = async () => {
+      const init = {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: FAKE_TONAL_USERNAME, password: FAKE_TONAL_PASSWORD }),
+      };
+      expect((await app.request('/api/sources/tonal/connect', init)).status).toBe(200);
+      await syncEnded(app, 'tonal');
+    };
+    const listed = async () => ((await (await app.request('/api/workouts')).json()) as WorkoutHistory).workouts.map((w) => w.id);
+    const stored = () => ['raw_records', 'workout_summaries'].map((t) => db.query(`SELECT * FROM ${t}`).all());
+
+    await signIn();
+    const [workouts, records] = [await listed(), stored()];
+    expect(workouts.length).toBeGreaterThan(0);
+
+    const res = await disconnect(app, 'tonal');
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as SourceStatus[]).find((s) => s.id === 'tonal')?.connected).toBe(false);
+    expect(db.query('SELECT * FROM connections').all()).toEqual([]);
+    expect(await listed()).toEqual([]);
+    expect(stored()).toEqual(records);
+
+    await signIn();
+    expect(await listed()).toEqual(workouts);
+  });
+
+  test('works with its variables missing, and again when already disconnected; an unknown source is 404', async () => {
+    const db = openDb(tempDir());
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('withings', NOW.toISOString());
+    const app = createApp(ctxFor(db));
+    expect((await statusOf(app, 'withings'))?.connected).toBe(true);
+    for (let i = 0; i < 2; i++) {
+      expect((await disconnect(app, 'withings')).status).toBe(200);
+      expect((await statusOf(app, 'withings'))?.connected).toBe(false);
+    }
+    expect((await disconnect(app, 'strava')).status).toBe(404);
+  });
+});
+
 describe('connecting Withings', () => {
   test('the callback answers HEAD and a bare GET with 200, for the registration check', async () => {
     const app = createApp(ctxFor(openDb(tempDir())));
@@ -483,6 +530,16 @@ describe('syncing on demand', () => {
       lastError: null,
       lastSuccessfulSyncAt: NOW.toISOString(),
     });
+  });
+
+  test('a source disconnected during its sync stays disconnected when the sync ends', async () => {
+    const db = openDb(tempDir());
+    const vendor = slowVendor(db);
+    const app = createApp(ctxFor(db));
+    await pressSync(app);
+    expect((await app.request('/api/sources/oura/disconnect', { method: 'POST' })).status).toBe(200);
+    vendor.release();
+    expect(await syncEnded(app, 'oura')).toMatchObject({ syncing: false, connected: false });
   });
 });
 

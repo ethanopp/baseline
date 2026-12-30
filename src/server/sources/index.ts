@@ -42,7 +42,8 @@ export type Credentials = { username: string; password: string };
 
 /**
  * How a source connects: `oauth` sends the person to the vendor and back to the callback
- * (Withings, Oura); `credentials` signs in once from a form in Settings (Tonal, Peloton).
+ * (Withings, Oura); `credentials` signs in once from a form in the source's dialog in Settings
+ * (Tonal, Peloton).
  */
 export type ConnectMethod =
   | {
@@ -124,7 +125,7 @@ export type SourceStatus = {
   available: boolean;
   /** Required variables that are unset or empty; `[]` when not available. */
   missingEnv: string[];
-  /** How the source connects: a link to the vendor, or the credentials form in Settings. */
+  /** How the source connects: a link to the vendor, or the credentials form in its dialog in Settings. */
   connect: ConnectKind;
   connected: boolean;
   /** ISO-8601 finish time of the latest successful sync. */

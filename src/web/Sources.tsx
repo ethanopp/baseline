@@ -1,14 +1,17 @@
 import type { SourceStatus } from '../server/sources';
 import { hoursSince } from '../server/sources/hours';
+import { Icon } from './Icon';
 
 type Props = {
   sources: SourceStatus[];
   onSync: (id: SourceStatus['id']) => void;
+  /** Open the source's dialog, where it connects, reconnects and disconnects. */
+  onSettings: (id: SourceStatus['id']) => void;
   now?: Date;
 };
 
-/** Every source's state with its connect and sync controls; Settings shows it above the sign-in forms. */
-export function SourcesCard({ sources, onSync, now = new Date() }: Props) {
+/** Every source's state, with Sync once it is connected and the button that opens its dialog. */
+export function SourcesCard({ sources, onSync, onSettings, now = new Date() }: Props) {
   const anyConnected = sources.some((s) => s.connected);
   return (
     <section className="card">
@@ -17,7 +20,23 @@ export function SourcesCard({ sources, onSync, now = new Date() }: Props) {
         {sources.map((s) => (
           <li key={s.id}>
             <span>{s.label}</span>
-            <SourceControls source={s} now={now} onSync={onSync} />
+            <span className="controls">
+              <SourceState source={s} now={now} />
+              {s.connected && setupNote(s) === null && (
+                <button type="button" disabled={s.syncing} onClick={() => onSync(s.id)}>
+                  {s.syncing ? 'Syncing…' : 'Sync'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`${s.label} settings`}
+                aria-haspopup="dialog"
+                onClick={() => onSettings(s.id)}
+              >
+                <Icon name="settings" />
+              </button>
+            </span>
           </li>
         ))}
       </ul>
@@ -25,73 +44,26 @@ export function SourcesCard({ sources, onSync, now = new Date() }: Props) {
   );
 }
 
-function SourceControls({
-  source: s,
-  now,
-  onSync,
-}: {
-  source: SourceStatus;
-  now: Date;
-  onSync: Props['onSync'];
-}) {
-  if (!s.available) {
+/** Why a source cannot be connected yet (a later version, missing variables); null when it can. */
+export function setupNote(s: SourceStatus): string | null {
+  if (!s.available) return 'Available in a later version';
+  return s.missingEnv.length > 0 ? `Add ${listNames(s.missingEnv)} to turn on ${s.label}` : null;
+}
+
+/**
+ * A source's state in one note, in its row and its dialog. An error, which is how a source says it
+ * needs reconnecting, shows only while it is connected: one from before a disconnect asks for nothing.
+ */
+export function SourceState({ source: s, now }: { source: SourceStatus; now: Date }) {
+  const setup = setupNote(s);
+  if (setup === null && s.connected && s.lastError) {
     return (
-      <span className="controls">
-        <span className="note">Available in a later version</span>
-        <button type="button" disabled>
-          Connect
-        </button>
+      <span className="note failed" role="alert">
+        {s.lastError}
       </span>
     );
   }
-  if (s.missingEnv.length > 0) {
-    return (
-      <span className="controls">
-        <span className="note">
-          Add {listNames(s.missingEnv)} to turn on {s.label}
-        </span>
-        <button type="button" disabled>
-          Connect
-        </button>
-      </span>
-    );
-  }
-  // A source that signs in with a password connects and reconnects from its form below this card.
-  const signsIn = s.connect?.kind === 'credentials';
-  const connectHref = `/api/sources/${s.id}/connect`;
-  if (!s.connected) {
-    return (
-      <span className="controls">
-        {signsIn ? (
-          <span className="note">Sign in below</span>
-        ) : (
-          <a className="button" href={connectHref}>
-            Connect
-          </a>
-        )}
-      </span>
-    );
-  }
-  return (
-    <span className="controls">
-      {s.lastError ? (
-        <span className="note failed" role="alert">
-          {s.lastError}
-        </span>
-      ) : (
-        <span className="note">{freshness(s.lastSuccessfulSyncAt, now)}</span>
-      )}
-      {/* Connecting again replaces the saved tokens, e.g. after the vendor rejects them. */}
-      {!signsIn && (
-        <a className="link" href={connectHref}>
-          Reconnect
-        </a>
-      )}
-      <button type="button" disabled={s.syncing} onClick={() => onSync(s.id)}>
-        {s.syncing ? 'Syncing…' : 'Sync'}
-      </button>
-    </span>
-  );
+  return <span className="note">{setup ?? (s.connected ? freshness(s.lastSuccessfulSyncAt, now) : 'Not connected')}</span>;
 }
 
 function freshness(lastSuccessfulSyncAt: string | null, now: Date): string {

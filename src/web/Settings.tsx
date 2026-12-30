@@ -1,16 +1,26 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { MeasureId } from '../server/analytics/measures';
 import type { MuscleNames } from '../server/muscles';
 import { type MaxHeartRate, type Settings, UNITS, type Units } from '../server/settings';
 import type { Credentials, SourceId, SourceStatus } from '../server/sources';
-import { beforeSave, connectWithCredentials, queries, refreshData, saveMeasureOrder, saveSettings, startSync } from './api';
-import { ConnectForm } from './ConnectForm';
+import {
+  beforeSave,
+  connectWithCredentials,
+  disconnectSource,
+  queries,
+  refreshData,
+  saveMeasureOrder,
+  saveSettings,
+  showStatuses,
+  startSync,
+} from './api';
 import { HeartRateSetting } from './HeartRateSetting';
 import { Loaded } from './Loaded';
 import { MeasureSources } from './MeasureSources';
 import { MuscleNamesSetting } from './MuscleNamesSetting';
 import type { Report } from './PageView';
+import { SourceDialog, type UnderWay } from './SourceDialog';
 import { SourcesCard } from './Sources';
 import { WorkoutTypesSetting } from './WorkoutTypesSetting';
 
@@ -26,7 +36,12 @@ export function SettingsView({ report }: { report: Report }) {
   const muscleNames = useQuery(queries.muscleNames);
   const measureSources = useQuery(queries.measureSources);
   const [saving, setSaving] = useState(false);
-  const [connecting, setConnecting] = useState(false);
+  // The source whose dialog is open; the ref is for an answer that arrives after it was closed or changed.
+  const [open, setOpen] = useState<SourceId | null>(null);
+  const openNow = useRef<SourceId | null>(null);
+  const [underWay, setUnderWay] = useState<UnderWay | null>(null);
+  // Why the dialog's last action failed, shown inside it (the page's error is behind it).
+  const [dialogError, setDialogError] = useState<string | null>(null);
 
   // The screen shows only what the server returned; a failed save keeps the previous choice. Every
   // figure reads the settings on request, so re-reading once they are saved is all it takes.
@@ -58,37 +73,65 @@ export function SettingsView({ report }: { report: Report }) {
       'Your choice',
     );
 
-  // The sync starts in the background; the statuses returned say so, and are followed until it ends.
-  const connect = async (id: SourceId, creds: Credentials) => {
-    setConnecting(true);
+  const showDialog = (id: SourceId | null) => {
+    openNow.current = id;
+    setOpen(id);
+    setDialogError(null);
+  };
+
+  // A connect or disconnect from a source's dialog: the row shows the result, so the dialog closes;
+  // a failure stays in it, or goes to the page once the dialog is no longer that source's. After a
+  // connect the sync starts in the background; the statuses returned say so and are followed.
+  const act = async (now: UnderWay, request: () => Promise<SourceStatus[]>) => {
+    setUnderWay(now);
+    setDialogError(null);
     try {
-      client.setQueryData(queries.sources.queryKey, await connectWithCredentials(id, creds));
+      await showStatuses(client, await request());
       report(null);
+      if (openNow.current === now.id) showDialog(null);
     } catch (err) {
-      report({ title: 'Could not connect', message: String(err) });
+      const title = `Could not ${now.action}`;
+      if (openNow.current === now.id) setDialogError(`${title}: ${String(err)}`);
+      else report({ title, message: String(err) });
     } finally {
-      setConnecting(false);
+      setUnderWay(null);
     }
   };
+  const connect = (id: SourceId, creds: Credentials) =>
+    act({ id, action: 'connect' }, () => connectWithCredentials(id, creds));
+  const disconnect = (id: SourceId) => act({ id, action: 'disconnect' }, () => disconnectSource(id));
 
   // Starts the run (or joins the one under way); the statuses it returns say so and are followed.
   const sync = async (id: SourceId) => {
     try {
-      client.setQueryData(queries.sources.queryKey, await startSync(id));
+      await showStatuses(client, await startSync(id));
     } catch (err) {
       report({ title: 'Sync failed', message: `The sync could not start: ${String(err)}` });
     }
   };
 
-  // Every source connects and syncs here: OAuth sources from the Sources card, password sources
-  // from their forms below it.
+  // Every source syncs from its row in the Sources card, and connects and disconnects in its dialog.
   return (
     <>
       <Loaded label="Sources" results={[sources]}>
-        {(s) => <SourcesCard sources={s} onSync={(id) => void sync(id)} />}
-      </Loaded>
-      <Loaded label="Connect" results={[sources]}>
-        {(s) => <ConnectForms sources={s} connecting={connecting} onConnect={connect} />}
+        {(statuses) => {
+          const source = statuses.find((s) => s.id === open);
+          return (
+            <>
+              <SourcesCard sources={statuses} onSync={(id) => void sync(id)} onSettings={showDialog} />
+              {source && (
+                <SourceDialog
+                  source={source}
+                  underWay={underWay}
+                  error={dialogError}
+                  onConnect={(creds) => connect(source.id, creds)}
+                  onDisconnect={() => void disconnect(source.id)}
+                  onClose={() => showDialog(null)}
+                />
+              )}
+            </>
+          );
+        }}
       </Loaded>
       <Loaded label="Units" results={[settings]}>
         {(s) => <UnitsSetting units={s.units} saving={saving} onChoose={(u) => void chooseUnits(u)} />}
@@ -115,29 +158,6 @@ export function SettingsView({ report }: { report: Report }) {
         {(section) => <MeasureSources section={section} saving={saving} onReorder={(id, o) => void reorder(id, o)} />}
       </Loaded>
     </>
-  );
-}
-
-/** The sign-in forms of the sources that connect with a password, below the Sources card. */
-export function ConnectForms({
-  sources,
-  connecting,
-  onConnect,
-}: {
-  sources: SourceStatus[];
-  connecting: boolean;
-  onConnect: (id: SourceId, creds: Credentials) => Promise<unknown>;
-}) {
-  return sources.map((s) =>
-    s.connect?.kind === 'credentials' && s.missingEnv.length === 0 ? (
-      <ConnectForm
-        key={s.id}
-        source={s}
-        notice={s.connect.notice}
-        connecting={connecting}
-        onConnect={(creds) => onConnect(s.id, creds)}
-      />
-    ) : null,
   );
 }
 

@@ -16,6 +16,7 @@ import { movementList, movementProgress, parseMovementRange } from './analytics/
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
 import { parseSettingsPatch, readSettings, writeSettings } from './settings';
 import { ADAPTERS, SOURCES, type SourceContext, type SourceId, sourceStatuses } from './sources';
+import { removeConnection } from './sources/tokens';
 import { syncSource } from './sync';
 
 /** The most weight readings the screen shows. */
@@ -109,6 +110,15 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
     const id = sourceId(c.req.param('id'));
     if (!id || !ADAPTERS[id]) return c.notFound();
     void syncSource(ctx, id);
+    return c.json(sourceStatuses(db, env));
+  });
+
+  // Forget a source's connection, however it was made; its stored records stay, hidden until it is
+  // connected again. A source that is not connected stays so.
+  app.post('/api/sources/:id/disconnect', (c) => {
+    const id = sourceId(c.req.param('id'));
+    if (!id || !ADAPTERS[id]) return c.notFound();
+    removeConnection(db, id);
     return c.json(sourceStatuses(db, env));
   });
 

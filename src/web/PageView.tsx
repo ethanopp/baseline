@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { RangeId } from '../server/analytics/ranges';
 import type { WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
@@ -237,11 +237,11 @@ function CardioView({ range }: { range: RangeId }) {
 }
 
 /**
- * A workout's sheet, opened by id from any card (Workout History, the Overview's heatmap): `open` loads it, and `sheet` renders it in the person's units (nothing when
- * none is open), paging through `pages` when the open workout is one of several. Closing gives focus
- * back to what opened it. A split or merge chosen in it closes it and re-reads the page's data, so
- * the pages are read afresh; a refused one says why inside the sheet and re-reads it, and one that no
- * longer exists closes, the page saying so.
+ * A workout's sheet, opened by id from any card (Workout History, the Overview's heatmap): `open`
+ * loads it, and `sheet` renders it in the person's units (nothing when none is open), paging through
+ * `pages` when the open workout is one of several. A split or merge chosen in it closes it and
+ * re-reads the page's data, so the pages are read afresh; a refused one says why inside the sheet and
+ * re-reads it, and one that no longer exists closes, the page saying so.
  */
 function useWorkoutSheet(report: Report): {
   open: (id: string) => void;
@@ -255,15 +255,7 @@ function useWorkoutSheet(report: Report): {
   const [sheetError, setSheetError] = useState<string | null>(null);
   // The arrow the open workout was paged to by, which takes focus in it; null when opened from a card.
   const [arrivedBy, setArrivedBy] = useState<'prev' | 'next' | null>(null);
-  // What had focus when the sheet opened, given it back on close.
-  const opener = useRef<HTMLElement | null>(null);
-
-  // Closing, by the person or after a saved choice, gives focus back to what opened the sheet,
-  // without moving the page.
-  const close = () => {
-    setSheet(null);
-    if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
-  };
+  const close = () => setSheet(null);
 
   const gone = { title: 'Could not load', message: 'That workout is no longer listed; the list has been re-read.' };
 
@@ -310,7 +302,6 @@ function useWorkoutSheet(report: Report): {
 
   return {
     open: (id) => {
-      if (!sheet) opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setArrivedBy(null);
       void openWorkout(id);
     },

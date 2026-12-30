@@ -97,6 +97,11 @@ export function startSync(id: SourceId, fetchImpl: typeof fetch = fetch): Promis
   return getJson<SourceStatus[]>(`/api/sources/${id}/sync`, { method: 'POST' }, fetchImpl);
 }
 
+/** Forget a source's connection, keeping its stored records; resolves to every source's status. */
+export function disconnectSource(id: SourceId, fetchImpl: typeof fetch = fetch): Promise<SourceStatus[]> {
+  return getJson<SourceStatus[]>(`/api/sources/${id}/disconnect`, { method: 'POST' }, fetchImpl);
+}
+
 /** What Workout History asks for: one type or all, one source or all, and how many pages of the newest. */
 export type HistoryQuery = { type: WorkoutType | null; source: SourceId | null; pages: number };
 
@@ -180,6 +185,12 @@ export const FORM_KEYS = [
 /** Before a save: drop the form reads under way, so what the save returns is not overwritten by older answers. */
 export async function beforeSave(client: QueryClient): Promise<void> {
   await Promise.all(FORM_KEYS.map((queryKey) => client.cancelQueries({ queryKey })));
+}
+
+/** Show the statuses an action returned, dropping a read under way that began before it. */
+export async function showStatuses(client: QueryClient, statuses: SourceStatus[]): Promise<void> {
+  await client.cancelQueries({ queryKey: queries.sources.queryKey });
+  client.setQueryData(queries.sources.queryKey, statuses);
 }
 
 /**

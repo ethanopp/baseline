@@ -7,7 +7,9 @@ import type { SourceContext } from './index';
  * supplies only its own token request; its errors stay inside that request. A refresh the vendor
  * refused for good (the request throws `SignInRefused`) makes the owner forget both tokens, so
  * later runs stop before calling the vendor until the person connects again; the connection row
- * stays, so the source still shows as connected, with its error and the Reconnect link.
+ * stays, so the source still shows as connected, with its error, until the person reconnects or
+ * disconnects. Disconnecting removes the row and nothing else: every record stored from the source
+ * stays, hidden while it is not connected.
  */
 
 /** Refresh an access token this long before it expires. */
@@ -42,6 +44,14 @@ export function saveConnection(db: Database, source: string, tokens: TokenSet, n
     userId: tokens.vendorUserId ?? null,
     scope: tokens.scope ?? null,
   });
+}
+
+/**
+ * Forget a source's connection with its tokens. A sync under way cannot bring it back: a refresh
+ * only updates a row that is there.
+ */
+export function removeConnection(db: Database, source: string): void {
+  db.query('DELETE FROM connections WHERE source = ?').run(source);
 }
 
 /** Thrown by a refresh request when the vendor will not accept the saved sign-in again. */

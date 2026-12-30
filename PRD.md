@@ -356,9 +356,9 @@ Owner's request, 2026-12-30. Where this differs from an earlier line, this secti
 
 **Settings: each source has a settings button that opens its connection dialog**
 
-- [ ] Every row in Settings' Sources card has a settings icon button that opens a dialog for that source, with connect, reconnect and disconnect as that source allows.
-- [ ] Peloton's and Tonal's username and password are entered in that dialog; the always-visible connect and reconnect cards are removed. A row still shows when a source needs reconnecting. The password is handled as it is today.
-- [ ] The dialog works by keyboard and on a phone, and the page behind it does not scroll.
+- [x] Every row in Settings' Sources card has a settings icon button that opens a dialog for that source, with connect, reconnect and disconnect as that source allows.
+- [x] Peloton's and Tonal's username and password are entered in that dialog; the always-visible connect and reconnect cards are removed. A row still shows when a source needs reconnecting. The password is handled as it is today.
+- [x] The dialog works by keyboard and on a phone, and the page behind it does not scroll.
 
 **Workout History: the date filter narrows the list**
 
