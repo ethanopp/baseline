@@ -4,7 +4,7 @@ import { DEFAULT_RANGE, type RangeId } from '../server/analytics/ranges';
 import { queries } from './api';
 import { DateFilter } from './DateFilter';
 import { PAGES, tabsFor, viewFor } from './pages';
-import { type PageError, PageView, useDatedCharts } from './PageView';
+import { type PageError, PageView, useDateFilter } from './PageView';
 import { SettingsView } from './Settings';
 import { Shell } from './Shell';
 
@@ -62,11 +62,11 @@ function Screen() {
   // Until then the address's page is taken at its word, so a reload asks only for that page's data.
   const known = sources.data !== undefined && workoutTypes.data !== undefined;
   const view = viewFor(hash, known ? tabs : PAGES);
-  const dated = useDatedCharts(view);
+  const filtered = useDateFilter(view);
 
   return (
     <main className={view === 'settings' ? 'page' : 'page wide'}>
-      <Shell tabs={tabs} view={view} filter={dated && <DateFilter range={range} onRange={setRange} />}>
+      <Shell tabs={tabs} view={view} filter={filtered && <DateFilter range={range} onRange={setRange} />}>
         {connectError !== null && (
           <section className="card error" role="alert">
             <h2 className="label">Could not connect</h2>

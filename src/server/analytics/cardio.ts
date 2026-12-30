@@ -27,7 +27,7 @@ import {
   type Reading,
   workoutFigure,
 } from './overview';
-import { type CardRange, cardRanges, RANGES, type RangeId, rangeSince } from './ranges';
+import { type CardRange, cardRanges, type RangeId, rangeSince } from './ranges';
 import { changeOver } from './strength';
 import { countedWorkouts, workoutKinds } from './workout-records';
 
@@ -494,7 +494,7 @@ export function distanceByYear(rows: readonly CardioRow[], today: string): Dista
  * `workoutZones` added up.
  */
 export function heartRateZones(rows: readonly CardioRow[], maxHeartRate: MaxHeartRate | null, today: string): HeartRateZones {
-  const since = rangeSince(today, RANGES.find((r) => r.id === '30d') ?? RANGES[0]) ?? today;
+  const since = rangeSince(today, '30d') ?? today;
   const each = rows.filter((r) => dayOf(r) >= since && dayOf(r) <= today).map((r) => workoutZones(r, maxHeartRate));
   const sum = (read: (z: ZoneTime) => number) => each.reduce((a, z) => a + read(z), 0);
   return {

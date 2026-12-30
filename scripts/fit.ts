@@ -30,7 +30,7 @@
 // 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the heatmap's
 // Last 30 days is not level with its title, a trend or line chart has no dates under it, or dates that
 // overlap or leave it (at the default range or All time), or the date filter is not at the right of the
-// tab row (under it on a phone), makes that row taller, or shows on a page with nothing dated; or when
+// tab row (under it on a phone), makes that row taller, or shows on a page where nothing follows it; or when
 // a ride's sheet, at 1440x900, 2000x1650 or 390 px, does not show its five heart rate zones, or it or
 // the page scrolls sideways.
 // `--shots=DIR` also saves a screenshot of each view there.
@@ -112,8 +112,8 @@ const ROWS: Record<keyof typeof LOADED, Record<string, string>> = {
   settings: {},
 };
 
-/** The pages whose tab row has the date filter: those with a chart of dated values. */
-const DATED: readonly (keyof typeof LOADED)[] = ['overview', 'body', 'strength', 'cardio'];
+/** The pages whose tab row has the date filter: those with a chart of dated values, and Workout History, whose list it narrows. */
+const FILTERED: readonly (keyof typeof LOADED)[] = ['overview', 'body', 'strength', 'cardio', 'workouts'];
 /** Presses a button of the date filter. */
 const rangeButton = (label: string) => `[...document.querySelectorAll('.date-filter button')].find((b) => b.textContent === '${label}').click()`;
 /** Where every card's title sits, in px from the card's left and top edges: a 1 px border and 16 px of padding. */
@@ -275,7 +275,7 @@ async function main(): Promise<number> {
 
   /**
    * Fails unless the open page's date filter ends at the content's right edge, on the tabs' row on a
-   * computer and directly under them on a phone (or is absent where nothing is dated); every card's
+   * computer and directly under them on a phone (or is absent where nothing follows it); every card's
    * title sits TITLE_AT from its card's corner (a card inside another, a phone's inline progression, is
    * part of that one); and the heatmap's Last 30 days is level with its title.
    */
@@ -311,8 +311,8 @@ async function main(): Promise<number> {
     if (r.titles.length === 0) failures.push(`${name}: no card has a title, so where they sit is not checked`);
     if (r.level && !mobile && Math.abs(r.level[0] - r.level[1]) > 1) failures.push(`${name}: the heatmap's Last 30 days is not level with its title (${r.level.join(' and ')})`);
     if (!mobile && r.row > TABS_ROW) failures.push(`${name}: the tab row is ${r.row} px tall`);
-    if (!DATED.includes(current)) {
-      if (r.filter) failures.push(`${name}: has a date filter and nothing dated`);
+    if (!FILTERED.includes(current)) {
+      if (r.filter) failures.push(`${name}: has a date filter and nothing that follows it`);
       return;
     }
     if (!r.filter) {
@@ -723,7 +723,7 @@ async function main(): Promise<number> {
 
   // The one date filter, every card's title in one place and dates under every line chart.
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
-    for (const view of [...DATED, 'workouts', 'settings'] as const) {
+    for (const view of [...FILTERED, 'settings'] as const) {
       const name = `${view} ${width}x${height}`;
       await open(view, width, height, mobile);
       await Bun.sleep(300);
@@ -732,7 +732,8 @@ async function main(): Promise<number> {
         await shot(`${width}x${height}`);
         continue;
       }
-      if (!DATED.includes(view)) continue;
+      // Its list has no chart to date.
+      if (view === 'workouts') continue;
       await dateLabels(name);
       await shot(`${width}x${height}-all-time`);
     }
@@ -756,12 +757,15 @@ async function main(): Promise<number> {
   lines.push(`${'Workout History list'.padEnd(30)} at 200, behind the sheet and once closed ${[...new Set(kept)].join('/')}`);
   if (kept.some((y) => y !== 200)) failures.push('Workout History: the list moves behind the workout sheet');
 
-  // A list scrolled to its end opens at its top once its filter, sort or range changes what it shows.
+  // A list scrolled to its end opens at its top once its filter, sort or range changes what it shows. A blank
+  // page first, as the address alone does not load the page again and would keep the last one's choices.
   for (const { view, name, list, change } of [
     { view: 'workouts', name: 'Workout History by type', list: '.workout-list', change: `[...document.querySelectorAll('.workouts-filters button')].find((b) => b.textContent === 'Strength').click()` },
+    { view: 'workouts', name: 'Workout History by range', list: '.workout-list', change: rangeButton('30 days') },
     { view: 'strength', name: 'Strength muscles by range', list: '.muscle-list', change: rangeButton('30 days') },
     { view: 'strength', name: 'Strength movements by name', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
   ] as const) {
+    await page.send('Page.navigate', { url: 'about:blank' });
     await open(view, ONE_SCREEN.width, ONE_SCREEN.height, false);
     const from = await page.evaluate<number>(`(() => { const el = document.querySelector('${list}'); el.scrollTop = el.scrollHeight; return el.scrollTop; })()`);
     await page.evaluate(change);

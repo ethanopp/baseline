@@ -1,8 +1,9 @@
 import { type CardRange, RANGES, type RangeId } from '../server/analytics/ranges';
 
 /**
- * The page's one date filter, on the tab row: every dated chart of the page shows this range
- * (`Screen` in App.tsx holds the choice). Figures for today, the last 30 days and the year heatmap do not follow it.
+ * The page's one date filter, on the tab row: every dated chart of the page shows this range, and
+ * Workout History lists only its workouts (`Screen` in App.tsx holds the choice). Figures for today,
+ * the last 30 days and the year heatmap do not follow it.
  */
 export function DateFilter({ range, onRange }: { range: RangeId; onRange: (id: RangeId) => void }) {
   return (

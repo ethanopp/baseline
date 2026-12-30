@@ -1,3 +1,4 @@
+import { RANGES, type RangeId } from '../server/analytics/ranges';
 import type { HistoryWorkout, WorkoutHistory } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
 import type { SourceId } from '../server/sources';
@@ -77,9 +78,9 @@ function Filter<T extends string>({
 }
 
 /**
- * Workout History: every connected training source's workouts, newest first, filterable by type,
- * and by source once two or more record workouts. A workout's name opens its sheet when the
- * server says it has one (`opens`). Each row lists its sources stacked: the main source first, the
+ * Workout History: every connected training source's workouts in the page's date range, newest
+ * first, filterable by type, and by source once two or more record workouts. A workout's name opens
+ * its sheet when the server says it has one (`opens`). Each row lists its sources stacked: the main source first, the
  * others with what they supplied, imported copies marked (the labels come from the server). Built only from
  * the common workout records and the sources the server sends, so a new source needs no change here.
  */
@@ -89,6 +90,7 @@ export function WorkoutHistoryCard({
   onType,
   source,
   onSource,
+  range,
   onMore,
   loading,
   units,
@@ -99,6 +101,8 @@ export function WorkoutHistoryCard({
   onType: (t: WorkoutType | null) => void;
   source: SourceId | null;
   onSource: (s: SourceId | null) => void;
+  /** The page's date filter, which the server has narrowed the list by; the empty message names it. */
+  range: RangeId;
   onMore: () => void;
   loading: boolean;
   units: Units;
@@ -106,7 +110,13 @@ export function WorkoutHistoryCard({
 }) {
   const sources = history?.sources ?? [];
   const sourceLabel = sources.find((s) => s.id === source)?.label;
-  const filtered = [type && TYPE_LABELS[type].toLowerCase(), 'workouts', sourceLabel && `from ${sourceLabel}`];
+  const period = RANGES.find((r) => r.id === range && r.days !== null)?.label.toLowerCase();
+  const filtered = [
+    type && TYPE_LABELS[type].toLowerCase(),
+    'workouts',
+    sourceLabel && `from ${sourceLabel}`,
+    period && `in the last ${period}`,
+  ];
   return (
     <section className="card workouts fill-height" aria-label="Workout History">
       <div className="card-head">
@@ -123,10 +133,10 @@ export function WorkoutHistoryCard({
       </div>
       {history &&
         (history.workouts.length === 0 ? (
-          <p className="note">{type || sourceLabel ? `No ${filtered.filter(Boolean).join(' ')}` : 'No workouts yet'}</p>
+          <p className="note">{type || sourceLabel || period ? `No ${filtered.filter(Boolean).join(' ')}` : 'No workouts yet'}</p>
         ) : (
           // Keyed by the filters, so a changed list opens at its top; "Show more" keeps its place.
-          <ul key={`${type}/${source}`} className="workout-list fill-scroll">
+          <ul key={`${type}/${source}/${range}`} className="workout-list fill-scroll">
             {history.workouts.map((w) => (
               <Row key={w.id} w={w} units={units} onOpen={onOpen} />
             ))}
