@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type WorkoutSummary, localDate, openDb, upsertDailyScores, upsertWorkoutSummary } from '../db';
 import { writeSettings } from '../settings';
-import { changeBetween, type KpiSection, kpiTiles, percentChange } from './overview';
+import type { SourceId } from '../sources';
+import { changeBetween, changeOver, type KpiSection, kpiTiles, percentChange } from './overview';
+import { RANGES, type RangeId } from './ranges';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -76,21 +78,35 @@ function workout(
   });
 }
 
+/** One range's sections. */
+const figures = (db: Database, connected: SourceId[], range: RangeId = '30d') => kpiTiles(db, connected, NOW).sections[range];
 const all = (sections: KpiSection[]) => sections.flatMap((s) => s.tiles);
 const tile = (sections: KpiSection[], id: string) => all(sections).find((t) => t.id === id);
 
 describe('windows', () => {
-  test('29 days ago is the current window; 30 days ago is the previous one; 60 is in neither', () => {
+  test.each(RANGES.flatMap((r) => (r.days === null ? [] : [[r.id, r.days] as const])))(
+    '%s: a total covers its first day to today and compares with the same length before, to the day',
+    (range, days) => {
+      const db = tempDb();
+      // Today, tomorrow (in neither), and the two ends of the range, of the period before it and of what is older.
+      for (const n of [-1, 0, days - 1, days, days + 1, 2 * days - 1, 2 * days]) workout(db, 'oura', n);
+      // 2 against the 3 before.
+      expect(tile(figures(db, ['oura'], range), 'workouts')).toMatchObject({ value: 2, change: -33, against: 'previous' });
+      expect(tile(figures(db, ['oura'], range), 'trainingTime')).toMatchObject({ value: 3600, change: -33 });
+    },
+  );
+
+  test('all time adds up everything to today and compares with nothing', () => {
     const db = tempDb();
-    for (const n of [0, 29, 30, 59, 60]) workout(db, 'oura', n);
-    expect(tile(kpiTiles(db, ['oura'], NOW), 'workouts')).toMatchObject({ value: 2, change: 0, against: 'previous' });
+    for (const n of [-1, 0, 29, 400, 900]) workout(db, 'oura', n);
+    expect(tile(figures(db, ['oura'], 'all'), 'workouts')).toMatchObject({ value: 4, change: null, against: 'previous' });
   });
 });
 
 describe('sections', () => {
-  const shape = (sections: KpiSection[]) => sections.map((s) => [s.id, s.label, s.tiles.map((t) => t.id)]);
+  const shape = (sections: KpiSection[]) => sections.map((s) => [s.id, s.tiles.map((t) => t.id)]);
 
-  test('Latest holds the readings and Last 30 days the totals, in that order', () => {
+  test('latest holds the readings and totals the workouts, in that order', () => {
     const db = tempDb();
     upsertDailyScores(db, { source: 'oura', day: day(1), sleep: 80, readiness: 70, activity: 75 });
     weigh(db, 'withings', 1, 80_000);
@@ -98,34 +114,34 @@ describe('sections', () => {
       noon(1).toISOString(),
     );
     workout(db, 'oura', 1);
-    expect(shape(kpiTiles(db, ['oura', 'withings'], NOW))).toEqual([
-      ['latest', 'Latest', ['sleepScore', 'readiness', 'activityScore', 'weight', 'bodyFat']],
-      ['last30', 'Last 30 days', ['workouts', 'trainingTime']],
+    expect(shape(figures(db, ['oura', 'withings']))).toEqual([
+      ['latest', ['sleepScore', 'readiness', 'activityScore', 'weight', 'bodyFat']],
+      ['totals', ['workouts', 'trainingTime']],
     ]);
   });
 
   test('a section with no tiles is left out', () => {
     const scores = tempDb();
     upsertDailyScores(scores, { source: 'oura', day: day(1), sleep: 80 });
-    expect(shape(kpiTiles(scores, ['oura'], NOW))).toEqual([['latest', 'Latest', ['sleepScore']]]);
+    expect(shape(figures(scores, ['oura']))).toEqual([['latest', ['sleepScore']]]);
     const workouts = tempDb();
     workout(workouts, 'tonal', 1);
-    expect(shape(kpiTiles(workouts, ['tonal'], NOW))).toEqual([['last30', 'Last 30 days', ['workouts', 'trainingTime']]]);
-    expect(kpiTiles(tempDb(), ['oura', 'tonal'], NOW)).toEqual([]);
+    expect(shape(figures(workouts, ['tonal']))).toEqual([['totals', ['workouts', 'trainingTime']]]);
+    expect(figures(tempDb(), ['oura', 'tonal'])).toEqual([]);
   });
 });
 
 describe('body composition', () => {
   const COMPOSITION = ['bodyFat', 'muscleMass', 'boneMass'];
 
-  test('fat, muscle and bone each get a tile after weight, against their previous reading', () => {
+  test('fat, muscle and bone each get a tile after weight, against the last reading before the range', () => {
     const db = tempDb();
     weigh(db, 'withings', 0, 80_000);
     measure(db, 6, 0, 205);
     measure(db, 76, 40, 350);
     measure(db, 76, 0, 352);
     measure(db, 88, 0, 31);
-    const tiles = kpiTiles(db, ['withings'], NOW);
+    const tiles = figures(db, ['withings']);
     expect(tiles[0]?.tiles.map((t) => t.id)).toEqual(['weight', ...COMPOSITION]);
     expect(tile(tiles, 'bodyFat')).toMatchObject({ label: 'Body fat', unit: 'percent', value: 20.5, change: null });
     expect(tile(tiles, 'muscleMass')).toMatchObject({ label: 'Muscle mass', unit: 'kg', value: 35.2, change: 1, changeUnit: 'percent', tone: 'normal' });
@@ -136,7 +152,7 @@ describe('body composition', () => {
     const db = tempDb();
     measure(db, 6, 35, 210);
     measure(db, 6, 5, 205);
-    expect(tile(kpiTiles(db, ['withings'], NOW), 'bodyFat')).toMatchObject({
+    expect(tile(figures(db, ['withings']), 'bodyFat')).toMatchObject({
       value: 20.5,
       change: -0.5,
       changeUnit: 'points',
@@ -147,25 +163,54 @@ describe('body composition', () => {
   test('a scale that reports only weight, or Withings not connected, gives no composition tiles', () => {
     const weightOnly = tempDb();
     weigh(weightOnly, 'withings', 0, 80_000);
-    expect(all(kpiTiles(weightOnly, ['withings'], NOW)).map((t) => t.id)).toEqual(['weight']);
+    expect(all(figures(weightOnly, ['withings'])).map((t) => t.id)).toEqual(['weight']);
     const disconnected = tempDb();
     weigh(disconnected, 'withings', 0, 80_000);
     measure(disconnected, 6, 0, 205);
     measure(disconnected, 76, 0, 352);
     measure(disconnected, 88, 0, 31);
-    expect(kpiTiles(disconnected, ['oura', 'tonal', 'peloton'], NOW)).toEqual([]);
+    expect(figures(disconnected, ['oura', 'tonal', 'peloton'])).toEqual([]);
   });
 });
 
 describe('scores', () => {
-  test('a score shows its newest day, and its change is against its 30-day average', () => {
+  const changes = (db: Database, connected: SourceId[], id: string) =>
+    RANGES.map((r) => {
+      const t = tile(figures(db, connected, r.id), id);
+      return [r.id, t?.value, t?.change];
+    });
+
+  test('a score shows its newest day in every range, and its change since the last reading before the range', () => {
     const db = tempDb();
-    upsertDailyScores(db, { source: 'oura', day: day(3), readiness: 84 });
-    upsertDailyScores(db, { source: 'oura', day: day(0), readiness: 68 });
-    // The previous window plays no part in a score's change.
-    upsertDailyScores(db, { source: 'oura', day: day(35), readiness: 20 });
-    // Newest 68 against a mean of 76.
-    expect(tile(kpiTiles(db, ['oura'], NOW), 'readiness')).toMatchObject({ value: 68, change: -11, against: 'average' });
+    for (const [n, readiness] of [[500, 50], [200, 60], [40, 75], [20, 90], [0, 72]] as const) {
+      upsertDailyScores(db, { source: 'oura', day: day(n), readiness });
+    }
+    expect(changes(db, ['oura'], 'readiness')).toEqual([
+      ['30d', 72, -4],
+      ['90d', 72, 20],
+      ['1y', 72, 44],
+      ['all', 72, 44],
+    ]);
+    expect(tile(figures(db, ['oura']), 'readiness')?.against).toBe('start');
+  });
+
+  test('body fat changes in points; a day weighed twice counts once, by its newest reading, as on the Body page', () => {
+    const db = tempDb();
+    measure(db, 6, 100, 230);
+    measure(db, 6, 50, 220);
+    measure(db, 6, 0, 205);
+    weigh(db, 'withings', 0, 80_000);
+    db.query("INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES ('withings', 'again', 1, ?, 79000, -3)").run(
+      new Date(noon(0).getTime() + 3_600_000).toISOString(),
+    );
+    expect(changes(db, ['withings'], 'bodyFat')).toEqual([
+      ['30d', 20.5, -1.5],
+      ['90d', 20.5, -2.5],
+      ['1y', 20.5, -2.5],
+      ['all', 20.5, -2.5],
+    ]);
+    // One day weighed: nothing to compare.
+    expect(changes(db, ['withings'], 'weight').map((c) => c.slice(1))).toEqual(Array(4).fill([79, null]));
   });
 });
 
@@ -180,17 +225,37 @@ describe('winner and tag', () => {
     const db = tempDb();
     sleepBoth(db);
     writeSettings(db, { measureSources: { sleepScore: ['withings'] } });
-    expect(tile(kpiTiles(db, ['withings', 'oura'], NOW), 'sleepScore')).toMatchObject({
+    expect(tile(figures(db, ['withings', 'oura']), 'sleepScore')).toMatchObject({
       value: 70,
       source: { id: 'withings', label: 'Withings' },
     });
+  });
+
+  test('a top-ranked source that stopped never takes over a longer range: value and change come from the current one', () => {
+    const db = tempDb();
+    for (const n of [60, 70, 300]) upsertDailyScores(db, { source: 'oura', day: day(n), sleep: 90 });
+    upsertDailyScores(db, { source: 'withings', day: day(80), sleep: 50 });
+    upsertDailyScores(db, { source: 'withings', day: day(1), sleep: 70 });
+    for (const { id } of RANGES) {
+      expect(tile(figures(db, ['withings', 'oura'], id), 'sleepScore')).toMatchObject({ value: 70, change: 40, source: { id: 'withings' } });
+    }
+  });
+
+  test('with no source current, the one that reported last supplies every range', () => {
+    const db = tempDb();
+    upsertDailyScores(db, { source: 'oura', day: day(80), sleep: 90 });
+    upsertDailyScores(db, { source: 'withings', day: day(60), sleep: 70 });
+    expect(tile(figures(db, ['withings', 'oura'], '30d'), 'sleepScore')).toMatchObject({ value: null, change: null, source: null });
+    for (const id of ['90d', '1y', 'all'] as const) {
+      expect(tile(figures(db, ['withings', 'oura'], id), 'sleepScore')).toMatchObject({ value: 70, source: { id: 'withings' } });
+    }
   });
 
   test('a top-ranked source with nothing in the window falls through to the next', () => {
     const db = tempDb();
     upsertDailyScores(db, { source: 'oura', day: day(40), sleep: 90 });
     upsertDailyScores(db, { source: 'withings', day: day(1), sleep: 70 });
-    expect(tile(kpiTiles(db, ['withings', 'oura'], NOW), 'sleepScore')).toMatchObject({
+    expect(tile(figures(db, ['withings', 'oura']), 'sleepScore')).toMatchObject({
       value: 70,
       source: { id: 'withings' },
     });
@@ -198,36 +263,39 @@ describe('winner and tag', () => {
 });
 
 describe('a dash, not zero', () => {
-  test('a connected source with only old data gives no value and no change', () => {
+  test('a connected source with only old data gives no value and no change until the range reaches it', () => {
     const db = tempDb();
     upsertDailyScores(db, { source: 'oura', day: day(100), readiness: 70 });
     workout(db, 'oura', 100);
-    const tiles = kpiTiles(db, ['oura'], NOW);
-    for (const id of ['readiness', 'workouts', 'trainingTime']) {
-      expect(tile(tiles, id)).toMatchObject({ value: null, change: null, source: null });
+    for (const range of ['30d', '90d'] as const) {
+      for (const id of ['readiness', 'workouts', 'trainingTime']) {
+        expect(tile(figures(db, ['oura'], range), id)).toMatchObject({ value: null, change: null, source: null });
+      }
+    }
+    for (const range of ['1y', 'all'] as const) {
+      expect(['readiness', 'workouts'].map((id) => tile(figures(db, ['oura'], range), id)?.value)).toEqual([70, 1]);
     }
   });
 });
 
 describe('change', () => {
-  test('a whole percent against the same source\'s previous window; weight alone is neutral', () => {
+  test('a whole percent from the same source\'s last reading before the range; weight alone is neutral', () => {
     const db = tempDb();
     weigh(db, 'withings', 35, 80_000);
     weigh(db, 'withings', 20, 78_000);
     weigh(db, 'withings', 5, 76_000);
     upsertDailyScores(db, { source: 'oura', day: day(5), sleep: 66 });
     upsertDailyScores(db, { source: 'oura', day: day(35), sleep: 60 });
-    const tiles = kpiTiles(db, ['withings', 'oura'], NOW);
-    // The newest reading in each window: 76 against 80.
-    expect(tile(tiles, 'weight')).toMatchObject({ value: 76, change: -5, tone: 'neutral', against: 'previous' });
-    // A lone reading is its own 30-day average.
-    expect(tile(tiles, 'sleepScore')).toMatchObject({ value: 66, change: 0, tone: 'normal', against: 'average' });
+    const tiles = figures(db, ['withings', 'oura']);
+    // 76 against 80, the last reading before the range.
+    expect(tile(tiles, 'weight')).toMatchObject({ value: 76, change: -5, tone: 'neutral', against: 'start' });
+    expect(tile(tiles, 'sleepScore')).toMatchObject({ value: 66, change: 10, tone: 'normal', against: 'start' });
   });
 
-  test('an empty previous window gives no change', () => {
+  test('a first reading gives no change', () => {
     const db = tempDb();
     weigh(db, 'withings', 5, 76_000);
-    expect(tile(kpiTiles(db, ['withings'], NOW), 'weight')).toMatchObject({ value: 76, change: null });
+    expect(tile(figures(db, ['withings']), 'weight')).toMatchObject({ value: 76, change: null });
   });
 });
 
@@ -239,7 +307,7 @@ describe('workouts', () => {
     workout(db, 'oura', 4, 1200);
     workout(db, 'tonal', 40, 3600);
     workout(db, 'peloton', 5, 1800);
-    const tiles = kpiTiles(db, ['oura', 'tonal'], NOW);
+    const tiles = figures(db, ['oura', 'tonal']);
     expect(tile(tiles, 'workouts')).toMatchObject({ value: 2, change: 100, source: null });
     expect(tile(tiles, 'trainingTime')).toMatchObject({ value: 3000, change: -17, source: null });
   });
@@ -251,15 +319,15 @@ describe('workouts', () => {
     workout(db, 'tonal', 3, 3000, { kind: 'Upper Push', workoutType: 'strength', volumeKg: 5000 });
     workout(db, 'tonal', 5, 2400, { kind: 'Legs', workoutType: 'strength', volumeKg: 3000 });
     upsertDailyScores(db, { source: 'oura', day: day(1), readiness: 80 });
-    const figures = () => {
-      const tiles = kpiTiles(db, ['oura', 'tonal'], NOW);
+    const values = () => {
+      const tiles = figures(db, ['oura', 'tonal']);
       return ['workouts', 'trainingTime', 'volume', 'readiness'].map((id) => tile(tiles, id)?.value);
     };
-    expect(figures()).toEqual([4, 8400, 8000, 80]);
+    expect(values()).toEqual([4, 8400, 8000, 80]);
     writeSettings(db, { excludedKinds: ['walking', 'legs'] });
-    expect(figures()).toEqual([2, 4800, 5000, 80]);
+    expect(values()).toEqual([2, 4800, 5000, 80]);
     writeSettings(db, { excludedKinds: [] });
-    expect(figures()).toEqual([4, 8400, 8000, 80]);
+    expect(values()).toEqual([4, 8400, 8000, 80]);
   });
 
   test('workout tiles split their value by source once two sources have workouts in the window; one source has no split', () => {
@@ -269,7 +337,7 @@ describe('workouts', () => {
     workout(db, 'peloton', 5, 1800);
     // Before the window: no part for Oura.
     workout(db, 'oura', 40, 1800);
-    const tiles = kpiTiles(db, ['oura', 'tonal', 'peloton'], NOW);
+    const tiles = figures(db, ['oura', 'tonal', 'peloton']);
     const tonal = { id: 'tonal', label: 'Tonal' } as const;
     const peloton = { id: 'peloton', label: 'Peloton' } as const;
     expect(tile(tiles, 'workouts')).toMatchObject({
@@ -279,19 +347,25 @@ describe('workouts', () => {
         { source: peloton, value: 2 },
       ],
     });
+    // Oura's workout 40 days ago has its part once the range holds it.
+    expect(tile(figures(db, ['oura', 'tonal', 'peloton'], '90d'), 'workouts')?.parts.map((p) => [p.source.id, p.value])).toEqual([
+      ['oura', 1],
+      ['tonal', 1],
+      ['peloton', 2],
+    ]);
     expect(tile(tiles, 'trainingTime')?.parts).toEqual([
       { source: tonal, value: 3600 },
       { source: peloton, value: 3600 },
     ]);
-    expect(tile(kpiTiles(db, ['oura', 'tonal'], NOW), 'workouts')?.parts).toEqual([]);
+    expect(tile(figures(db, ['oura', 'tonal']), 'workouts')?.parts).toEqual([]);
     upsertDailyScores(db, { source: 'oura', day: day(1), readiness: 80 });
-    expect(tile(kpiTiles(db, ['oura', 'tonal', 'peloton'], NOW), 'readiness')?.parts).toEqual([]);
+    expect(tile(figures(db, ['oura', 'tonal', 'peloton']), 'readiness')?.parts).toEqual([]);
   });
 
   test('records without a duration count as workouts but give no training time', () => {
     const db = tempDb();
     workout(db, 'oura', 3, null);
-    const tiles = kpiTiles(db, ['oura'], NOW);
+    const tiles = figures(db, ['oura']);
     expect(tile(tiles, 'workouts')?.value).toBe(1);
     expect(tile(tiles, 'trainingTime')).toBeUndefined();
   });
@@ -312,4 +386,22 @@ test('changeBetween in percentage points is one decimal, never -0, and null with
   expect(changeBetween(1, 0, 'points')).toBe(1);
   expect(changeBetween(null, 21, 'points')).toBeNull();
   expect(changeBetween(20.5, null, 'points')).toBeNull();
+});
+
+describe('changeOver', () => {
+  const r = (day: string, value: number) => ({ day, value });
+  test('compares the latest reading with the last one before the range', () => {
+    expect(changeOver([r('2026-01-01', 400), r('2026-05-01', 440), r('2026-06-10', 484)], '2026-05-17')).toBe(10);
+  });
+  test('with no reading before the range, compares with the first one in it', () => {
+    expect(changeOver([r('2026-05-20', 400), r('2026-06-10', 500)], '2026-05-17')).toBe(25);
+  });
+  test('all time compares with the first reading', () => {
+    expect(changeOver([r('2025-01-01', 400), r('2026-05-20', 420), r('2026-06-10', 500)], null)).toBe(25);
+  });
+  test('a single reading, or no reading in the range since the baseline, has nothing to compare', () => {
+    expect(changeOver([r('2026-06-10', 500)], '2026-05-17')).toBeNull();
+    expect(changeOver([r('2026-06-10', 500)], null)).toBeNull();
+    expect(changeOver([], null)).toBeNull();
+  });
 });

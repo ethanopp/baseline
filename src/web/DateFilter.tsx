@@ -1,8 +1,9 @@
 import { type CardRange, RANGES, type RangeId } from '../server/analytics/ranges';
 
 /**
- * The page's one date filter, on the tab row: every dated chart of the page shows this range
- * (`Screen` in App.tsx holds the choice). Figures for today, the last 30 days and the year heatmap do not follow it.
+ * The page's one date filter, on the tab row: every dated chart and headline figure of the page
+ * covers this range (`Screen` in App.tsx holds the choice). The year heatmap, the muscle map and the
+ * distance this year keep a period of their own.
  */
 export function DateFilter({ range, onRange }: { range: RangeId; onRange: (id: RangeId) => void }) {
   return (
@@ -16,5 +17,11 @@ export function DateFilter({ range, onRange }: { range: RangeId; onRange: (id: R
   );
 }
 
+/** The period a figure covers: "Last 90 days", or "All time". */
+export const periodLabel = (r: CardRange) => (r.since === null ? r.label : `Last ${r.label.toLowerCase()}`);
+
 /** What a change is measured over, for the chosen range: "over 90 days", or "since first reading" for all time. */
 export const changeSuffix = (r: CardRange) => (r.since === null ? 'since first reading' : `over ${r.label.toLowerCase()}`);
+
+/** What a total is compared with, for the chosen range: "vs prior 90d"; null for all time, which has no period before it. */
+export const previousSuffix = (r: CardRange) => (r.since === null ? null : `vs prior ${r.id}`);

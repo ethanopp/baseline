@@ -9,14 +9,14 @@ import {
   type CardioPage,
   type EffortWeek,
   cardioFigures,
-  cardioLast30Workouts,
   cardioSignalFigures,
+  cardioWorkoutTiles,
   heartRateZones,
 } from '../server/analytics/cardio';
 import { effortByMovement } from '../server/analytics/effort-by-movement';
 import { movementList, movementProgress } from '../server/analytics/movements';
-import type { KpiTile } from '../server/analytics/overview';
-import { cardRanges, DEFAULT_RANGE, RANGES, type RangeId } from '../server/analytics/ranges';
+import type { KpiFigures, KpiTile } from '../server/analytics/overview';
+import { cardRanges, DEFAULT_RANGE, perRange, RANGES, type RangeId } from '../server/analytics/ranges';
 import { type StrengthPage, strengthPage } from '../server/analytics/strength';
 import {
   localDate,
@@ -31,6 +31,7 @@ import type { Settings } from '../server/settings';
 import { SOURCES, type SourceId, type SourceStatus } from '../server/sources';
 import { createQueryClient, queries } from './api';
 import { App } from './App';
+import { PageFilters } from './PageFilters';
 import { PageView } from './PageView';
 import { PAGES, type PageId } from './pages';
 import { SettingsView } from './Settings';
@@ -56,7 +57,7 @@ const EXPECTED: Record<PageId, string[]> = {
 };
 
 test.each(PAGES.map((p) => p.id))('the %s page asks only for its own data', (id) => {
-  expect(asked(<PageView id={id} range="90d" report={() => {}} />)).toEqual(EXPECTED[id]);
+  expect(asked(<PageView id={id} range="90d" cardioType={null} report={() => {}} />)).toEqual(EXPECTED[id]);
 });
 
 test('Settings asks only for the settings, the lists they choose from, and the statuses', () => {
@@ -91,6 +92,11 @@ test("every page's frame is the whole window; only Settings keeps the narrow one
   }
 });
 
+/** The Overview's key figures with these sections in every range. */
+const kpiAnswer = (...sections: KpiFigures['sections'][RangeId]): KpiFigures => {
+  const ranges = cardRanges('2026-12-27');
+  return { ranges, sections: perRange(ranges, () => sections) };
+};
 /** The week in progress, with nothing in it yet. */
 const WEEK: EffortWeek = { start: '2026-12-27', end: '2027-01-02', effort: 0, range: null, status: null, inProgress: true, workouts: [] };
 
@@ -127,11 +133,18 @@ describe('the date filter', () => {
     ]);
   });
 
-  test('it goes when the page has nothing dated: no effort weeks on the Overview, no measure on Body', () => {
-    const effort = (weeks: EffortWeek[]) => (c: QueryClient) => c.setQueryData(queries.cardioEffort.queryKey, { ranges: [], weeks, needsMaxHeartRate: true });
-    expect(hasFilter('#overview', effort([]))).toBe(false);
-    expect(hasFilter('#overview', (c) => c.setQueryData(queries.cardioEffort.queryKey, null))).toBe(false);
-    expect(hasFilter('#overview', effort([WEEK]))).toBe(true);
+  test('it goes when the page has nothing it changes: no key figure and no effort weeks on the Overview, no measure on Body', () => {
+    const overview = (weeks: EffortWeek[] | null, kpis?: KpiFigures) => (c: QueryClient) => {
+      c.setQueryData(queries.cardioEffort.queryKey, weeks && { ranges: [], weeks, needsMaxHeartRate: true });
+      if (kpis) c.setQueryData(queries.kpis.queryKey, kpis);
+    };
+    const figures = kpiAnswer({ id: 'latest', tiles: [RESTING] });
+    expect(hasFilter('#overview', overview([], kpiAnswer()))).toBe(false);
+    expect(hasFilter('#overview', overview(null, kpiAnswer()))).toBe(false);
+    expect(hasFilter('#overview', overview([WEEK], kpiAnswer()))).toBe(true);
+    expect(hasFilter('#overview', overview(null, figures))).toBe(true);
+    // Until both have answered it is taken to have some.
+    expect(hasFilter('#overview', overview(null))).toBe(true);
     expect(hasFilter('#body', (c) => c.setQueryData(queries.body.queryKey, { ranges: [], measures: [] }))).toBe(false);
   });
 
@@ -148,7 +161,7 @@ describe('the date filter', () => {
       client.setQueryData(queries.movements.queryKey, [
         { id: 'b', name: 'Bench Press', muscleGroups: [], equipment: null, basis: 'heaviest' as const, bestKg: 50, bestDay: '2026-12-01', lastDay: '2026-12-01' },
       ]);
-      render(client, <PageView id="strength" range={range} report={() => {}} />);
+      render(client, <PageView id="strength" range={range} cardioType={null} report={() => {}} />);
       const keys = client.getQueryCache().getAll().map((q) => q.queryKey).filter((k) => k[0] === 'movement');
       expect(keys).toEqual([['movement', 'b', range]]);
     }
@@ -172,22 +185,19 @@ test('a failed read shows on its own card only; the other cards show their figur
   const client = createQueryClient();
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.sources.queryKey, statuses);
-  client.setQueryData(queries.kpis.queryKey, [
-    {
-      id: 'latest',
-      label: 'Latest',
-      tiles: [
-        { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, changeUnit: 'percent', against: 'average', tone: 'normal', parts: [] },
-      ],
-    },
-  ]);
+  client.setQueryData(queries.kpis.queryKey, kpiAnswer({
+    id: 'latest',
+    tiles: [
+      { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, changeUnit: 'percent', against: 'start', tone: 'normal', parts: [] },
+    ],
+  }));
   client.setQueryData(queries.muscles.queryKey, null);
   client.setQueryData(queries.cardioEffort.queryKey, null);
   // The failure stays as it is while rendering, rather than showing as a new attempt.
   client.setQueryDefaults(queries.activity.queryKey, { retryOnMount: false });
   await client.prefetchQuery({ ...queries.activity, retry: false, queryFn: () => Promise.reject(new Error('500 Internal Server Error')) });
 
-  const html = render(client, <PageView id="overview" range="90d" report={() => {}} />);
+  const html = render(client, <PageView id="overview" range="90d" cardioType={null} report={() => {}} />);
   const alerts = [...html.matchAll(/role="alert"><h2 class="label">([^<]+)</g)].map((m) => m[1]);
   expect(alerts).toEqual(['Activity']);
   expect(html).toContain('Could not load: <!-- -->500 Internal Server Error');
@@ -195,32 +205,56 @@ test('a failed read shows on its own card only; the other cards show their figur
   expect(html).not.toContain('Loading');
 });
 
-test('on the Overview the range changes the cardio effort alone: the key figures, the activity and the muscle load stay', () => {
-  const tile: KpiTile = { ...RESTING, id: 'workouts', label: 'Workouts' };
+test('on the Overview the range changes the key figures, the totals and the effort; the year heatmap and the muscle map stay', () => {
   const client = createQueryClient();
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.sources.queryKey, statuses);
-  client.setQueryData(queries.kpis.queryKey, [{ id: 'latest', label: 'Latest', tiles: [RESTING] }, { id: 'last30', label: 'Last 30 days', tiles: [tile] }]);
-  client.setQueryData(queries.activity.queryKey, { days: [{ day: '2026-12-27', minutes: 30, level: 2 as const, workouts: [] }] });
+  const ranges = cardRanges('2026-12-27');
+  const values = { '30d': 1, '90d': 2, '1y': 3, all: 4 };
+  client.setQueryData(queries.kpis.queryKey, {
+    ranges,
+    sections: perRange(ranges, ({ id }) => [
+      { id: 'latest' as const, tiles: [{ ...RESTING, against: 'start' as const, change: values[id] }] },
+      { id: 'totals' as const, tiles: [{ ...RESTING, id: 'workouts', label: 'Workouts', unit: 'count' as const, value: values[id] }] },
+    ]),
+  });
+  client.setQueryData(queries.activity.queryKey, {
+    // One day before the 30 days and one in them, so a filtered heatmap would differ.
+    days: ['2026-02-01', '2026-12-27'].map((day) => ({ day, minutes: 30, level: 2 as const, workouts: [] })),
+  });
   client.setQueryData(queries.muscles.queryKey, { reading: null, muscles: [] });
   client.setQueryData(queries.cardioEffort.queryKey, {
-    ranges: cardRanges('2026-12-27'),
+    ranges,
     weeks: [{ ...WEEK, start: '2025-02-02', end: '2025-02-08' }, WEEK],
     needsMaxHeartRate: false,
   });
-  const parts = (range: RangeId) => render(client, <PageView id="overview" range={range} report={() => {}} />).split('aria-label="Cardio effort"');
-  const [month, all] = [parts('30d'), parts('all')];
-  expect(month[0]).toContain('aria-label="Key figures"');
-  expect(month[0]).toContain('aria-label="Activity"');
-  expect(month[0]).toContain('aria-label="Muscle load"');
-  expect(all[0]).toBe(month[0] ?? '');
-  expect([month, all].map((p) => p[1]?.match(/class="week-target"/g)?.length)).toEqual([1, 2]);
+  const page = (range: RangeId) => {
+    const html = render(client, <PageView id="overview" range={range} cardioType={null} report={() => {}} />);
+    const part = (from: string, to: string) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
+    return {
+      figures: part('aria-label="Key figures"', '</section>'),
+      totals: part('<div class="heatmap-side">', '</section>'),
+      heatmap: part('<div class="heatmap-scroll"', '<div class="heatmap-side">'),
+      muscles: part('aria-label="Muscle load"', '</section>'),
+      weeks: html.match(/class="week-target"/g)?.length,
+    };
+  };
+  const [month, all] = [page('30d'), page('all')];
+  expect(month.figures).toContain('▲ 1% over 30 days');
+  expect(all.figures).toContain('▲ 4% since first reading');
+  expect(month.totals).toMatch(/>Last 30 days<.*>1<.*▼ 4% vs prior 30d/);
+  expect(all.totals).toMatch(/>All time<.*>4</);
+  expect([month.weeks, all.weeks]).toEqual([1, 2]);
+  expect(month.heatmap).toContain('class="heatmap-grid"');
+  expect(all.heatmap).toBe(month.heatmap);
+  expect(month.muscles).toContain('Muscle load');
+  expect(all.muscles).toBe(month.muscles);
 });
 
 test('with no source connected the Overview points to Settings', () => {
   const client = createQueryClient();
   client.setQueryData(queries.sources.queryKey, statuses.map((s) => ({ ...s, connected: false })));
-  const html = render(client, <PageView id="overview" range="90d" report={() => {}} />);
+  const html = render(client, <PageView id="overview" range="90d" cardioType={null} report={() => {}} />);
   expect(html).toContain('Connect a source');
   expect(html).toContain('href="#settings"');
   expect(html).not.toContain('Key figures');
@@ -290,7 +324,7 @@ describe('the Strength page', () => {
         const progress = movementProgress(db, connected, m.id, FIXTURE_NOW, DEFAULT_RANGE);
         if (progress) client.setQueryData(queries.movement(m.id, DEFAULT_RANGE).queryKey, progress);
       }
-      const html = render(client, <PageView id="strength" range="90d" report={() => {}} />);
+      const html = render(client, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
       expect(html).toMatch(/^<div class="strength-page fill-height">/);
       const sections = [...html.matchAll(/<section class="[^"]*" aria-label="([^"]+)"/g)].map((m) => m[1]);
       expect(sections).toEqual(connected.includes('tonal') ? ['Strength score', 'Muscles', 'Movements', 'Progression'] : ['Muscles']);
@@ -314,7 +348,7 @@ test('on the Strength page a failed read leaves the rest: the movements, the sco
   const alerts = (html: string) => [...html.matchAll(/role="alert"><h2 class="label">([^<]+)</g)].map((m) => m[1]);
   const noList = await failing(queries.movements.queryKey);
   noList.setQueryData(queries.strength.queryKey, { ranges: RANGE_LIST, training: null, muscles: NO_MUSCLES, scores: null });
-  const top = render(noList, <PageView id="strength" range="90d" report={() => {}} />);
+  const top = render(noList, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
   expect(alerts(top)).toEqual(['Movements']);
   expect(top).toContain('No strength workouts yet');
 
@@ -324,7 +358,7 @@ test('on the Strength page a failed read leaves the rest: the movements, the sco
     since: '2026-12-01',
     movements: [{ id: 'p', name: 'Plank', sessions: 1, sets: 1, easy: 1, optimal: 0, max: 0, roomToPush: false }],
   });
-  const bottom = render(noStrength, <PageView id="strength" range="90d" report={() => {}} />);
+  const bottom = render(noStrength, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
   expect(alerts(bottom)).toEqual(['Strength']);
   expect(bottom).toContain('Plank');
 
@@ -335,21 +369,25 @@ test('on the Strength page a failed read leaves the rest: the movements, the sco
   noProgress.setQueryData(queries.movements.queryKey, [
     { id: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null, basis: 'heaviest', bestKg: 40, bestDay: '2026-12-20', lastDay: '2026-12-20' },
   ]);
-  const list = render(noProgress, <PageView id="strength" range="90d" report={() => {}} />);
+  const list = render(noProgress, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
   expect(alerts(list)).toEqual(['Bench Press']);
   expect(list).toContain('class="movement-row"');
 });
 
 /** A Cardio page answer, as the server sends it for every type, with nothing in it but what `over` gives. */
-const cardioAnswer = (over: Partial<CardioPage> = {}): CardioPage => ({
-  ...cardioFigures([], new Map(), '2026-12-27'),
-  distance: [],
-  heartRateZones: heartRateZones([], null, '2026-12-27'),
-  effort: null,
-  last30: { workouts: cardioLast30Workouts([], new Date(2026, 11, 27, 12)), body: [] },
-  filter: { types: [], type: null },
-  ...over,
-});
+const cardioAnswer = (over: Partial<CardioPage> = {}, body: KpiTile[] = []): CardioPage => {
+  const today = '2026-12-27';
+  const ranges = cardRanges(today);
+  return {
+    ...cardioFigures([], new Map(), today),
+    distance: [],
+    heartRateZones: heartRateZones([], null, ranges, today),
+    effort: null,
+    figures: perRange(ranges, (r) => ({ workouts: cardioWorkoutTiles([], r, today), body })),
+    filter: { types: [], type: null },
+    ...over,
+  };
+};
 const RESTING: KpiTile = {
   id: 'restingHeartRate',
   label: 'Resting heart rate',
@@ -366,7 +404,7 @@ const hrv = { values: [{ day: '2026-12-27', source: 'oura' as const, value: 44 }
 const SIGNALS = cardioSignalFigures({ restingHeartRate: null, hrv, vo2Max: null }, '2026-12-27');
 const TYPES: CardioPage['filter']['types'] = [
   { key: 'run', label: 'Run' },
-  { key: 'bike', label: 'Bike' },
+  { key: 'bike', label: 'Ride' },
 ];
 
 test('the Cardio page is three rows: the strip, the fitness trend beside the effort from the same read, then distance, zones and body signals', () => {
@@ -374,9 +412,9 @@ test('the Cardio page is three rows: the strip, the fitness trend beside the eff
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ effort: { ranges: [], weeks: [], needsMaxHeartRate: true } }));
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.cardioSignals.queryKey, SIGNALS);
-  const html = render(client, <PageView id="cardio" range="90d" report={() => {}} />);
+  const html = render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />);
   expect(html).toMatch(
-    /^<div class="cardio-page"><section class="card kpis cardio-strip" aria-label="Last 30 days">.*<div class="cardio-row cardio-middle"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">.*<div class="cardio-row cardio-bottom"><section class="card cardio" aria-label="Distance this year">.*aria-label="Heart rate zones">.*aria-label="Body signals"/,
+    /^<div class="cardio-page"><section class="card kpis cardio-strip" aria-label="Last 90 days">.*<div class="cardio-row cardio-middle"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">.*<div class="cardio-row cardio-bottom"><section class="card cardio" aria-label="Distance this year">.*aria-label="Heart rate zones">.*aria-label="Body signals"/,
   );
   // Every figure of the strip is there, even with no data: a dash.
   for (const label of ['Time', 'Workouts', 'Distance', 'Output', 'Avg heart rate']) expect(html).toContain(`<h3 class="label">${label}</h3>`);
@@ -390,47 +428,100 @@ test('the Cardio page leaves out what the server says has nothing to show; the d
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer());
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.cardioSignals.queryKey, null);
-  const html = render(client, <PageView id="cardio" range="90d" report={() => {}} />);
+  const html = render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />);
   expect(html).toContain('aria-label="Fitness trend"');
   expect(html).toContain('aria-label="Heart rate zones"');
   expect(html).toContain('No workouts with distance this year, or by this day last year');
   for (const absent of ['Cardio effort', 'Body signals', 'aria-label="Workout type"', '>Body<']) expect(html).not.toContain(absent);
 });
 
-test("the type filter offers All and the server's types, pressed as the server applied; none with one type", () => {
+describe('the type filter', () => {
+  const answers = (over: Partial<CardioPage>) => (client: QueryClient) => {
+    client.setQueryData(queries.settings.queryKey, settings);
+    client.setQueryData(queries.cardioSignals.queryKey, null);
+    client.setQueryData(queries.cardio(null).queryKey, cardioAnswer(over));
+  };
+  /** The tab row's filters, each with its buttons and whether each is pressed. */
+  const filters = (html: string) => {
+    const row = html.slice(html.indexOf('<div class="page-filters">'), html.indexOf('class="cardio-page"'));
+    return [...row.matchAll(/role="group" aria-label="([^"]+)">(.*?)<\/div>/g)].map((m) => [
+      m[1],
+      [...(m[2] ?? '').matchAll(/aria-pressed="(\w+)">([^<]+)</g)].map((b) => [b[2], b[1]]),
+    ]);
+  };
+
+  test("sits before the date filter in the tab row, with All and the server's types, pressed as the server applied", () => {
+    const { html } = appAt('#cardio', answers({ filter: { types: TYPES, type: 'bike' } }));
+    const [type, date] = filters(html);
+    expect(type).toEqual(['Workout type', [['All', 'false'], ['Run', 'false'], ['Ride', 'true']]]);
+    expect(date?.[0]).toBe('Date range');
+    // The strip names the type, and has no control of its own.
+    expect(html).toContain('<h2 class="label">Last 90 days · Ride</h2>');
+    expect(html.match(/aria-label="Workout type"/g)).toHaveLength(1);
+  });
+
+  test('is not there with one type, before the page has answered, or on another page', () => {
+    for (const html of [
+      appAt('#cardio', answers({ filter: { types: TYPES.slice(0, 1), type: null } })).html,
+      appAt('#cardio').html,
+      appAt('#overview', answers({ filter: { types: TYPES, type: null } })).html,
+    ]) {
+      expect(html).toContain('aria-label="Date range"');
+      expect(html).not.toContain('aria-label="Workout type"');
+    }
+  });
+
+  test('the page and the filter ask for the chosen type with one read', () => {
+    const client = createQueryClient();
+    render(
+      client,
+      <>
+        <PageFilters view="cardio" range="90d" onRange={() => {}} type="bike" onType={() => {}} />
+        <PageView id="cardio" range="90d" cardioType="bike" report={() => {}} />
+      </>,
+    );
+    expect(client.getQueryCache().getAll().map((q) => q.queryKey).filter((k) => k[0] === 'cardio')).toEqual([['cardio', 'bike']]);
+  });
+});
+
+test("the Cardio strip and the heart rate zones show the chosen range's own figures", () => {
+  const ranges = cardRanges('2026-12-27');
+  const values = { '30d': 11, '90d': 22, '1y': 33, all: 44 };
   const client = createQueryClient();
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.cardioSignals.queryKey, null);
-  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES, type: null } }));
-  const html = render(client, <PageView id="cardio" range="90d" report={() => {}} />);
-  const pills = [...html.matchAll(/<button type="button" aria-pressed="(true|false)">([^<]+)<\/button>/g)]
-    .filter((m) => ['All', 'Bike', 'Run'].includes(m[2] ?? ''))
-    .map((m) => [m[2], m[1]]);
-  expect(pills).toEqual([
-    ['All', 'true'],
-    ['Run', 'false'],
-    ['Bike', 'false'],
-  ]);
-  expect(html).toContain('aria-label="Workout type"');
-  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES.slice(0, 1), type: null } }));
-  expect(render(client, <PageView id="cardio" range="90d" report={() => {}} />)).not.toContain('aria-label="Workout type"');
+  client.setQueryData(
+    queries.cardio(null).queryKey,
+    cardioAnswer({
+      figures: perRange(ranges, ({ id }) => ({
+        workouts: [{ ...RESTING, id: 'workouts', label: 'Workouts', unit: 'count', value: values[id] }],
+        body: [{ ...RESTING, value: values[id] + 40 }],
+      })),
+      heartRateZones: perRange(ranges, ({ id }) => ({ zones: [], noHeartRateS: values[id] * 60, totalS: values[id] * 60 })),
+    }),
+  );
+  for (const { id } of RANGES) {
+    const html = render(client, <PageView id="cardio" range={id} cardioType={null} report={() => {}} />);
+    const strip = html.slice(html.indexOf('cardio-strip'), html.indexOf('</section>'));
+    expect([...strip.matchAll(/class="kpi-value">(\d+)/g)].map((v) => Number(v[1]))).toEqual([values[id], values[id] + 40]);
+    expect(html).toContain(`${values[id]} min of ${values[id]} min without heart rate`);
+  }
 });
 
 test('while a type is chosen, the body figures and the body signals say they are not filtered by it', () => {
   const client = createQueryClient();
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.cardioSignals.queryKey, SIGNALS);
-  const body = { workouts: cardioLast30Workouts([], new Date(2026, 11, 27, 12)), body: [RESTING] };
-  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ last30: body, filter: { types: TYPES, type: null } }));
-  const all = render(client, <PageView id="cardio" range="90d" report={() => {}} />);
-  expect(all).toContain('<h2 class="label">Last 30 days</h2>');
+  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES, type: null } }, [RESTING]));
+  const all = render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />);
+  expect(all).toContain('<h2 class="label">Last 90 days</h2>');
   expect(all).toContain('<h3 class="label">Resting heart rate</h3>');
   expect(all).not.toContain('Not filtered by type');
 
   // The page reads which type applied from the server's answer.
-  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ last30: body, filter: { types: TYPES, type: 'run' } }));
-  const runs = render(client, <PageView id="cardio" range="90d" report={() => {}} />);
-  expect(runs).toContain('<h2 class="label">Last 30 days · Run</h2>');
+  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES, type: 'run' } }, [RESTING]));
+  const runs = render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />);
+  expect(runs).toContain('<h2 class="label">Last 90 days · Run</h2>');
   expect(runs.match(/Not filtered by type/g)).toHaveLength(2);
   expect(runs).toMatch(/<h2 class="label">Body<\/h2><p class="tag">Not filtered by type<\/p>/);
   expect(runs).toMatch(/aria-label="Body signals">.*Not filtered by type/);
@@ -441,5 +532,5 @@ test('the Cardio page shows distance in the units of the settings', () => {
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ distance: [{ year: 2026, points: [{ day: '2026-01-01', value: 16_093.44 }] }] }));
   client.setQueryData(queries.cardioSignals.queryKey, null);
   client.setQueryData(queries.settings.queryKey, { ...settings, units: 'lb' });
-  expect(render(client, <PageView id="cardio" range="90d" report={() => {}} />)).toContain('10.00 mi');
+  expect(render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />)).toContain('10.00 mi');
 });
