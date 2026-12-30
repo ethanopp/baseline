@@ -1325,7 +1325,8 @@ button:disabled {
   stroke-width: 2;
 }
 
-/* The Strength page's movements row: the list and the chart side by side from 600 px, stacked (list first) below. */
+/* The Strength page's movements row: the list and the chosen movement's card side by side from 600 px
+   (SIDE_BY_SIDE in layout.ts); below it, one column with that card under its row in the list. */
 .movements {
   display: grid;
   gap: 12px;
@@ -1347,6 +1348,25 @@ button:disabled {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+
+/* The chosen movement's card, with its failure notice above it when a new range could not be read. */
+.movement-chosen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.movement-chosen > .movement-progress {
+  flex: 1 1 auto;
+}
+
+/* Under its row it is part of the list, not a card in a card; a failure keeps its orange border. */
+.movement-rows .movement-chosen > .card:not(.error) {
+  padding: 8px;
+  margin-bottom: 8px;
+  border: 0;
 }
 
 .movement-list p,
@@ -1854,7 +1874,8 @@ button:disabled {
 
 /* The Strength page: two rows that share the window's height, the scores beside the muscles, then the
    movements row (.movements). Its cards are a little tighter, as the Cardio page's, so both rows fit
-   one screen. Below 1100 px the first row's cards stack; on a phone every card does. */
+   one screen. Below 1100 px the first row's cards stack; on a phone every card does, and
+   the chosen movement's sits in the list. */
 .strength-page {
   display: flex;
   flex-direction: column;

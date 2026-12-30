@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, type Ref, useLayoutEffect, useRef, useState } from 'react';
 import type { EffortByMovement, MovementEffort } from '../server/analytics/effort-by-movement';
 import { EFFORT_WINDOW_DAYS, type EffortZone } from '../server/analytics/effort-zones';
 import {
@@ -10,6 +10,8 @@ import { RANGES, type RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
 import { ChartGuide, ChartTip, useChartTip } from './ChartTip';
 import { niceStep, smoothPath, useChartSize } from './chart';
+import { useSideBySide } from './layout';
+import { Loaded, type Read } from './Loaded';
 import { formatDay, formatWeight, toUnits } from './units';
 
 /** The muscle filter's choice for movements with no muscle group; '' is every muscle. */
@@ -123,7 +125,8 @@ function MovementHead({ line, units }: { line: MovementLine; units: Units }) {
 /**
  * The searchable list, one row per movement: its best value and, when Tonal gave estimates, its
  * effort under it. A movement with a best opens its chart; one with only effort has no chart, so its
- * row is not a button. Stateless: the row holds the filter.
+ * row is not a button. `under` shows inside the selected movement's row, after its button, so it
+ * hides with the row when a filter does. Stateless: the row holds the filter.
  */
 export function MovementList({
   movements,
@@ -133,6 +136,8 @@ export function MovementList({
   selected,
   onSelect,
   units,
+  under,
+  selectedRow,
 }: {
   movements: readonly MovementRow[];
   effort: EffortByMovement | null;
@@ -141,6 +146,8 @@ export function MovementList({
   selected: string | null;
   onSelect: (id: string) => void;
   units: Units;
+  under?: ReactNode;
+  selectedRow?: Ref<HTMLLIElement>;
 }) {
   const lines = movementLines(movements, effort);
   const groups = [...new Set(movements.flatMap((m) => m.muscleGroups))].sort();
@@ -188,7 +195,7 @@ export function MovementList({
         // Keyed by the filter, so a changed list opens at its top; choosing a movement keeps its place.
         <ul key={`${filter.search}/${filter.muscle}/${filter.sort}`} className="movement-rows fill-scroll">
           {rows.map((l) => (
-            <li key={l.id}>
+            <li key={l.id} ref={l.id === selected ? selectedRow : undefined}>
               {l.row ? (
                 <button
                   type="button"
@@ -205,6 +212,7 @@ export function MovementList({
                   {l.effort && <EffortFigures m={l.effort} />}
                 </div>
               )}
+              {l.id === selected && under}
             </li>
           ))}
         </ul>
@@ -338,7 +346,9 @@ export function MovementProgressCard({
 
 /**
  * The Strength page's movements row: every movement Tonal has sets for, searchable, with its best value and its effort
- * when Tonal gave estimates, and the chosen movement's progression. Every figure comes from the server as given.
+ * when Tonal gave estimates, and the chosen movement's progression: beside the list, or directly
+ * under its row where cards stack. The progression loads and fails in that place, leaving the list.
+ * Every figure comes from the server as given.
  */
 export function MovementsRow({
   movements,
@@ -351,7 +361,7 @@ export function MovementsRow({
   units,
 }: {
   movements: readonly MovementRow[];
-  progress: MovementProgress | null;
+  progress: Read<MovementProgress>;
   /** Null when Tonal's sets in the window carry no estimate: the rows show no effort. */
   effort: EffortByMovement | null;
   selected: string | null;
@@ -361,6 +371,32 @@ export function MovementsRow({
   units: Units;
 }) {
   const [filter, setFilter] = useState<MovementFilter>(ALL);
+  const sideBySide = useSideBySide();
+  const selectedRow = useRef<HTMLLIElement>(null);
+  // Set by a person's choice, a new object each time, until the page has scrolled for it.
+  const [tap, setTap] = useState<object | null>(null);
+
+  // While another movement's answer loads, the read still holds the previous one's.
+  const data = progress.data?.id === selected ? progress.data : undefined;
+  const settled = data !== undefined || progress.error !== null;
+
+  // Only a choice scrolls, never a load, a range or a refresh: at once, as a card closing above moves
+  // the row, and again when the card has its full height.
+  useLayoutEffect(() => {
+    if (!tap) return;
+    if (!sideBySide) selectedRow.current?.scrollIntoView({ block: 'nearest' });
+    if (settled) setTap(null);
+  }, [tap, settled, sideBySide]);
+
+  const row = movements.find((m) => m.id === selected);
+  // Keyed by movement, so a failed read never shows the previous movement's card as its own.
+  const chosen = row && (
+    <div key={row.id} className="movement-chosen">
+      <Loaded label={movementName(row)} results={[{ data, error: progress.error, refetch: progress.refetch }]}>
+        {(p) => <MovementProgressCard progress={p} range={range} onRange={onRange} units={units} />}
+      </Loaded>
+    </div>
+  );
   return (
     <div className="movements fill-height">
       <MovementList
@@ -369,10 +405,15 @@ export function MovementsRow({
         filter={filter}
         onFilter={setFilter}
         selected={selected}
-        onSelect={onSelect}
+        onSelect={(id) => {
+          setTap({});
+          onSelect(id);
+        }}
         units={units}
+        under={sideBySide ? null : chosen}
+        selectedRow={selectedRow}
       />
-      {progress?.id === selected && <MovementProgressCard progress={progress} range={range} onRange={onRange} units={units} />}
+      {sideBySide && chosen}
     </div>
   );
 }

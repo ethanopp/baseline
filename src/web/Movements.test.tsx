@@ -5,6 +5,8 @@ import type { EffortByMovement, MovementEffort } from '../server/analytics/effor
 import { EFFORT_WINDOW_DAYS } from '../server/analytics/effort-zones';
 import type { MovementProgress, MovementRow } from '../server/analytics/movements';
 import type { Units } from '../server/settings';
+import { SIDE_BY_SIDE } from './layout';
+import type { Read } from './Loaded';
 import { type MovementFilter, MovementList, MovementsRow, NO_MUSCLE, movementLines, visibleMovements } from './Movements';
 
 const BENCH: MovementRow = {
@@ -70,14 +72,21 @@ const EMPTY_PROGRESS: MovementProgress = { ...ROW_PROGRESS, points: [], sessions
 
 const ALL: MovementFilter = { search: '', muscle: '', sort: 'recent' };
 
+/** The chosen movement's read, as answered or as failed. */
+const read = (data: MovementProgress | null, error: Error | null = null): Read<MovementProgress> => ({
+  data: data ?? undefined,
+  error,
+  refetch: (() => Promise.reject(new Error('not called'))) as Read<MovementProgress>['refetch'],
+});
+
 function page(
   progress: MovementProgress | null,
-  { units = 'kg' as Units, selected = progress?.id ?? null, effort = null as EffortByMovement | null } = {},
+  { units = 'kg' as Units, selected = progress?.id ?? null, effort = null as EffortByMovement | null, error = null as Error | null } = {},
 ) {
   return renderToString(
     <MovementsRow
       movements={LIST}
-      progress={progress}
+      progress={read(progress, error)}
       effort={effort}
       selected={selected}
       range={progress?.range ?? '1y'}
@@ -231,21 +240,50 @@ describe('the chosen movement', () => {
   });
 
   test("an answer for another movement than the chosen one is not shown", () => {
-    expect(page(BENCH_PROGRESS, { selected: 'row' })).not.toContain('aria-label="Progression"');
+    const html = page(BENCH_PROGRESS, { selected: 'row' });
+    expect(html).not.toContain('aria-label="Progression"');
+    expect(html).toContain('aria-busy="true"><h2 class="label">Bent Over Row</h2>');
+  });
+
+  test('a read that failed says so once, under the movement\'s name with Retry, and leaves the list', () => {
+    const html = page(null, { selected: 'row', error: new Error('500') });
+    expect([...html.matchAll(/role="alert"><h2 class="label">([^<]+)</g)].map((m) => m[1])).toEqual(['Bent Over Row']);
+    expect(html).toContain('Retry');
+    expect(rows(html)).toHaveLength(LIST.length);
+  });
+
+  test('what goes under the chosen row is in that row only, right after its button, and hides with it', () => {
+    const under = (filter: Partial<MovementFilter>) =>
+      renderToString(
+        <MovementList
+          movements={LIST}
+          effort={null}
+          filter={{ ...ALL, ...filter }}
+          onFilter={() => {}}
+          selected="row"
+          onSelect={() => {}}
+          units="kg"
+          under={<p>its chart</p>}
+        />,
+      );
+    const items = under({}).split('<li>').slice(1);
+    expect(items.map((li) => li.includes('</button><p>its chart</p></li>'))).toEqual([false, true, false]);
+    expect(under({}).match(/its chart/g)).toHaveLength(1);
+    expect(under({ search: 'press' })).not.toContain('its chart');
   });
 });
 
 // No browser runs in the tests, so this is a static check of what would make the page wider than a phone.
-test('at 390 px wide: list and chart stack, rows wrap and nothing sets a width wider than the card', async () => {
+test('at 390 px wide: the movements row is one column, rows wrap and nothing sets a width wider than the card', async () => {
   const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
   const rule = (selector: string) => {
     const m = css.match(new RegExp(`(?:^|\\n)${selector.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`));
     if (!m?.[1]) throw new Error(`no rule for ${selector}`);
     return m[1];
   };
-  // One column by default; two only from 600 px.
+  // One column by default; two only from the width at which the chart leaves its row (useSideBySide).
   expect(rule('.movements')).toContain('grid-template-columns: minmax(0, 1fr)');
-  expect(css).toMatch(/@media \(min-width: 600px\) \{\s*\.movements \{/);
+  expect(css.replace(/\s+/g, ' ')).toContain(`@media ${SIDE_BY_SIDE} { .movements {`);
   for (const selector of ['.movement-filters', '.movement-row', '.movement-stats', '.movement-axis']) {
     expect(rule(selector)).toContain('flex-wrap: wrap');
     expect(rule(selector)).toContain('min-width: 0');
