@@ -339,16 +339,16 @@ Owner's review, 2026-12-29. Where this differs from an earlier line, this sectio
 
 **Strength muscles: training time share and a previous-period volume marker**
 
-- [ ] In the Muscles card the score bar is replaced by the time spent training that muscle in the chosen range, with its percent of the total across muscles, so neglected muscles stand out. Use recorded set durations; if the data has none, say so in the ask and propose the split rule.
-- [ ] The volume bar has no percent; it carries a marker at that muscle's volume in the previous period of the same length. All time has no marker.
-- [ ] The "No muscle group" list is removed.
+- [x] In the Muscles card the score bar is replaced by the time spent training that muscle in the chosen range, with its percent of the total across muscles, so neglected muscles stand out. Use recorded set durations; if the data has none, say so in the ask and propose the split rule.
+- [x] The volume bar has no percent; it carries a marker at that muscle's volume in the previous period of the same length. All time has no marker.
+- [x] The "No muscle group" list is removed.
 
 ### Muscles card: set time and muscle credit
 
 Owner's decision, 2026-12-30. Where this differs from an earlier line, this section wins.
 
-- [ ] Muscle time uses each Tonal set's recorded duration; Rest entries are ignored and a set without a duration adds no time.
-- [ ] In the Muscles card the first listed muscle gets a set's full time and volume and each other listed muscle half; percentages are of the summed muscle time.
+- [x] Muscle time uses each Tonal set's recorded duration; Rest entries are ignored and a set without a duration adds no time.
+- [x] In the Muscles card the first listed muscle gets a set's full time and volume and each other listed muscle half; percentages are of the summed muscle time.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 

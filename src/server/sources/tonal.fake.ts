@@ -100,6 +100,8 @@ function set(activityId: string, i: number, movementId: string): Item {
     weightControlMode: 0,
     inconsistencyScore: -1,
     beginTime: FAKE_TONAL_NEWEST,
+    // Seconds; the last set has none, as a skipped one.
+    ...(i === 3 ? {} : { duration: 30 + i * 5 }),
   };
   // Measured sets carry values; the others carry Tonal's 0 and null for "not measured", or lack the
   // field. `timeUnderTension` is a name only the fake uses (not read).

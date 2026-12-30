@@ -115,9 +115,11 @@ function seed(db: Database): void {
       db,
       'tonal',
       vendorId,
-      MOVEMENTS.map((m) => {
+      MOVEMENTS.map((m, i) => {
         const weightKg = m.startKg + 10 * done;
-        return { movementId: m.id, startedAt, weightKg, volumeKg: weightKg * 10, reps: 10, oneRepMaxKg: weightKg * 1.3 };
+        // Longer for the muscles listed first, so their shares of the time differ.
+        const durationS = 60 - 4 * (i % MUSCLES.length);
+        return { movementId: m.id, startedAt, weightKg, volumeKg: weightKg * 10, reps: 10, oneRepMaxKg: weightKg * 1.3, durationS };
       }),
     );
     // As Tonal sends it, with each set's reps in reserve, so the movement rows show effort.

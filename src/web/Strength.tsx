@@ -1,13 +1,13 @@
 import { type ReactNode, useState } from 'react';
 import type { CardRange, RangeId } from '../server/analytics/ranges';
-import type { MuscleBreakdown, RegionId, ScorePoint, StrengthPage, TrainingFigures } from '../server/analytics/strength';
+import type { MuscleRow, RegionId, ScorePoint, StrengthPage, TrainingFigures } from '../server/analytics/strength';
 import type { Units } from '../server/settings';
 import { changeSuffix } from './DateFilter';
 import { changeTone, formatChange } from './KpiBar';
 import { seriesTone } from './chart';
 import { SeriesPills, toggleShown } from './SeriesPills';
 import { TrendChart } from './TrendChart';
-import { formatHours, formatWeightCompact } from './units';
+import { formatHours, formatTrainingTime, formatWeightCompact } from './units';
 
 const whole = (n: number) => String(Math.round(n));
 
@@ -21,89 +21,82 @@ function Figure({ value, unit }: { value: string; unit?: string }) {
   );
 }
 
-/** One horizontal bar, as long as `value` is of `max`; SVG in pixels, so its ends stay round at any width. */
-function Bar({ value, max }: { value: number; max: number }) {
-  const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+/**
+ * One horizontal bar, as long as `value` is of `max`, with a thin mark at `mark` of `max` when given;
+ * SVG in pixels, so its ends stay round at any width.
+ */
+function Bar({ value, max, mark = null }: { value: number; max: number; mark?: number | null }) {
+  const pct = (n: number) => `${max > 0 ? Math.max(0, Math.min(100, (n / max) * 100)) : 0}%`;
   return (
     <svg className="strength-bar" aria-hidden="true">
       <rect className="track" width="100%" height={8} rx={4} />
-      <rect className="fill" width={`${pct}%`} height={8} rx={4} />
+      <rect className="fill" width={pct(value)} height={8} rx={4} />
+      {mark !== null && <rect className="mark" x={pct(mark)} y={-3} width={2} height={14} />}
     </svg>
   );
 }
 
-/** One of a row's two figures behind its bar, named for screen readers; a missing one is a dash with no bar. */
-function Measure({ name, value, max, text }: { name: string; value: number | null; max: number; text: string }) {
+/** One of a row's two figures behind its bar, named for screen readers. */
+function Measure({ name, bar, children }: { name: string; bar: ReactNode; children: ReactNode }) {
   return (
     <span className="muscle-measure">
-      {value !== null && <Bar value={value} max={max} />}
+      {bar}
       <span className="strength-value">
         <span className="visually-hidden">{`${name} `}</span>
-        {value === null ? '—' : text}
+        {children}
       </span>
     </span>
   );
 }
 
-/** A range's muscles, strongest first, each with its score and volume, then the volume no muscle has. */
-function MuscleList({ muscles: { rows, noMuscle }, units, label }: { muscles: MuscleBreakdown; units: Units; label: string }) {
-  // Highest score first, so the first row's is the longest bar. With no scores there is no score column.
-  const topScore = rows[0]?.scores[0] ?? null;
-  const topVolume = Math.max(0, ...[...rows, ...noMuscle].map((r) => r.volumeKg ?? 0));
-  const volume = (kg: number | null) => {
-    const v = kg === null ? null : formatWeightCompact(kg, units);
-    return <Measure name="Volume" value={kg} max={topVolume} text={v ? `${v.value} ${v.unit}` : ''} />;
+/**
+ * A range's muscles in the server's order, most time first, each with its time (and its share of all
+ * muscles' time) and its volume, marked at its volume in the period before. A missing figure is a
+ * dash; it has a bar only to carry a mark.
+ */
+function MuscleList({ muscles, units, range }: { muscles: MuscleRow[]; units: Units; range: CardRange }) {
+  const period = range.label.toLowerCase();
+  const topTime = Math.max(...muscles.map((m) => m.timeS));
+  const topVolume = Math.max(...muscles.flatMap((m) => [m.volumeKg ?? 0, m.previousVolumeKg ?? 0]));
+  const weight = (kg: number) => {
+    const { value, unit } = formatWeightCompact(kg, units);
+    return `${value} ${unit}`;
   };
-  /** A row's cells; `rank` and `score` are left blank where they do not apply. */
-  const cells = (name: ReactNode, volumeCell: ReactNode, rank: ReactNode = <span />, score: ReactNode = <span />) => (
-    <>
-      {topScore !== null && rank}
-      <span className="strength-name">{name}</span>
-      {topScore !== null && score}
-      {volumeCell}
-    </>
-  );
   return (
-    <div className={topScore === null ? 'muscle-list no-scores fill-scroll' : 'muscle-list fill-scroll'} role="group" aria-label={label} tabIndex={0}>
-      <div className="muscle-row muscle-list-head label" aria-hidden="true">
-        {cells(null, <span>Volume</span>, undefined, <span>Score</span>)}
+    <>
+      {muscles.some((m) => m.previousVolumeKg !== null) && <p className="note">{`Mark: volume in the ${period} before`}</p>}
+      <div className="muscle-list fill-scroll" role="group" aria-label={`Muscles over ${period}, most time first`} tabIndex={0}>
+        <div className="muscle-row muscle-list-head label" aria-hidden="true">
+          <span className="strength-name" />
+          <span>Time</span>
+          <span>Volume</span>
+        </div>
+        <ol>
+          {muscles.map((m) => (
+            <li key={m.key} className="muscle-row">
+              <span className="strength-name">{m.label}</span>
+              <Measure name="Time" bar={m.timePct !== null && <Bar value={m.timeS} max={topTime} />}>
+                {m.timePct === null ? '—' : `${formatTrainingTime(m.timeS)} · ${m.timePct}%`}
+              </Measure>
+              <Measure
+                name="Volume"
+                bar={(m.volumeKg !== null || m.previousVolumeKg !== null) && <Bar value={m.volumeKg ?? 0} max={topVolume} mark={m.previousVolumeKg} />}
+              >
+                {m.volumeKg === null ? '—' : weight(m.volumeKg)}
+                {m.previousVolumeKg !== null && <span className="visually-hidden">{`, previous ${period} ${weight(m.previousVolumeKg)}`}</span>}
+              </Measure>
+            </li>
+          ))}
+        </ol>
       </div>
-      <ol>
-        {rows.map((m, i) => (
-          <li key={m.key} className="muscle-row">
-            {cells(
-              m.label,
-              volume(m.volumeKg),
-              m.scores.length > 0 ? (
-                <span className="strength-rank" aria-label={`rank ${i + 1}`}>
-                  {i + 1}
-                </span>
-              ) : undefined,
-              <Measure name="Score" value={m.scores[0] ?? null} max={topScore ?? 0} text={m.scores.map(whole).join(' / ')} />,
-            )}
-          </li>
-        ))}
-      </ol>
-      {noMuscle.length > 0 && (
-        <>
-          <h3 className="label">No muscle group</h3>
-          <ul>
-            {noMuscle.map((m) => (
-              <li key={m.name} className="muscle-row">
-                {cells(m.name, volume(m.volumeKg))}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </div>
+    </>
   );
 }
 
 /** The totals over the page's range from every connected source, and its muscles. */
 function MusclesCard({ figures, muscles, units, range }: {
   figures: TrainingFigures | null;
-  muscles: MuscleBreakdown;
+  muscles: MuscleRow[];
   units: Units;
   range: CardRange;
 }) {
@@ -130,10 +123,8 @@ function MusclesCard({ figures, muscles, units, range }: {
           </li>
         </ul>
       )}
-      {(muscles.rows.length > 0 || muscles.noMuscle.length > 0) && (
-        // Keyed by the range, so a changed list opens at its top.
-        <MuscleList key={range.id} muscles={muscles} units={units} label={`Muscles over ${range.label.toLowerCase()}, strongest first`} />
-      )}
+      {/* Keyed by the range, so a changed list opens at its top. */}
+      {muscles.length > 0 && <MuscleList key={range.id} muscles={muscles} units={units} range={range} />}
     </section>
   );
 }

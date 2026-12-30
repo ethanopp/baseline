@@ -36,6 +36,7 @@ function workout(db: Database, movementId: string, daysAgo: number, sets: Set[])
       volumeKg: null,
       reps: 10,
       oneRepMaxKg: s.oneRepMaxKg ?? null,
+      durationS: null,
     })),
   );
 }

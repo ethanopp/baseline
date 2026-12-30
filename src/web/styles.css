@@ -1893,32 +1893,23 @@ button:disabled {
   }
 }
 
-/* The muscles: rank, name, score and volume in the same columns on every row, a head naming the two
+/* The muscles: name, time and volume in the same columns on every row, a head naming the two
    figures. On a phone the figures sit under the name. */
-.muscle-list ol,
-.muscle-list ul {
+.muscle-list ol {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.muscle-list h3 {
-  margin: 8px 0 4px;
-}
-
 .muscle-row {
   display: grid;
-  grid-template-columns: 24px minmax(0, 2fr) repeat(2, minmax(0, 3fr));
+  grid-template-columns: minmax(0, 2fr) minmax(0, 4fr) minmax(0, 3fr);
   align-items: center;
   gap: 2px 10px;
   min-width: 0;
   min-height: 32px;
   padding: 4px 0;
   font-size: 0.85rem;
-}
-
-.muscle-list.no-scores .muscle-row {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
 }
 
 .muscle-list-head {
@@ -1931,16 +1922,12 @@ button:disabled {
 }
 
 @media (max-width: 599px) {
-  .muscle-list:not(.no-scores) .muscle-row {
-    grid-template-columns: 24px repeat(2, minmax(0, 1fr));
+  .muscle-row {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
   }
 
-  .muscle-list:not(.no-scores) .strength-name {
-    grid-column: 2 / -1;
-  }
-
-  .muscle-list:not(.no-scores) .strength-name + * {
-    grid-column: 2;
+  .muscle-row .strength-name {
+    grid-column: 1 / -1;
   }
 
   /* The whole list is on the page here, so its head stays at its top. */
@@ -1962,6 +1949,11 @@ button:disabled {
   min-width: 5em;
 }
 
+/* The time and its percent. */
+.strength-name + .muscle-measure .strength-value {
+  min-width: 7.5em;
+}
+
 .strength-name {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1971,6 +1963,8 @@ button:disabled {
   flex: 1 1 0;
   min-width: 0;
   height: 8px;
+  /* The mark stands above and below the bar, and past its end at 100%. */
+  overflow: visible;
 }
 
 .strength-bar .track {
@@ -1981,22 +1975,18 @@ button:disabled {
   fill: var(--accent);
 }
 
+/* The dark edge keeps it apart from the fill. */
+.strength-bar .mark {
+  fill: var(--text);
+  stroke: var(--card);
+  stroke-width: 1px;
+  paint-order: stroke;
+  transform: translateX(-1px);
+}
+
 .strength-value {
   min-width: 0;
   font-weight: 600;
-}
-
-.strength-rank {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  font-size: 0.72rem;
-  font-weight: 600;
-  background: var(--border);
 }
 
 /* Settings' Muscle names: the body figure and muscle tags, the chosen muscle's names as pills, then the

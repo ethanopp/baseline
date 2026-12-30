@@ -184,19 +184,32 @@ function durationPoints(w: LoadRow): number {
 /** Each recorded set's muscles, for a workout's recorded sets. */
 type RecordedSets = readonly (readonly MuscleId[])[];
 
+/** What decides a workout's muscles when it has no recorded sets. */
+type Unrecorded = { kind: string; name: string | null; muscleShares: MuscleShares | null };
+type EstimatedShares = { from: 'reported' | 'title' | 'activity'; shares: Map<MuscleId, number> };
+
 /**
- * Which muscles a workout worked, in the one order every view reads: its recorded sets with
- * muscles, counted whole; else, for an activity that loads muscles, the shares its source reported;
- * else equal shares over the muscles its title names, else its activity's. Null when it loads none
- * (an activity not listed loads nothing, even with reported shares).
+ * The muscles a workout without recorded sets worked, as shares that sum to 1: for an activity that
+ * loads muscles, the shares its source reported, else equal shares over the muscles its title names,
+ * else its activity's. Null when it loads none (an activity not listed loads nothing, even with
+ * reported shares).
+ */
+export function estimatedShares(w: Unrecorded): EstimatedShares | null {
+  const loads = muscleLoads(w.kind, w.name);
+  if (loads.muscles.length === 0) return null;
+  const reported = Object.entries(w.muscleShares ?? {}) as [MuscleId, number][];
+  if (reported.length > 0) return { from: 'reported', shares: new Map(reported) };
+  return { from: loads.from, shares: new Map(loads.muscles.map((m) => [m, 1 / loads.muscles.length])) };
+}
+
+/**
+ * Which muscles a workout loaded: its recorded sets with muscles, counted whole; else its
+ * `estimatedShares`. Null when it loads none.
  */
 function muscleSplit(
-  w: { kind: string; name: string | null; muscleShares: MuscleShares | null },
+  w: Unrecorded,
   recorded: RecordedSets,
-):
-  | { from: 'recorded'; sets: Map<MuscleId, number> }
-  | { from: 'reported' | 'title' | 'activity'; shares: Map<MuscleId, number> }
-  | null {
+): { from: 'recorded'; sets: Map<MuscleId, number> } | EstimatedShares | null {
   const withMuscles = recorded.filter((muscles) => muscles.length > 0);
   if (withMuscles.length > 0) {
     // Each set counts once for each muscle its movement works.
@@ -204,11 +217,7 @@ function muscleSplit(
     for (const muscles of withMuscles) for (const m of muscles) sets.set(m, (sets.get(m) ?? 0) + 1);
     return { from: 'recorded', sets };
   }
-  const loads = muscleLoads(w.kind, w.name);
-  if (loads.muscles.length === 0) return null;
-  const reported = Object.entries(w.muscleShares ?? {}) as [MuscleId, number][];
-  if (reported.length > 0) return { from: 'reported', shares: new Map(reported) };
-  return { from: loads.from, shares: new Map(loads.muscles.map((m) => [m, 1 / loads.muscles.length])) };
+  return estimatedShares(w);
 }
 
 /** The sets one workout puts on each muscle, and how they were found; null when it loads none. */
@@ -236,7 +245,7 @@ function workoutLoad(w: LoadRow, input: LoadInput): { basis: MuscleBasis; sets: 
  * A stored `muscle_shares` value (the source's names and weights) as shares, through `sharesOf`
  * with the owner's choices, so a change of mapping reaches history with no re-sync.
  */
-const parseShares = (json: string | null, owner: MuscleNames): MuscleShares | null =>
+export const parseShares = (json: string | null, owner: MuscleNames): MuscleShares | null =>
   json === null
     ? null
     : sharesOf(

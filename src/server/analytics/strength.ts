@@ -4,7 +4,9 @@ import { MUSCLES, type MuscleNames, muscleOf, nameKey } from '../muscles';
 import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { type ChangeUnit, changeBetween } from './overview';
-import { type CardRange, cardRanges, type RangeId } from './ranges';
+import { recordKey } from './merge';
+import { estimatedShares, parseShares } from './muscles';
+import { type CardRange, cardRanges, previousSince, type RangeId } from './ranges';
 import { countedWorkouts } from './workout-records';
 
 /**
@@ -32,22 +34,17 @@ export type TrainingFigures = {
   volumeKg: number | null;
 };
 
-/** One muscle: its scores and its volume in the range. */
+/** One muscle's training time and volume in a range (see `credits` for what each counts). */
 export type MuscleRow = {
   key: string;
   label: string;
-  /** Highest first; empty when SCORE_SOURCE gave none. More than one only when several of its names mean this muscle. */
-  scores: number[];
+  timeS: number;
+  /** Whole percent of every muscle's time in the range added up; null when none has any. */
+  timePct: number | null;
   /** Null when no volume in the range. */
   volumeKg: number | null;
-};
-
-/** One range's muscles, strongest first, and the volume that belongs to none of them. */
-export type MuscleBreakdown = {
-  /** Highest score first, then those with no score by volume, largest first; ties by label. */
-  rows: MuscleRow[];
-  /** Volume of the movements that name no muscle group, by movement, largest first. */
-  noMuscle: { name: string; volumeKg: number }[];
+  /** The volume in the period of the same length just before; null when it had none, and for all time. */
+  previousVolumeKg: number | null;
 };
 
 /** One server-local day's scores; a series the day lacks is null. */
@@ -67,8 +64,8 @@ export type StrengthPage = {
   ranges: CardRange[];
   /** Null when no connected source has a strength workout. */
   training: Record<RangeId, TrainingFigures> | null;
-  /** Every range, with empty lists when there is nothing. */
-  muscles: Record<RangeId, MuscleBreakdown>;
+  /** Every range, most time first, then by volume, then by label; empty when there is no strength workout at all. */
+  muscles: Record<RangeId, MuscleRow[]>;
   /** Null unless SCORE_SOURCE is connected and has a score. */
   scores: {
     /** Every day with a reading, oldest first. */
@@ -105,26 +102,46 @@ const sumOrNull = (vs: (number | null)[]): number | null => {
 };
 
 /** `build` for each range. */
-const perRange = <T>(ranges: StrengthPage['ranges'], build: (since: string | null) => T) =>
-  Object.fromEntries(ranges.map((r) => [r.id, build(r.since)])) as Record<RangeId, T>;
+const perRange = <T>(ranges: StrengthPage['ranges'], build: (range: CardRange) => T) =>
+  Object.fromEntries(ranges.map((r) => [r.id, build(r)])) as Record<RangeId, T>;
 
 /** The rows on or after `since`; every row when it is null. */
 const inRange = <T extends { day: string }>(rows: readonly T[], since: string | null) =>
   since === null ? rows : rows.filter((r) => r.day >= since);
 
-/** The connected sources' counted strength workouts per range, from the common workout records only. */
-function training(db: Database, connected: readonly SourceId[], ranges: StrengthPage['ranges']): StrengthPage['training'] {
-  if (connected.length === 0) return null;
+type StrengthWorkout = {
+  day: string;
+  durationS: number | null;
+  volumeKg: number | null;
+  kind: string;
+  name: string | null;
+  /** As stored: the source's own names and weights. */
+  muscleShares: string | null;
+  /** The record of each source that recorded this session. */
+  members: { source: string; vendorId: string }[];
+};
+
+/** The connected sources' counted strength workouts, from the common workout records only: what the whole page counts. */
+function strengthWorkouts(db: Database, connected: readonly SourceId[]): StrengthWorkout[] {
+  if (connected.length === 0) return [];
   const counted = countedWorkouts(db, connected);
-  const workouts = db
-    .query<{ startedAt: string; durationS: number | null; volumeKg: number | null }, string[]>(
-      `SELECT started_at AS startedAt, duration_s AS durationS, volume_kg AS volumeKg
+  return db
+    .query<Omit<StrengthWorkout, 'day' | 'members'> & { startedAt: string; members: string }, string[]>(
+      `SELECT started_at AS startedAt, duration_s AS durationS, volume_kg AS volumeKg, kind, name,
+         muscle_shares AS muscleShares, members
        FROM ${counted.sql} w WHERE workout_type = 'strength'`,
     )
     .all(...counted.params)
-    .map((w) => ({ ...w, day: localDate(new Date(w.startedAt)) }));
+    .map(({ startedAt, members, ...w }) => ({
+      ...w,
+      day: localDate(new Date(startedAt)),
+      members: JSON.parse(members) as StrengthWorkout['members'],
+    }));
+}
+
+function training(workouts: readonly StrengthWorkout[], ranges: StrengthPage['ranges']): StrengthPage['training'] {
   if (workouts.length === 0) return null;
-  return perRange(ranges, (since) => {
+  return perRange(ranges, ({ since }) => {
     const ws = inRange(workouts, since);
     return {
       sessions: ws.length,
@@ -134,40 +151,26 @@ function training(db: Database, connected: readonly SourceId[], ranges: Strength
   });
 }
 
-type MovementVolume = { day: string; movement: string; muscleGroup: string | null; volumeKg: number };
+/** One workout's sets of one movement, added up: each figure as its source reports it, null when no set has it. */
+type MovementTotals = { muscleGroups: string[]; timeS: number | null; volumeKg: number | null };
 
-/**
- * Each counted strength workout's volume per movement: the sum of its sets' stored volume, as its
- * source reports it. It belongs, once, to the movement's primary (first listed) muscle group.
- */
-function movementVolumes(db: Database, connected: readonly SourceId[]): MovementVolume[] {
-  if (connected.length === 0) return [];
-  const counted = countedWorkouts(db, connected);
-  // Every member record of each counted workout, so a session's sets count whichever member leads,
-  // and an unticked kind's sets drop out.
-  const dayOf = new Map(
-    db
-      .query<{ startedAt: string; source: string; vendorId: string }, string[]>(
-        `SELECT w.started_at AS startedAt, json_extract(m.value, '$.source') AS source,
-           json_extract(m.value, '$.vendorId') AS vendorId
-         FROM ${counted.sql} w, json_each(w.members) m WHERE w.workout_type = 'strength'`,
-      )
-      .all(...counted.params)
-      .map((m) => [`${m.source}\u0000${m.vendorId}`, localDate(new Date(m.startedAt))]),
-  );
-  return db
-    .query<{ source: string; vendorId: string } & Omit<MovementVolume, 'day'>, string[]>(
-      `SELECT s.source, s.activity_id AS vendorId, COALESCE(m.name, s.movement_id) AS movement,
-         json_extract(m.muscle_groups, '$[0]') AS muscleGroup, SUM(s.volume_kg) AS volumeKg
+/** Every workout record's movements, by `recordKey`; a record with no sets has no entry. */
+function movementTotals(db: Database, connected: readonly SourceId[]): Map<string, MovementTotals[]> {
+  const byRecord = new Map<string, MovementTotals[]>();
+  for (const { source, vendorId, muscleGroups, ...totals } of db
+    .query<{ source: string; vendorId: string; muscleGroups: string | null; timeS: number | null; volumeKg: number | null }, string[]>(
+      `SELECT s.source, s.activity_id AS vendorId, m.muscle_groups AS muscleGroups,
+         SUM(s.duration_s) AS timeS, SUM(s.volume_kg) AS volumeKg
        FROM strength_sets s LEFT JOIN movements m ON m.source = s.source AND m.vendor_id = s.movement_id
-       WHERE s.source IN (${connected.map(() => '?').join(', ')}) AND s.volume_kg IS NOT NULL
+       WHERE s.source IN (${connected.map(() => '?').join(', ')})
        GROUP BY s.source, s.activity_id, s.movement_id`,
     )
-    .all(...connected)
-    .flatMap((m) => {
-      const day = dayOf.get(`${m.source}\u0000${m.vendorId}`);
-      return day === undefined ? [] : [{ ...m, day }];
-    });
+    .all(...connected)) {
+    const list = byRecord.get(recordKey(source, vendorId)) ?? [];
+    list.push({ ...totals, muscleGroups: muscleGroups === null ? [] : (JSON.parse(muscleGroups) as string[]) });
+    byRecord.set(recordKey(source, vendorId), list);
+  }
+  return byRecord;
 }
 
 const LABELS = new Map(MUSCLES.map((m) => [m.id, m.label]));
@@ -182,45 +185,86 @@ function rowOf(name: string, owner: MuscleNames): { key: string; label: string }
   return id ? { key: id, label: LABELS.get(id) ?? id } : { key: `name:${nameKey(name)}`, label: name };
 }
 
-/** Per range, one row per muscle with SCORE_SOURCE's scores (current, whatever the range) and the range's volume. */
-function muscles(db: Database, connected: readonly SourceId[], ranges: StrengthPage['ranges']): StrengthPage['muscles'] {
+/** What a set gives each muscle its movement lists after the first, which gets the whole set: the owner's rule for this card. */
+const OTHER_MUSCLE_CREDIT = 0.5;
+
+/** The rows a movement's muscle names credit, each once, and how much of the movement's time and volume each gets. */
+function creditedRows(names: readonly string[], owner: MuscleNames): { key: string; label: string; weight: number }[] {
+  const rows = new Map(names.map((name) => rowOf(name, owner)).map((r) => [r.key, r]));
+  return [...rows.values()].map((r, i) => ({ ...r, weight: i === 0 ? 1 : OTHER_MUSCLE_CREDIT }));
+}
+
+/** Time and volume one workout gave one muscle. */
+type Credit = { day: string; key: string; label: string; timeS: number; volumeKg: number | null };
+
+/**
+ * What each workout gave each muscle. A workout with recorded sets, whichever of its members has
+ * them, gives its sets' own time and volume (`creditedRows`); any other gives its whole duration,
+ * spread by the muscle map's `estimatedShares`, and no volume.
+ */
+function credits(db: Database, connected: readonly SourceId[], workouts: readonly StrengthWorkout[]): Credit[] {
   const owner = readSettings(db).muscleNames;
-  const scored = connected.includes(SCORE_SOURCE)
-    ? db
-        .query<{ muscle: string; score: number }, [string]>(
-          'SELECT muscle, score FROM muscle_scores WHERE source = ? ORDER BY score DESC, muscle',
-        )
-        .all(SCORE_SOURCE)
-    : [];
-  const volumes = movementVolumes(db, connected);
-  return perRange(ranges, (since) => {
+  const recorded = movementTotals(db, connected);
+  return workouts.flatMap((w): Credit[] => {
+    const { day } = w;
+    const movements = w.members.flatMap((m) => recorded.get(recordKey(m.source, m.vendorId)) ?? []);
+    if (movements.length > 0) {
+      return movements.flatMap((m) =>
+        creditedRows(m.muscleGroups, owner).map(({ key, label, weight }) => ({
+          day,
+          key,
+          label,
+          timeS: (m.timeS ?? 0) * weight,
+          volumeKg: m.volumeKg === null ? null : m.volumeKg * weight,
+        })),
+      );
+    }
+    const estimate = estimatedShares({ ...w, muscleShares: parseShares(w.muscleShares, owner) });
+    return [...(estimate?.shares ?? [])].map(([id, share]) => ({
+      day,
+      key: id,
+      label: LABELS.get(id) ?? id,
+      timeS: (w.durationS ?? 0) * share,
+      volumeKg: null,
+    }));
+  });
+}
+
+/** Per range, a row for each of the twelve muscles, trained or not, and for each other name with a figure. */
+function muscles(
+  db: Database,
+  connected: readonly SourceId[],
+  workouts: readonly StrengthWorkout[],
+  ranges: StrengthPage['ranges'],
+  today: string,
+): StrengthPage['muscles'] {
+  if (workouts.length === 0) return perRange(ranges, () => []);
+  const all = credits(db, connected, workouts).filter((c) => c.timeS > 0 || c.volumeKg !== null);
+  return perRange(ranges, ({ id, since }) => {
     const rows = new Map<string, MuscleRow>();
-    const row = (name: string): MuscleRow => {
-      const { key, label } = rowOf(name, owner);
-      const r = rows.get(key) ?? { key, label, scores: [], volumeKg: null };
+    const row = ({ key, label }: { key: string; label: string }): MuscleRow => {
+      const r = rows.get(key) ?? { key, label, timeS: 0, timePct: null, volumeKg: null, previousVolumeKg: null };
       rows.set(key, r);
       return r;
     };
-    for (const s of scored) row(s.muscle).scores.push(s.score);
-    const noMuscle = new Map<string, number>();
-    for (const v of inRange(volumes, since)) {
-      if (v.muscleGroup === null) {
-        noMuscle.set(v.movement, (noMuscle.get(v.movement) ?? 0) + v.volumeKg);
-      } else {
-        const r = row(v.muscleGroup);
-        r.volumeKg = (r.volumeKg ?? 0) + v.volumeKg;
+    for (const m of MUSCLES) row({ key: m.id, label: m.label });
+    for (const c of inRange(all, since)) {
+      const r = row(c);
+      r.timeS += c.timeS;
+      r.volumeKg = sumOrNull([r.volumeKg, c.volumeKg]);
+    }
+    const before = previousSince(today, id);
+    if (since !== null && before !== null) {
+      for (const c of all) {
+        if (c.volumeKg === null || c.day < before || c.day >= since) continue;
+        const r = row(c);
+        r.previousVolumeKg = (r.previousVolumeKg ?? 0) + c.volumeKg;
       }
     }
-    const score = (r: MuscleRow) => r.scores[0] ?? -1;
-    const unscoredKg = (r: MuscleRow) => (r.scores.length > 0 ? 0 : (r.volumeKg ?? 0));
-    return {
-      rows: [...rows.values()].sort(
-        (a, b) => score(b) - score(a) || unscoredKg(b) - unscoredKg(a) || a.label.localeCompare(b.label),
-      ),
-      noMuscle: [...noMuscle]
-        .map(([name, volumeKg]) => ({ name, volumeKg }))
-        .sort((a, b) => b.volumeKg - a.volumeKg || a.name.localeCompare(b.name)),
-    };
+    const totalS = [...rows.values()].reduce((sum, r) => sum + r.timeS, 0);
+    return [...rows.values()]
+      .map((r) => ({ ...r, timePct: totalS > 0 ? Math.round((r.timeS / totalS) * 100) : null }))
+      .sort((a, b) => b.timeS - a.timeS || (b.volumeKg ?? 0) - (a.volumeKg ?? 0) || a.label.localeCompare(b.label));
   });
 }
 
@@ -243,22 +287,24 @@ function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPa
     });
     const latest = readings.at(-1);
     if (!latest) return [];
-    return [{ region: r.id, label: r.label, current: latest.value, change: perRange(ranges, (since) => changeOver(readings, since)) }];
+    return [{ region: r.id, label: r.label, current: latest.value, change: perRange(ranges, ({ since }) => changeOver(readings, since)) }];
   });
   return { history, tiles };
 }
 
 /**
  * The Strength page's scores, totals and muscles from stored data: every connected source's strength
- * workouts and their volume by muscle, and, with SCORE_SOURCE connected, its strength scores and each
- * muscle's. Every range's figures come at once. The page's movements are movements.ts'.
+ * workouts, with the time and volume each muscle got, and, with SCORE_SOURCE connected, its strength
+ * scores. Every range's figures come at once. The page's movements are movements.ts'.
  */
 export function strengthPage(db: Database, connected: readonly SourceId[], now: Date): StrengthPage {
-  const ranges = cardRanges(localDate(now));
+  const today = localDate(now);
+  const ranges = cardRanges(today);
+  const workouts = strengthWorkouts(db, connected);
   return {
     ranges,
-    training: training(db, connected, ranges),
-    muscles: muscles(db, connected, ranges),
+    training: training(workouts, ranges),
+    muscles: muscles(db, connected, workouts, ranges, today),
     scores: scores(db, connected, ranges),
   };
 }
