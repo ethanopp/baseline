@@ -66,11 +66,10 @@ describe('the body signals card', () => {
     expect(render(data(null), 'all')).toContain('▼ 9% since first reading');
   });
 
-  test('the range chooses the points of both charts, with dates under them, and there is no control here', () => {
+  test('the range chooses the points of both charts, and there is no control here', () => {
     // A line's curves, one fewer than its points; one point has no line.
     const points = (range: RangeId) => {
       const html = render(data(null), range);
-      expect(html.match(/class="axis axis-date"/g)?.length).toBeGreaterThanOrEqual(2);
       expect(html).not.toMatch(/<select|<button/);
       return html.split('class="trend-chart"').slice(1).map((c) => (/class="line" d="([^"]*)"/.exec(c)?.[1]?.match(/C/g)?.length ?? 0) + 1);
     };

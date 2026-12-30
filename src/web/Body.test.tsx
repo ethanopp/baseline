@@ -118,17 +118,15 @@ describe('body page', () => {
     expect(text).toContain('2 readings · 35.0–35.2 kg');
   });
 
-  test("the page's range drives every card's chart, labelled with its dates; there is no control here", () => {
+  test("the page's range drives every card's chart; there is no control here", () => {
     const points = ['2024-01-10', '2025-08-01', '2026-04-20', '2026-06-01', '2026-06-15'].map((day, i) => ({ day, value: 80 + i }));
     const data: BodyPage = { ranges: RANGES, measures: [{ ...WEIGHT, points }, ...COMPOSITION.measures.slice(0, 1).map((m) => ({ ...m, points }))] };
     const seen = (range: RangeId) => {
       const { html } = render(data, 'kg', range);
       expect(html).not.toMatch(/<select|<button/);
-      expect(html.match(/class="axis axis-date"/g)?.length).toBeGreaterThanOrEqual(4);
       return [...html.replace(/<!-- -->/g, '').matchAll(/(\d+) readings/g)].map((m) => Number(m[1]));
     };
     expect((['30d', '90d', '1y', 'all'] as const).map(seen)).toEqual([[2, 2], [3, 3], [4, 4], [5, 5]]);
-    expect(render(data, 'kg', 'all').html).toMatch(/class="axis axis-date"[^>]*>Jan 2024</);
     expect(render(data, 'kg', 'all').text).toContain('since first reading');
   });
 

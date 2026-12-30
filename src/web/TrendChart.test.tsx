@@ -20,6 +20,11 @@ test('a line per series, each in its own colour, on one axis that spans them all
   expect(Math.max(...ticks(html))).toBeGreaterThanOrEqual(500);
 });
 
+test('the days of every line are dated along the bottom', () => {
+  const html = draw([line('a', 0, [1, 2]), line('b', 1, [1, 2, 3])]);
+  expect([...html.matchAll(/class="axis axis-date"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(['Jun 10', 'Jun 11', 'Jun 12']);
+});
+
 test('only a lone line gets the soft fill', () => {
   expect(draw([line('a', 0, [1, 2])])).toContain('class="area"');
   expect(draw([line('a', 0, [1, 2]), line('b', 1, [2, 3])])).not.toContain('class="area"');

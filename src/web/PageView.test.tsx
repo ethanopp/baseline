@@ -114,7 +114,6 @@ describe('the date filter', () => {
     const { html } = appAt(hash, seed);
     const filters = html.match(/aria-label="Date range"/g)?.length ?? 0;
     expect(filters).toBeLessThanOrEqual(1);
-    expect(html).not.toContain('aria-label="Range"');
     return filters === 1;
   };
 

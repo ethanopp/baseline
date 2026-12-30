@@ -109,7 +109,6 @@ test("the page's range chooses the attempts charted, and whether the best is rin
   expect((['30d', '90d', '1y', 'all'] as const).map((r) => points(at(r)))).toEqual([1, 2, 3, 4]);
   expect((['1y', 'all'] as const).map((r) => at(r).includes('class="mark"'))).toEqual([false, true]);
   for (const r of ['30d', 'all'] as const) {
-    expect(at(r)).toContain('class="axis axis-date"');
     expect(text(at(r))).toContain('Best 500 kJ');
     expect(text(at(r))).toContain('Best: 30 min Climb Ride');
   }

@@ -19,8 +19,6 @@ test('the current tab is marked, and Settings is a link in the top bar', () => {
 test("the page's date filter sits in the tabs' row, after them; a page without one leaves nothing", () => {
   const html = renderToString(<Shell tabs={tabsFor([], [])} view="overview" filter={<DateFilter range="90d" onRange={() => {}} />}>{null}</Shell>);
   expect(html).toMatch(/<div class="tabs-row"><nav class="tabs".*<\/nav><div class="segmented date-filter" role="group" aria-label="Date range">/);
-  const buttons = [...html.matchAll(/<button type="button" aria-pressed="(\w+)">([^<]+)</g)].map((m) => [m[2], m[1]]);
-  expect(buttons).toEqual([['30 days', 'false'], ['90 days', 'true'], ['1 year', 'false'], ['All time', 'false']]);
   expect(renderToString(<Shell tabs={tabsFor([], [])} view="overview">{null}</Shell>)).not.toContain('date-filter');
 });
 

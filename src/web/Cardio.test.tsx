@@ -170,7 +170,6 @@ describe('Cardio', () => {
     const counts = (range: RangeId) => shape(render({ data, range })).map((d) => (d?.match(/C/g)?.length ?? 0) + 1);
     // Running, then cycling: three steps each in 30 days, the run 60 days ago from 90 on, the old one at all time.
     expect((['30d', '90d', '1y', 'all'] as const).map(counts)).toEqual([[3, 3], [4, 3], [4, 3], [5, 3]]);
-    expect(render({ data, range: 'all' })).toMatch(/class="axis axis-date"[^>]*>May 2025</);
     expect(render()).not.toContain('aria-label="Range"');
   });
 
