@@ -44,7 +44,11 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
   expect(muscleMap(db, CONNECTED, NOW)?.reading).toMatchObject({ state: 'used', levels: 'mixed' });
   expect(cardioEffort(db, CONNECTED, NOW)?.weeks.length).toBeGreaterThanOrEqual(12);
 
-  expect(bodyPage(db, CONNECTED, NOW).measures.map((m) => m.id)).toEqual(['weight', 'bodyFat', 'muscleMass', 'boneMass']);
+  const body = bodyPage(db, CONNECTED, NOW).measures;
+  expect(body.map((m) => m.id)).toEqual(['weight', 'bodyFat', 'muscleMass', 'boneMass']);
+  // One day has a weight and nothing else, for the tip of a chart with no reading.
+  const [weight, ...others] = body.map((m) => m.points.map((p) => p.day));
+  for (const days of others) expect(weight?.filter((d) => !days.includes(d))).toEqual(['2026-11-27']);
 
   const movements = movementList(db, CONNECTED);
   expect(movements).toHaveLength(40);

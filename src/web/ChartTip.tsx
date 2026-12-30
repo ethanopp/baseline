@@ -1,11 +1,17 @@
-import { type KeyboardEvent, type PointerEvent, useState } from 'react';
+import { type Dispatch, type KeyboardEvent, type PointerEvent, type SetStateAction, useId, useState } from 'react';
 import { nearestIndex } from './chart';
 
 /**
  * One point a chart can show the values of: where it is, in the chart's pixels (its viewBox is its
- * measured size, so these are CSS px from the chart's top left), and what it says.
+ * measured size, so these are CSS px from the chart's top left), and what it says. An `empty` point is
+ * a day the chart has no value for: there is nothing at its `y` to ring.
  */
-export type TipPoint = { x: number; y: number; title: string; lines: string[] };
+export type TipPoint = { x: number; y: number; title: string; lines: string[]; empty?: boolean };
+
+/** The point that shows its values, and the chart it was chosen on (its `useId`). */
+export type ChosenTip = { index: number; by: string } | null;
+/** Where the chosen point is held: a `useState<ChosenTip>`. */
+export type TipState = [ChosenTip, Dispatch<SetStateAction<ChosenTip>>];
 
 /** A point's text on one line, as a screen reader hears it: "Jun 1: 72 kg". */
 export const tipLabel = (p: Pick<TipPoint, 'title' | 'lines'>) =>
@@ -17,26 +23,38 @@ export const tipLabel = (p: Pick<TipPoint, 'title' | 'lines'>) =>
  * focus, shows its newest point and moves with the arrow keys, Home and End. Spread `svgProps` on the
  * chart's svg. A chart whose points are already focusable (`keyboard: false`) calls `show` and `hide`
  * from them. Nothing here clicks: a chart's click keeps doing what it did.
+ *
+ * Each chart holds its own chosen point, unless the page holds one for several charts and passes it as
+ * `shared`: then they all show the point chosen on any of them, so their `points` must be the same days
+ * in the same order. A chart clears only a point chosen on it: when a press moves the focus from one
+ * chart to the next, the first one's blur comes after the press has chosen, and must not undo it.
+ * `follows` says the point was chosen on another chart.
  */
-export function useChartTip(points: readonly TipPoint[], { keyboard = true }: { keyboard?: boolean } = {}) {
-  const [index, setIndex] = useState<number | null>(null);
-  const active = index === null ? null : (points[index] ?? null);
-  const show = (i: number) => setIndex(i);
-  const hide = () => setIndex(null);
+export function useChartTip(
+  points: readonly TipPoint[],
+  { keyboard = true, shared }: { keyboard?: boolean; shared?: TipState } = {},
+) {
+  const by = useId();
+  const own = useState<ChosenTip>(null);
+  const [chosen, setChosen] = shared ?? own;
+  const active = chosen === null ? null : (points[chosen.index] ?? null);
+  // The same point again keeps the same value, so a pointer moving within a day draws nothing anew.
+  const show = (index: number) => setChosen((c) => (c?.index === index && c.by === by ? c : { index, by }));
+  const hide = () => setChosen((c) => (c?.by === by ? null : c));
   const at = (e: PointerEvent<SVGSVGElement>) => {
     const i = nearestIndex(
       points.map((p) => p.x),
       e.clientX - e.currentTarget.getBoundingClientRect().left,
     );
-    if (i !== -1) setIndex(i);
+    if (i !== -1) show(i);
   };
   const last = points.length - 1;
   const onKeyDown = (e: KeyboardEvent<SVGSVGElement>) => {
     const to = (i: number) => ({ ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: last })[e.key];
-    const next = to(index ?? last);
+    const next = to(chosen?.index ?? last);
     if (next === undefined || last < 0) return;
     e.preventDefault();
-    setIndex(Math.min(last, Math.max(0, next)));
+    show(Math.min(last, Math.max(0, next)));
   };
   const svgProps = {
     onPointerMove: at,
@@ -48,12 +66,12 @@ export function useChartTip(points: readonly TipPoint[], { keyboard = true }: { 
     ...(keyboard && {
       tabIndex: 0,
       // A click focuses too, after the pointer has chosen its point: keep that one.
-      onFocus: () => setIndex((i) => i ?? (last < 0 ? null : last)),
+      onFocus: () => setChosen((c) => c ?? (last < 0 ? null : { index: last, by })),
       onBlur: hide,
       onKeyDown,
     }),
   };
-  return { active, show, hide, svgProps };
+  return { active, follows: chosen !== null && chosen.by !== by, show, hide, svgProps };
 }
 
 /** Half of `.chart-tip`'s max-width. */
@@ -62,15 +80,15 @@ const TIP_HALF = 110;
 /**
  * The values of the chosen point, in a small box over the chart just above the point, kept inside
  * the chart's `width`. Put it in the chart's `.chart-box`. It never takes the pointer, and a screen
- * reader hears each new point.
+ * reader hears each new point, except on a chart that only `follows` the one in use.
  */
-export function ChartTip({ point, width }: { point: TipPoint | null; width: number }) {
+export function ChartTip({ point, width, follows = false }: { point: TipPoint | null; width: number; follows?: boolean }) {
   // Centred on the point, or held to the edge it is near (TIP_HALF is half the tip's widest, in styles.css).
   const shift = !point ? 0 : point.x < TIP_HALF ? 0 : point.x > width - TIP_HALF ? -100 : -50;
   return (
     <div
       className="chart-tip"
-      aria-live="polite"
+      aria-live={follows ? 'off' : 'polite'}
       hidden={!point}
       style={point ? { left: point.x, top: point.y, transform: `translate(${shift}%, calc(-100% - 10px))` } : undefined}
     >
@@ -87,13 +105,13 @@ export function ChartTip({ point, width }: { point: TipPoint | null; width: numb
   );
 }
 
-/** The chart-side mark of the chosen point: a faint line down the chart and a ring on the point. */
+/** The chart-side mark of the chosen point: a faint line down the chart and a ring on the point (no ring where it has no value). */
 export function ChartGuide({ point, height }: { point: TipPoint | null; height: number }) {
   if (!point) return null;
   return (
     <g className="chart-guide" aria-hidden="true">
       <line x1={point.x} x2={point.x} y1={0} y2={height} />
-      <circle cx={point.x} cy={point.y} r={5} />
+      {!point.empty && <circle cx={point.x} cy={point.y} r={5} />}
     </g>
   );
 }

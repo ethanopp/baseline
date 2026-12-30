@@ -328,8 +328,8 @@ Owner's review, 2026-12-29. Where this differs from an earlier line, this sectio
 
 **Body: four full-width charts with a shared hover**
 
-- [ ] Each Body chart has its own full-width row, four rows in all, filling the window with no page scroll on a computer.
-- [ ] Hovering (or tapping) one chart shows the tooltip for the same date on all of them; a chart without a value that day says so.
+- [x] Each Body chart has its own full-width row, four rows in all, filling the window with no page scroll on a computer.
+- [x] Hovering (or tapping) one chart shows the tooltip for the same date on all of them; a chart without a value that day says so.
 
 **Cardio: no workouts list, typical range bands, distance this year against last**
 
