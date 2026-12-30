@@ -306,7 +306,7 @@ describe('the Strength page', () => {
   );
 });
 
-test('on the Strength page a failed movements read leaves the scores and muscles, and the other way round', async () => {
+test('on the Strength page a failed read leaves the rest: the movements, the scores and muscles, the chosen movement', async () => {
   const failing = async (key: readonly unknown[]) => {
     const client = createQueryClient();
     client.setQueryData(queries.settings.queryKey, settings);
@@ -330,6 +330,17 @@ test('on the Strength page a failed movements read leaves the scores and muscles
   const bottom = render(noStrength, <PageView id="strength" range="90d" report={() => {}} />);
   expect(alerts(bottom)).toEqual(['Strength']);
   expect(bottom).toContain('Plank');
+
+  // The chosen movement's own read fails in its place: the list stays, with no failure of its own.
+  const noProgress = await failing(queries.movement('b', DEFAULT_RANGE).queryKey);
+  noProgress.setQueryData(queries.strength.queryKey, { ranges: RANGE_LIST, training: null, muscles: NO_MUSCLES, scores: null });
+  noProgress.setQueryData(queries.effortByMovement.queryKey, null);
+  noProgress.setQueryData(queries.movements.queryKey, [
+    { id: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null, basis: 'heaviest', bestKg: 40, bestDay: '2026-12-20', lastDay: '2026-12-20' },
+  ]);
+  const list = render(noProgress, <PageView id="strength" range="90d" report={() => {}} />);
+  expect(alerts(list)).toEqual(['Bench Press']);
+  expect(list).toContain('class="movement-row"');
 });
 
 /** Two 30-minute runs at 0.3 s/m, as the server would send them: one Your workouts row. */

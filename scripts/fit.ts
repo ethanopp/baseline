@@ -10,7 +10,9 @@
 // their card empty; when Body, Strength or Workout
 // History, at either size, scrolls down or sideways, is narrower than the window less its padding,
 // leaves its bottom empty, or (at 1440x900) has a long list that is not cut by its card, or on a phone
-// has a list that is; when changing what such a list shows leaves it part way down; when an old
+// has a list that is; when changing what such a list shows leaves it part way down; when, at 390x844, choosing a
+// movement by press or by Enter does not bring its row, name and whole chart on screen, chart under
+// row, or loses the sort or the focus, or when loading Strength scrolls the page; when an old
 // #movements address does not open the Strength page; when a page scrolls
 // sideways on a 390 px phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
@@ -270,7 +272,8 @@ async function main(): Promise<number> {
   /**
    * Fails unless the open page's date filter ends at the content's right edge, on the tabs' row on a
    * computer and directly under them on a phone (or is absent where nothing is dated); every card's
-   * title sits TITLE_AT from its card's corner; and the heatmap's Last 30 days is level with its title.
+   * title sits TITLE_AT from its card's corner (a card inside another, a phone's inline progression, is
+   * part of that one); and the heatmap's Last 30 days is level with its title.
    */
   const frame = async (name: string, mobile: boolean) => {
     const r = await page.evaluate<{
@@ -289,7 +292,7 @@ async function main(): Promise<number> {
         tabs: box(document.querySelector('.tabs')),
         right: box(document.querySelector('.tabs-row')).right,
         filter: filter && box(filter),
-        titles: [...document.querySelectorAll('main .card')].flatMap((card) => {
+        titles: [...document.querySelectorAll('main .card:not(.card .card)')].flatMap((card) => {
           const title = card.querySelector('h2.label');
           if (!title) return [];
           const [c, t] = [card.getBoundingClientRect(), title.getBoundingClientRect()];
@@ -677,6 +680,76 @@ async function main(): Promise<number> {
     lines.push(`${name.padEnd(30)} list at ${from}, then changed: at ${to}`);
     if (from <= 0) failures.push(`${name}: the list does not scroll, so its reset is not checked`);
     if (to !== 0) failures.push(`${name}: the changed list opens ${to} px down`);
+  }
+
+  // On a phone the chosen movement's chart opens under its row, on screen, wherever the row is; the
+  // page loads unscrolled. A blank page first, as a reload keeps the old scroll position.
+  await page.send('Page.navigate', { url: 'about:blank' });
+  await open('strength', 390, 844, true);
+  // A moment for the charts to take their measured size.
+  await Bun.sleep(400);
+  const loaded = await page.evaluate<{ y: number; under: boolean }>(
+    `({ y: scrollY, under: !!document.querySelector('.movement-rows > li:first-child svg.movement-chart') })`,
+  );
+  lines.push(`${'Strength 390x844 loaded'.padEnd(30)} page at ${loaded.y}, first movement's chart ${loaded.under ? 'under its row' : 'elsewhere'}`);
+  if (loaded.y !== 0) failures.push(`Strength 390x844: loading the page scrolls it to ${loaded.y}`);
+  if (!loaded.under) failures.push("Strength 390x844: the first movement's chart is not under its row");
+  /** Fails unless choosing the nth movement, from mid-screen, leaves its row's name, its card's heading and its whole chart on screen. */
+  const chosenInView = async (n: number, by: 'press' | 'Enter') => {
+    const name = `Strength 390x844 row ${n} by ${by}`;
+    const button = `document.querySelectorAll('.movement-rows > li')[${n - 1}]?.querySelector('button.movement-row')`;
+    const row = await page.evaluate<{ title: string; x: number; y: number } | null>(`(() => {
+      const el = ${button};
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { title: el.querySelector('.movement-name').textContent, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (!row) throw new Error(`${name}: no such movement to choose`);
+    if (by === 'press') {
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await page.send('Input.dispatchMouseEvent', { type, x: row.x, y: row.y, button: 'left', clickCount: 1 });
+    } else {
+      await page.evaluate(`${button}.focus({ preventScroll: true })`);
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    }
+    await until(
+      page,
+      `the chart of ${row.title}`,
+      `document.querySelector('.movement-progress h2')?.textContent === ${JSON.stringify(row.title)} && !!document.querySelector('svg.movement-chart') && ${NOT_BUSY}`,
+    );
+    await Bun.sleep(300);
+    const r = await page.evaluate<{ parts: Record<string, [number, number]>; scrollWidth: number; focused: boolean }>(`(() => {
+      const box = (el) => { const b = el.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
+      return {
+        parts: {
+          row: box(${button}.querySelector('.movement-name')),
+          heading: box(document.querySelector('.movement-progress h2')),
+          chart: box(document.querySelector('svg.movement-chart')),
+        },
+        scrollWidth: document.documentElement.scrollWidth,
+        focused: document.activeElement === ${button},
+      };
+    })()`);
+    lines.push(`${name.padEnd(30)} ${Object.entries(r.parts).map(([k, [top, bottom]]) => `${k} ${top}-${bottom}`).join(', ')} of 0-844`);
+    for (const [part, [top, bottom]] of Object.entries(r.parts))
+      if (top < 0 || bottom > 844) failures.push(`${name}: the ${part} is off screen (${top} to ${bottom} of 844)`);
+    if (r.scrollWidth > 390) failures.push(`${name}: scrolls sideways by ${r.scrollWidth - 390} px`);
+    if (by === 'Enter' && !r.focused) failures.push(`${name}: the row loses the focus`);
+  };
+  // The first is chosen on load, and again once another has been.
+  for (const n of [1, 20, 40, 1]) await chosenInView(n, 'press');
+  await chosenInView(20, 'Enter');
+  const sort = `document.querySelector('.movement-filters label:last-child select')`;
+  await page.evaluate(`(() => { const s = ${sort}; s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await chosenInView(30, 'press');
+  const sorted = await page.evaluate<string>(`${sort}.value`);
+  if (sorted !== 'name') failures.push(`Strength 390x844: choosing a movement changes the sort to ${sorted}`);
+  if (shots) {
+    // The viewport only: what the person sees after the tap.
+    const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(shots, 'strength-390x844-chosen.png'), Buffer.from(data, 'base64'));
   }
 
   // The Movements page is now part of Strength's: its old address opens it. A blank page first, as a
