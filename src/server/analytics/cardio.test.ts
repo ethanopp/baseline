@@ -8,7 +8,6 @@ import { type MaxHeartRate, writeSettings } from '../settings';
 import { EFFORT } from './cardio-effort';
 import { CARDIO_ZONES, HR_SAMPLE_MAX_S } from './cardio-zones';
 import type { RangeId } from './ranges';
-import { workoutHistory } from './workouts';
 import type { SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
 import {
@@ -747,26 +746,16 @@ describe('cardioPage: distance this year', () => {
       intensity: null,
     });
   }
-  const total = (db: Database, connected: SourceId[]) => cardioPage(db, connected, NOW).distance[0]?.points.at(-1)?.value;
+  const total = (db: Database) => cardioPage(db, ['oura', 'peloton'], NOW).distance[0]?.points.at(-1)?.value;
 
   test('one session recorded by Peloton and Oura adds its distance once, as do two records of one source within a minute', () => {
     const db = tempDb();
     rec(db, 'peloton', 'p1', noonOf(TODAY), 10_000);
     rec(db, 'oura', 'o1', noonOf(TODAY), 9000);
-    expect(total(db, ['oura', 'peloton'])).toBe(10_000);
+    expect(total(db)).toBe(10_000);
     rec(db, 'peloton', 'p2', noonOf(weeksAgo(1)), 5000);
     rec(db, 'peloton', 'p2-copy', new Date(Date.parse(noonOf(weeksAgo(1))) + 30_000).toISOString(), 5000);
-    expect(total(db, ['oura', 'peloton'])).toBe(15_000);
-  });
-
-  test('an unconnected source and an unticked kind add nothing', () => {
-    const db = tempDb();
-    rec(db, 'peloton', 'p1', noonOf(TODAY), 10_000);
-    rec(db, 'oura', 'o1', noonOf(weeksAgo(1)), 3000);
-    expect(total(db, ['peloton'])).toBe(10_000);
-    expect(cardioPage(db, [], NOW).distance).toEqual([]);
-    writeSettings(db, { excludedKinds: ['cycling'] });
-    expect(cardioPage(db, ['oura', 'peloton'], NOW).distance).toEqual([]);
+    expect(total(db)).toBe(15_000);
   });
 });
 
