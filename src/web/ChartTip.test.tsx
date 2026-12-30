@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
-import { ChartTip, tipLabel } from './ChartTip';
+import { ChartGuide, ChartTip, type ChosenTip, tipLabel, type TipState, useChartTip } from './ChartTip';
 import { nearestIndex, seriesTone } from './chart';
 import { type ChartLine, trendTips } from './TrendChart';
 
@@ -38,7 +38,7 @@ describe('trend chart tips', () => {
 
   test('a day with a usual range says it under its value, the unit once', () => {
     const banded = { ...a, points: [{ day: '2026-06-01', value: 5, range: { low: 4, high: 6 } }, { day: '2026-06-08', value: 7, range: null }] };
-    expect(trendTips([banded], x, y, (n) => `${n} bpm`, String).map((t) => t.lines)).toEqual([['5 bpm', 'Usual 4–6 bpm'], ['7 bpm']]);
+    expect(trendTips([banded], x, y, (n) => `${n} bpm`, undefined, undefined, String).map((t) => t.lines)).toEqual([['5 bpm', 'Usual 4–6 bpm'], ['7 bpm']]);
   });
 
   test('a tip shows its title and lines, and is hidden with no point', () => {
@@ -50,5 +50,73 @@ describe('trend chart tips', () => {
     expect(html).not.toContain('hidden');
     expect(renderToString(<ChartTip point={null} width={300} />)).toContain('hidden=""');
     expect(tipLabel({ title: 'Jun 8', lines: ['Run 7%', 'Ride 3%'] })).toBe('Jun 8: Run 7%, Ride 3%');
+  });
+});
+
+describe('a chosen point shared by two charts', () => {
+  const points = [0, 100, 200].map((x) => ({ x, y: 10, title: `day ${x}`, lines: ['1'] }));
+
+  /** Two charts, A and B, on one page-held point. `draw` renders both; the handlers act on the point as the page would. */
+  function page() {
+    let chosen: ChosenTip = null;
+    type Tip = ReturnType<typeof useChartTip>;
+    let a!: Tip;
+    let b!: Tip;
+    const draw = () => {
+      const shared: TipState = [chosen, (next) => (chosen = typeof next === 'function' ? next(chosen) : next)];
+      const A = () => ((a = useChartTip(points, { shared })), null);
+      const B = () => ((b = useChartTip(points, { shared })), null);
+      renderToString(
+        <>
+          <A />
+          <B />
+        </>,
+      );
+      return { a, b, shown: [a.active?.title, b.active?.title] };
+    };
+    return draw;
+  }
+  const pointer = (x: number, pointerType = 'mouse') =>
+    ({ clientX: x, pointerType, currentTarget: { getBoundingClientRect: () => ({ left: 0 }) } }) as never;
+
+  test('both show it, and only the chart it was chosen on is the one in use', () => {
+    const draw = page();
+    draw().a.svgProps.onPointerMove(pointer(90));
+    const now = draw();
+    expect(now.shown).toEqual(['day 100', 'day 100']);
+    expect([now.a.follows, now.b.follows]).toEqual([false, true]);
+    now.a.svgProps.onPointerLeave(pointer(90));
+    expect(draw().shown).toEqual([undefined, undefined]);
+  });
+
+  test("pressing B while A has the focus keeps B's point: A's blur does not clear it, B's focus does not jump to the newest", () => {
+    const draw = page();
+    draw().a.svgProps.onFocus?.();
+    const { a, b, shown } = draw();
+    expect(shown).toEqual(['day 200', 'day 200']);
+    // The browser's order, all before the page draws again.
+    b.svgProps.onPointerDown(pointer(10));
+    a.svgProps.onBlur?.();
+    b.svgProps.onFocus?.();
+    const now = draw();
+    expect(now.shown).toEqual(['day 0', 'day 0']);
+    expect([now.a.follows, now.b.follows]).toEqual([true, false]);
+    // A finger lifting leaves it; the mouse leaving clears it.
+    now.b.svgProps.onPointerLeave(pointer(10, 'touch'));
+    expect(draw().shown).toEqual(['day 0', 'day 0']);
+    now.b.svgProps.onPointerLeave(pointer(10));
+    expect(draw().shown).toEqual([undefined, undefined]);
+  });
+
+  test('a chart that follows is not announced', () => {
+    expect(renderToString(<ChartTip point={points[0] ?? null} width={300} />)).toContain('aria-live="polite"');
+    expect(renderToString(<ChartTip point={points[0] ?? null} width={300} follows />)).toContain('aria-live="off"');
+  });
+
+  test('a day with no value has the line and no ring', () => {
+    const guide = (empty: boolean) => renderToString(<svg><ChartGuide point={{ x: 5, y: 5, title: 'Jun 8', lines: [], empty }} height={90} /></svg>);
+    expect(guide(false)).toContain('<circle');
+    expect(guide(true)).toContain('<line');
+    expect(guide(true)).not.toContain('<circle');
   });
 });

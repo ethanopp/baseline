@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { ValueRange } from '../server/analytics/cardio';
-import { ChartGuide, ChartTip, type TipPoint, useChartTip } from './ChartTip';
+import { ChartGuide, ChartTip, type TipPoint, type TipState, useChartTip } from './ChartTip';
 import { niceStep, smoothPath, useChartSize } from './chart';
 import { DATE_AXIS_HEIGHT, DateAxis } from './DateAxis';
 import { RangeBand } from './RangeBand';
@@ -26,22 +26,34 @@ export type ChartLine = {
 const FALLBACK = { width: 320, height: 160 };
 
 /** Every day a line has a reading, oldest first. */
-const daysOf = (lines: readonly ChartLine[]) => [...new Set(lines.flatMap((l) => l.points.map((p) => p.day)))].sort();
+export const daysOf = (lines: readonly Pick<ChartLine, 'points'>[]) =>
+  [...new Set(lines.flatMap((l) => l.points.map((p) => p.day)))].sort();
 
 /**
- * A trend chart's tip points: one per day any shown line has a reading, oldest first, at that day's
- * highest point. Each says the day, then each line's value that day (`valueText`), named by its line
- * when there are several, and the usual range under it where it has one, its low end by `format`.
+ * A trend chart's tip points: one per day of `days` (by default, every day a shown line has a reading),
+ * oldest first, at that day's highest point. Each says the day, then each line's value that day
+ * (`valueText`), named by its line when there are several, and the usual range under it where it has one,
+ * its low end by `format`. A day with no reading says so, at `emptyY`.
  */
 export function trendTips(
   lines: readonly ChartLine[],
   x: (day: string) => number,
   y: (value: number) => number,
   valueText: (n: number) => string,
+  days: readonly string[] = daysOf(lines),
+  emptyY = 0,
   format = valueText,
 ): TipPoint[] {
-  return daysOf(lines).map((day) => {
-    const on = lines.flatMap((l) => l.points.filter((p) => p.day === day).map((p) => ({ ...p, label: l.label })));
+  const readings = new Map<string, (ChartLine['points'][number] & { label: string })[]>();
+  for (const l of lines)
+    for (const p of l.points) {
+      const on = readings.get(p.day);
+      if (on) on.push({ ...p, label: l.label });
+      else readings.set(p.day, [{ ...p, label: l.label }]);
+    }
+  return days.map((day) => {
+    const on = readings.get(day);
+    if (!on) return { x: x(day), y: emptyY, title: formatDay(day), lines: ['No reading'], empty: true };
     return {
       x: x(day),
       y: Math.min(...on.map((p) => y(p.value))),
@@ -62,7 +74,9 @@ export function trendTips(
  * writes the axis ticks; `minStep` is the smallest gap between them, so a series that barely moves
  * still shows its movement. Hover, a tap or focus shows a day's values, written by `valueText` (by
  * default `format`; give it the unit when the ticks have none). Points with a usual range get a band
- * behind the line, which the axis fits too. With no lines (every one hidden) it says so.
+ * behind the line, which the axis fits too.
+ * `shared` lines several charts up: they are spaced over the same `days` and show the same day's values,
+ * whichever of them it was chosen on. With no lines (every one hidden) it says so.
  */
 export function TrendChart(props: TrendChartProps) {
   if (props.lines.length === 0) return <p className="note">Every line is hidden</p>;
@@ -77,6 +91,8 @@ type TrendChartProps = {
   valueText?: (n: number) => string;
   minStep?: number;
   height?: number | 'fill';
+  /** `days` is oldest first and has every day of `lines`; `tip` is the point chosen on any of the charts. */
+  shared?: { days: readonly string[]; tip: TipState };
 };
 
 /** The chart itself, once there is a reading to draw. */
@@ -87,6 +103,7 @@ function TrendDrawing({
   valueText = format,
   minStep = 1,
   height = 160,
+  shared,
 }: TrendChartProps) {
   // React's ids carry characters a url(#…) reference may not survive.
   const fillId = `trend-fill-${useId().replace(/[^\w-]/g, '')}`;
@@ -105,16 +122,18 @@ function TrendDrawing({
   // On a short chart only every `every`th tick is drawn, so the labels keep MIN_TICK_GAP apart.
   const every = Math.max(1, Math.ceil(MIN_TICK_GAP / ((H - PAD.top - PAD.bottom) / Math.max(1, count - 1))));
   const ticks = Array.from({ length: count }, (_, i) => yMin + i * step).filter((_, i) => i % every === 0);
-  const times = all.map((p) => Date.parse(p.day));
-  const t0 = Math.min(...times);
-  const span = Math.max(...times) - t0;
-  const x = (t: number) =>
-    PAD.left + (span > 0 ? ((t - t0) / span) * (W - PAD.left - PAD.right) : (W - PAD.left - PAD.right) / 2);
+  const days = shared?.days ?? daysOf(lines);
+  const t0 = Date.parse(days[0] ?? '');
+  const span = Date.parse(days.at(-1) ?? '') - t0;
+  const x = (day: string) =>
+    PAD.left + (span > 0 ? ((Date.parse(day) - t0) / span) * (W - PAD.left - PAD.right) : (W - PAD.left - PAD.right) / 2);
   const y = (v: number) => PAD.top + (H - PAD.top - PAD.bottom) * (1 - (v - yMin) / (yMax - yMin));
   const bottom = H - PAD.bottom;
   // Not under a line with a band: the fill would hide where the band ends.
   const filled = lines.length === 1 && !all.some((p) => p.range);
-  const { active, svgProps } = useChartTip(trendTips(lines, (day) => x(Date.parse(day)), y, valueText, format));
+  const { active, follows, svgProps } = useChartTip(trendTips(lines, x, y, valueText, days, (PAD.top + bottom) / 2, format), {
+    shared: shared?.tip,
+  });
   return (
     <div ref={ref} className={fill ? 'chart-box fill' : 'chart-box'}>
       <svg className="trend-chart" viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label} {...svgProps}>
@@ -127,10 +146,10 @@ function TrendDrawing({
           </g>
         ))}
         {lines.map((l) => (
-          <RangeBand key={l.key} points={l.points.map((p) => ({ x: x(Date.parse(p.day)), range: p.range }))} y={y} />
+          <RangeBand key={l.key} points={l.points.map((p) => ({ x: x(p.day), range: p.range }))} y={y} />
         ))}
         {lines.map((l) => {
-          const pts = l.points.map((p): [number, number] => [x(Date.parse(p.day)), y(p.value)]);
+          const pts = l.points.map((p): [number, number] => [x(p.day), y(p.value)]);
           const path = smoothPath(pts);
           const [first, last] = [pts[0], pts.at(-1)];
           if (!first || !last) return null;
@@ -153,10 +172,10 @@ function TrendDrawing({
             </g>
           );
         })}
-        <DateAxis points={daysOf(lines).map((day) => ({ x: x(Date.parse(day)), day }))} height={H} />
+        <DateAxis points={days.map((day) => ({ x: x(day), day }))} height={H} />
         <ChartGuide point={active} height={bottom} />
       </svg>
-      <ChartTip point={active} width={W} />
+      <ChartTip point={active} width={W} follows={follows} />
     </div>
   );
 }

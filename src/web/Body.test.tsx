@@ -165,20 +165,27 @@ test('at 390 px wide: cards shrink to the screen, the head wraps and the charts 
   expect(html).not.toContain('style=');
 });
 
-test('two measure cards to a row from 600 px, one on a phone, and a lone card fills its row', async () => {
+test('one measure card to a row at every width, in the server order, its figures before its chart', async () => {
   const { join } = await import('node:path');
   const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
   const { html } = render(COMPOSITION, 'kg');
-  // Every measure card is in the grid, in the server's order; with nothing to note there is no card above it.
+  // Every measure card is in the grid; with nothing to note there is no card above it.
   const grid = html.slice(html.indexOf('<div class="body-grid fill-height">'));
   expect(html).not.toContain('Body composition');
-  expect([...grid.matchAll(/<section class="card body-card" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual([
-    'Body fat',
-    'Muscle mass',
-    'Bone mass',
-  ]);
-  expect(css).toMatch(/\n\.body-grid \{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
-  expect(css).toMatch(/@media \(min-width: 600px\) \{\s*\.body-grid \{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
-  expect(css).toMatch(/\.body-grid > :only-child \{\s*grid-column: 1 \/ -1;/);
+  const cards = grid.split('<section ').slice(1);
+  expect(cards.map((c) => c.match(/^class="card body-card" aria-label="([^"]+)"/)?.[1])).toEqual(['Body fat', 'Muscle mass', 'Bone mass']);
+  for (const c of cards) expect(c).toMatch(/<div class="body-figures">.*class="note".*<div class="chart-box fill">/);
+  const columns = [...css.matchAll(/\.body-grid \{([^}]*)\}/g)].flatMap((m) => m[1]?.match(/grid-template-columns: [^;]+/g) ?? []);
+  expect(columns).toEqual(['grid-template-columns: minmax(0, 1fr)']);
   expect(render({ ranges: RANGES, measures: [] }, 'kg').html).not.toContain('body-grid');
+});
+
+test('every chart is dated over the same days, whichever days each has', () => {
+  // Bone mass has only the newest day of the two the others have.
+  const { html } = render(COMPOSITION, 'kg');
+  const dates = html
+    .split('<section ')
+    .slice(1)
+    .map((c) => [...c.matchAll(/class="axis axis-date"[^>]*>([^<]+)</g)].map((m) => m[1]));
+  expect(dates).toEqual([['May 6', 'Jun 15'], ['May 6', 'Jun 15'], ['May 6', 'Jun 15']]);
 });

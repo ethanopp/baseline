@@ -13,7 +13,9 @@
 // has a list that is; when changing what such a list shows leaves it part way down; when, at 390x844, choosing a
 // movement by press or by Enter does not bring its row, name and whole chart on screen, chart under
 // row, or loses the sort or the focus, or when loading Strength scrolls the page; when an old
-// #movements address does not open the Strength page; when a page scrolls
+// #movements address does not open the Strength page; when Body's cards are not each a full-width row,
+// or a day hovered, clicked (after another chart was) or, on a phone, tapped on one of its charts is not
+// shown at one place on all four, with "No reading" where there is none, or stays once the mouse leaves; when a page scrolls
 // sideways on a 390 px phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
 // chart, or tapping one shows no values (or the wrong ones); or when the heatmap has no January
@@ -634,6 +636,90 @@ async function main(): Promise<number> {
         for (const [i, list] of lists.entries()) if (!r.cut[i]) failures.push(`${name}: ${list} does not scroll inside its card`);
     }
   }
+
+  // Body: a card to a row, and one chosen day on all four charts.
+  type BodyTip = { date: string; value: string; x: number };
+  const bodyTips = () =>
+    page.evaluate<BodyTip[]>(`[...document.querySelectorAll('.body-grid .chart-box')].map((box) => {
+      const tip = box.querySelector('.chart-tip');
+      const line = box.querySelector('.chart-guide line');
+      const [date, value] = [...tip.children].map((s) => s.textContent);
+      return { date: tip.hidden ? '' : date, value: tip.hidden ? '' : value, x: line ? Math.round(line.getBoundingClientRect().left) : -1 };
+    })`);
+  /** A point on the nth Body chart, `part` of the way across its plot (8 px in from its left, 36 from its right). */
+  const onChart = (n: number, part: number) =>
+    page.evaluate<{ x: number; y: number }>(`(() => {
+      const svg = document.querySelectorAll('.body-grid svg.trend-chart')[${n}];
+      svg.scrollIntoView({ block: 'nearest' });
+      const r = svg.getBoundingClientRect();
+      return { x: r.left + 8 + (r.width - 44) * ${part}, y: r.top + r.height / 2 };
+    })()`);
+  /** Fails unless all four charts show one date at one x; gives the date. */
+  const sameDay = async (name: string) => {
+    await Bun.sleep(150);
+    const tips = await bodyTips();
+    lines.push(`${name.padEnd(30)} ${tips.map((t) => `${t.date || 'no tip'} ${t.value} at ${t.x}`).join(' | ')}`);
+    if (tips.length !== 4) failures.push(`${name}: ${tips.length} charts, not 4`);
+    if (!tips[0]?.date || tips.some((t) => t.date !== tips[0]?.date || t.x !== tips[0]?.x)) failures.push(`${name}: the charts do not all show one date at one place`);
+    return { date: tips[0]?.date ?? '', values: tips.map((t) => t.value) };
+  };
+  for (const { width, height } of [ONE_SCREEN, LARGE_SCREEN]) {
+    const name = `Body ${width}x${height}`;
+    await open('body', width, height, false);
+    // A moment for the charts to take their measured size.
+    await Bun.sleep(400);
+    const cards = await page.evaluate<{ width: number; top: number; bottom: number; chart: number }[]>(`[...document.querySelectorAll('.body-grid > .card')].map((c) => {
+      const r = c.getBoundingClientRect();
+      return { width: Math.round(r.width), top: r.top, bottom: r.bottom, chart: Math.round(c.querySelector('.chart-box').getBoundingClientRect().height) };
+    })`);
+    lines.push(`${`${name} rows`.padEnd(30)} ${cards.map((c) => `${c.width} wide, chart ${c.chart} tall`).join(' | ')}`);
+    if (cards.length !== 4 || cards.some((c, i) => c.width !== width - FRAME_PADDING || c.top < (cards[i - 1]?.bottom ?? 0)))
+      failures.push(`${name}: its cards are not four full-width rows`);
+    const move = async (at: { x: number; y: number }) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+    await move(await onChart(0, 0.25));
+    const hovered = await sameDay(`${name} hover`);
+    if (hovered.values.includes('No reading')) failures.push(`${name}: a day every measure was read says "No reading"`);
+    // The fixture's one day with a weight alone, 30 back of the 60.
+    await move(await onChart(0, 29 / 59));
+    const gap = await sameDay(`${name} hover, weight alone`);
+    if (gap.values[0] === 'No reading' || gap.values.slice(1).some((v) => v !== 'No reading')) failures.push(`${name}: a day with only a weight shows ${gap.values.join(', ')}`);
+    if (shots) {
+      const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shots, `body-${width}x${height}-hover.png`), Buffer.from(data, 'base64'));
+    }
+    await move({ x: 4, y: 4 });
+    await Bun.sleep(150);
+    if ((await bodyTips()).some((t) => t.date)) failures.push(`${name}: a tip stays once the mouse leaves the charts`);
+    // The second chart's day, not the newest, which its focus alone would choose.
+    const dates: string[] = [];
+    for (const [n, part] of [[0, 0.25], [2, 0.75]] as const) {
+      const at = await onChart(n, part);
+      await move(at);
+      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+      dates.push((await sameDay(`${name} click on chart ${n + 1}`)).date);
+    }
+    await press('End', 35);
+    dates.push((await sameDay(`${name} End`)).date);
+    if (new Set(dates).size !== 3) failures.push(`${name}: clicking one chart then another, then End, shows ${dates.join(', ')}`);
+  }
+  await open('body', 390, 844, true);
+  await Bun.sleep(400);
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  const tappedDays: string[] = [];
+  for (const [n, part] of [[0, 0.25], [1, 0.6]] as const) {
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await onChart(n, part)] });
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await Bun.sleep(300);
+    tappedDays.push((await sameDay(`Body 390x844 tap on chart ${n + 1}`)).date);
+  }
+  if (shots) {
+    const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(shots, 'body-390x844-tap.png'), Buffer.from(data, 'base64'));
+  }
+  await press('End', 35);
+  tappedDays.push((await sameDay('Body 390x844 End')).date);
+  if (new Set(tappedDays).size !== 3) failures.push(`Body 390x844: tapping one chart then another, then End, shows ${tappedDays.join(', ')}`);
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 
   // The one date filter, every card's title in one place and dates under every line chart.
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {

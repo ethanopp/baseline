@@ -2392,26 +2392,39 @@ button:disabled {
   stroke-width: 2;
 }
 
-/* Body: two measure cards to a row, one on a phone; a lone card fills its row. The rows share the
-   height left, and the cards are a little tighter so two rows fit one screen. */
+/* Body: a measure card to a row. On a computer the rows share the height left, each card's figures
+   beside its chart: their column is a fixed width, so every chart is as wide and a day sits at the
+   same x on all of them. Four rows fit one screen, so a chart's floor is lower here. */
 .body-grid {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.body-grid .body-card,
+.body-figures {
+  gap: 8px;
+}
+
+.body-figures {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
 @media (min-width: 600px) {
   .body-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 1fr;
   }
-}
 
-.body-grid .body-card {
-  gap: 8px;
-}
+  .body-grid .body-card {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+    gap: 16px;
+  }
 
-.body-grid > :only-child {
-  grid-column: 1 / -1;
+  .body-grid .chart-box.fill {
+    min-height: 120px;
+  }
 }
