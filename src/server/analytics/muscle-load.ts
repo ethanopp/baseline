@@ -1,7 +1,7 @@
 /**
  * The soreness map's numbers, in one place (engineering.md). Every value is a first draft, to
  * tune on the owner's real data; tests compute their expectations from these, so tuning one
- * never breaks a test.
+ * does not break them. One readiness test uses fixed scores well inside each level instead.
  */
 import type { Intensity } from '../db';
 
@@ -25,12 +25,10 @@ export function levelOf(sets: number): Level {
 /**
  * Levels of a source's own muscle readiness (0 to 100, 100 recovered): at least `fresh` is fresh,
  * at least `recovering` is recovering, anything lower fatigued. Tonal publishes no cutoffs. These
- * come from the community client ts-tonal-client (https://github.com/dlwiest/ts-tonal-client,
- * examples/get-muscle-readiness.ts and its README): 80 or more "Fully Ready", 60 or more
- * "Moderately Ready", below 60 needing recovery (its 40 band is folded into fatigued here).
- * A first draft, to retune against the Tonal app.
+ * are a draft from what the Tonal app showed on the owner's account (PRD.md, owner review round):
+ * 13 fatigued, 39 and 52 recovering, 95 and 100 fresh. Retune as more readings are compared.
  */
-export const READINESS_LEVELS = { fresh: 80, recovering: 60 } as const;
+export const READINESS_LEVELS = { fresh: 80, recovering: 30 } as const;
 
 export function readinessLevelOf(score: number): Level {
   if (score >= READINESS_LEVELS.fresh) return 'fresh';

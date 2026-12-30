@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
-import { LEVELS, MODERATE_POINTS, POINTS_PER_SET, readinessLevelOf } from '../server/analytics/muscle-load';
+import { LEVELS, MODERATE_POINTS, POINTS_PER_SET, READINESS_LEVELS, readinessLevelOf } from '../server/analytics/muscle-load';
 import { type LoadInput, type LoadRow, type MuscleMap, muscleLoad } from '../server/analytics/muscles';
 import type { MuscleReadinessView } from '../server/analytics/readiness';
 import { addDays } from '../server/db';
@@ -161,12 +161,14 @@ describe('the muscle load card', () => {
 
 describe("with Tonal connected, Tonal's reading", () => {
   const READ_AT = at(0);
-  /** A reading as muscleReadiness gives it; quads 90, every other muscle in `scores` 50. */
+  /** Just under the recovering cutoff. */
+  const LOW = READINESS_LEVELS.recovering - 1;
+  /** A reading as muscleReadiness gives it; quads 90, every other muscle in `ids` LOW. */
   const view = (ids: readonly MuscleId[], stale = false): MuscleReadinessView => ({
     readAt: READ_AT,
     stale,
     muscles: MUSCLES.map(({ id, label }) => {
-      const score = ids.includes(id) ? (id === 'quads' ? 90 : 50) : null;
+      const score = ids.includes(id) ? (id === 'quads' ? 90 : LOW) : null;
       return { id, label, score, level: score === null ? null : readinessLevelOf(score) };
     }),
     notCounted: [],
@@ -190,7 +192,7 @@ describe("with Tonal connected, Tonal's reading", () => {
     const h = render(cases.every as MuscleMap);
     expect(h).toContain('aria-label="Quads: Tonal readiness 90, fresh"');
     expect(h).toContain('<title>Quads: Tonal readiness 90, fresh</title>');
-    expect(h).toContain('aria-label="Chest: Tonal readiness 50, fatigued"');
+    expect(h).toContain(`aria-label="Chest: Tonal readiness ${LOW}, fatigued"`);
     expect(h).not.toContain('estimate');
     const detail = text(render(cases.every as MuscleMap, 'quads').split('class="muscle-detail"')[1] ?? '');
     expect(detail).toContain(`Quads Tonal readiness 90 · ${11 + run} sets`);

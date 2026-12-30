@@ -30,6 +30,11 @@ describe('readinessLevelOf', () => {
     expect(readinessLevelOf(0)).toBe('fatigued');
     expect(readinessLevelOf(100)).toBe('fresh');
   });
+
+  // Fixed scores on purpose: a test computed from the cutoffs cannot notice a wrong cutoff.
+  test('scores well inside each level read as the Tonal app shows them', () => {
+    expect([20, 45, 55, 90].map(readinessLevelOf)).toEqual(['fatigued', 'recovering', 'recovering', 'fresh']);
+  });
 });
 
 describe('muscleReadiness', () => {
