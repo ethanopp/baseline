@@ -4,8 +4,8 @@ import { writeSettings } from '../settings';
 import type { SourceId } from '../sources';
 
 /**
- * A full Cardio page: about six months of Peloton rides, runs and walks with output, distance,
- * heart rate and samples, Oura's own workouts (so both sources lead workouts, as real data from
+ * A full Cardio page: about fourteen months (so 1 year and all time differ) of Peloton rides, runs
+ * and walks with output, distance, heart rate and samples, Oura's own workouts (so both sources lead workouts, as real data from
  * both does), kinds in no filter family (a row, a bike bootcamp, the elliptical) and a second kind
  * in each of two families (indoor cycling, hiking), and Oura's resting heart rate and HRV. The fit
  * check (`bun run fit`) renders it; cardio.fixture.test.ts keeps every card of it non-empty.
@@ -45,13 +45,13 @@ export function seedCardio(db: Database): void {
 
 function seed(db: Database): void {
   for (const source of CONNECTED) {
-    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, new Date(2026, 0, 1).toISOString());
+    db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run(source, new Date(2025, 9, 1).toISOString());
   }
   writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 190 } });
-  const weeks = 26;
+  const weeks = 60;
   for (let w = weeks; w >= 0; w--) {
     const sunday = addDays(TODAY, -7 * w);
-    const gain = 1 + (weeks - w) * 0.008;
+    const gain = 1 + (weeks - w) * 0.0035;
     for (const [offset, s] of WEEK) {
       const day = addDays(sunday, offset);
       if (day > TODAY) continue;
@@ -81,8 +81,8 @@ function seed(db: Database): void {
       });
     }
   }
-  for (let d = 200; d >= 0; d--) {
+  for (let d = 420; d >= 0; d--) {
     const day = addDays(TODAY, -d);
-    upsertDailyScores(db, { source: 'oura', day, restingHr: 54 + d * 0.01 - (d % 5) * 0.4, hrv: 42 + (200 - d) * 0.03 + (d % 3) });
+    upsertDailyScores(db, { source: 'oura', day, restingHr: 54 + d * 0.005 - (d % 5) * 0.4, hrv: 42 + (420 - d) * 0.015 + (d % 3) });
   }
 }

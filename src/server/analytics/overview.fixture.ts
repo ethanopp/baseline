@@ -16,7 +16,7 @@ import type { SourceId } from '../sources';
 import { CONNECTED as CARDIO_CONNECTED, NOW, seedCardio } from './cardio.fixture';
 
 /**
- * A full Overview: the Cardio fixture's six months, plus Tonal and Withings, so the KPI bar has every
+ * A full Overview: the Cardio fixture's fourteen months, plus Tonal and Withings, so the KPI bar has every
  * tile, each with a change. The muscle map has a reading for one muscle only: the others' tags are
  * marked "estimate" and wrap onto more rows, which makes a tall map. It also fills Body,
  * Strength and Workout History, with every movement's recent effort and more rows in each long list than a computer's screen holds. The

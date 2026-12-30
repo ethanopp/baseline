@@ -110,7 +110,6 @@ function render(
       units={units}
       range={range}
       shown={shown}
-      onRange={() => {}}
       onToggle={() => {}}
     />,
   );
@@ -201,6 +200,19 @@ describe('Strength', () => {
     expect(none).not.toContain('<svg');
   });
 
+  test("the page's range chooses the scores charted, with dates under them; the page has no control of its own", () => {
+    const db = tempDb();
+    tonal(db);
+    const seen = (range: RangeId) => {
+      const html = render(db, ['tonal'], { range });
+      expect(html).toContain('class="axis axis-date"');
+      expect(html).not.toMatch(/<select|aria-label="Range"/);
+      return [...html.matchAll(/<path class="line" d="([^"]+)"/g)].map((m) => (m[1]?.match(/C/g)?.length ?? 0) + 1);
+    };
+    // Scores 100, 40 and 2 days ago: a line needs two of them.
+    expect((['30d', '90d', '1y', 'all'] as const).map(seen)).toEqual([[], [2, 2, 2, 2], [3, 3, 3, 3], [3, 3, 3, 3]]);
+  });
+
   test('the muscles: totals for the range, then one row per muscle, strongest first, with its rank, score and volume', () => {
     const db = tempDb();
     tonal(db);
@@ -269,7 +281,7 @@ describe('Strength', () => {
       if (!m?.[1]) throw new Error(`no rule for ${selector}`);
       return m[1];
     };
-    for (const selector of ['.strength-head', '.strength-tiles', '.series-pills']) {
+    for (const selector of ['.card-head', '.strength-tiles', '.series-pills']) {
       expect(rule(selector)).toContain('flex-wrap: wrap');
       expect(rule(selector)).toContain('min-width: 0');
     }

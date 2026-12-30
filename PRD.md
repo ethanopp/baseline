@@ -322,9 +322,9 @@ Owner's review, 2026-12-29. Where this differs from an earlier line, this sectio
 
 **One date filter per page, date labels on every trend chart, card titles aligned**
 
-- [ ] Each page with charts has one date filter with the buttons 30 days, 90 days, 1 year and all time, on the same row as the tabs, right aligned (on a phone, directly under them). It drives every dated chart on the page; per-card range dropdowns and buttons, including cardio effort's 1, 3 and 6 months, are removed. Today's figures, the muscle map and the year heatmap do not change with it.
-- [ ] Every trend and line chart on every page labels its dates on the x axis.
-- [ ] Every card's title sits at the same place in the card's top left, including Muscle load, Cardio effort and the last 30 days figures beside the heatmap. Check every card in the app.
+- [x] Each page with charts has one date filter with the buttons 30 days, 90 days, 1 year and all time, on the same row as the tabs, right aligned (on a phone, directly under them). It drives every dated chart on the page; per-card range dropdowns and buttons, including cardio effort's 1, 3 and 6 months, are removed. Today's figures, the muscle map and the year heatmap do not change with it.
+- [x] Every trend and line chart on every page labels its dates on the x axis.
+- [x] Every card's title sits at the same place in the card's top left, including Muscle load, Cardio effort and the last 30 days figures beside the heatmap. Check every card in the app.
 
 **Body: four full-width charts with a shared hover**
 

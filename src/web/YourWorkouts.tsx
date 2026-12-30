@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Attempt, RepeatedWorkout } from '../server/analytics/cardio';
+import type { CardRange, RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
 import { seriesTone } from './chart';
 import { YOUR_WORKOUTS_VISIBLE_ROWS } from './layout';
@@ -33,14 +34,15 @@ function Figure({ label, value, className }: { label: string; value: string; cla
 }
 
 /**
- * The open row: every attempt over time on the shared chart, its best ringed, and the best's name,
- * which opens its sheet when it has one. Without a measure it charts average heart rate.
+ * The open row: the attempts in the page's range on the shared chart, the best ringed when it is one
+ * of them, and the best's name, which opens its sheet when it has one. Without a measure it charts average heart rate.
  */
-function Attempts({ w, units, onOpen }: { w: RepeatedWorkout; units: Units; onOpen: (id: string) => void }) {
+function Attempts({ w, units, range, onOpen }: { w: RepeatedWorkout; units: Units; range: CardRange; onOpen: (id: string) => void }) {
   const points = w.attempts.flatMap((a) => {
     const value = w.measure === null ? a.avgHr : a.value;
     return value === null ? [] : [{ day: a.day, value }];
   });
+  const inRange = (day: string) => range.since === null || day >= range.since;
   const { best } = w;
   return (
     <div className="your-workouts-open">
@@ -48,11 +50,11 @@ function Attempts({ w, units, onOpen }: { w: RepeatedWorkout; units: Units; onOp
         <p className="note">No attempt has a value to chart</p>
       ) : (
         <TrendChart
-          lines={[{ key: w.key, label: `${w.label} · ${w.lengthLabel}`, tone: seriesTone(0), points }]}
-          label={`Every ${w.label} · ${w.lengthLabel} attempt`}
+          lines={[{ key: w.key, label: `${w.label} · ${w.lengthLabel}`, tone: seriesTone(0), points: points.filter((p) => inRange(p.day)) }]}
+          label={`${w.label} · ${w.lengthLabel} attempts over ${range.label.toLowerCase()}`}
           format={(v) => shown(v, w.measure, units)}
           minStep={w.measure === 'pace' ? 0.001 : 1}
-          marks={best && best.value !== null ? [{ day: best.day, value: best.value, label: `Best: ${shown(best.value, w.measure, units)}` }] : []}
+          marks={best && best.value !== null && inRange(best.day) ? [{ day: best.day, value: best.value, label: `Best: ${shown(best.value, w.measure, units)}` }] : []}
         />
       )}
       {w.measure === 'pace' && <p className="note">Lower is faster</p>}
@@ -76,22 +78,27 @@ function Attempts({ w, units, onOpen }: { w: RepeatedWorkout; units: Units; onOp
 /**
  * Your workouts: one row per repeated workout (a type at one length), as the server built them,
  * with how often it was done, the latest, the best and the best before it, the trend and the
- * average heart rate. A row opens to chart every attempt; one is open at a time (`initialOpen`, a
- * row's key, at first). A long list is cut (`useShortList`).
+ * average heart rate, over all time. A row opens to chart its attempts in the page's range; one is
+ * open at a time (`initialOpen`, a row's key, at first). A long list is cut (`useShortList`).
  */
 export function YourWorkoutsCard({
   workouts,
+  ranges,
+  range: rangeId,
   units,
   onOpen,
   initialOpen,
 }: {
   workouts: readonly RepeatedWorkout[];
+  ranges: readonly CardRange[];
+  range: RangeId;
   units: Units;
   onOpen: (id: string) => void;
   initialOpen?: string;
 }) {
   const { rows, hidden, showAll } = useShortList(workouts, 'your-workouts', YOUR_WORKOUTS_VISIBLE_ROWS);
   const [open, setOpen] = useState<string | null>(initialOpen ?? null);
+  const range = ranges.find((r) => r.id === rangeId);
   return (
     <section className="card cardio" aria-label="Your workouts">
       <h2 className="label">Your workouts</h2>
@@ -114,7 +121,7 @@ export function YourWorkoutsCard({
                 <Figure label="Avg HR" value={w.avgHr === null ? '—' : `${w.avgHr} bpm`} />
               </span>
             </button>
-            {open === w.key && <Attempts w={w} units={units} onOpen={onOpen} />}
+            {open === w.key && range && <Attempts w={w} units={units} range={range} onOpen={onOpen} />}
           </li>
         ))}
       </ul>

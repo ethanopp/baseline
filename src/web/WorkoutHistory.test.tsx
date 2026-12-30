@@ -237,7 +237,7 @@ describe('Workout History', () => {
       if (!m?.[1]) throw new Error(`no rule for ${selector}`);
       return m[1];
     };
-    for (const selector of ['.workouts-head', '.workout-row', '.workout-facts']) {
+    for (const selector of ['.card-head', '.workout-row', '.workout-facts']) {
       expect(rule(selector)).toContain('flex-wrap: wrap');
       expect(rule(selector)).toContain('min-width: 0');
     }

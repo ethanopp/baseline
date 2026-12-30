@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
 import type { BodyPage } from '../server/analytics/body';
 import type { Units } from '../server/settings';
-import { BodyView } from './Body';
+import type { RangeId } from '../server/analytics/ranges';
+import { Body } from './Body';
 
 const RANGES: BodyPage['ranges'] = [
   { id: '30d', label: '30 days', since: '2026-05-17' },
@@ -72,8 +73,8 @@ const WEIGHT: BodyPage['measures'][number] = {
 const WEIGHT_ONLY: BodyPage = { ranges: RANGES, measures: [WEIGHT] };
 
 /** The rendered page as plain text, one space between pieces, plus its markup. */
-function render(data: BodyPage, units: Units) {
-  const html = renderToString(<BodyView data={data} units={units} range="90d" onRange={() => {}} />);
+function render(data: BodyPage, units: Units, range: RangeId = '90d') {
+  const html = renderToString(<Body data={data} units={units} range={range} />);
   const text = html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   return { html, text };
 }
@@ -112,9 +113,23 @@ describe('body page', () => {
   test('a reading before the range is left out of the chart, not of the latest value', () => {
     const { text } = render(COMPOSITION, 'kg');
     // 2026-05-06 is inside 90 days but before 30: the 30-day chart has only the newest reading.
-    const html = renderToString(<BodyView data={COMPOSITION} units="kg" range="30d" onRange={() => {}} />);
+    const html = render(COMPOSITION, 'kg', '30d').html;
     expect(html.replace(/<!-- -->/g, '')).toContain('1 reading · 35.2–35.2 kg');
     expect(text).toContain('2 readings · 35.0–35.2 kg');
+  });
+
+  test("the page's range drives every card's chart, labelled with its dates; there is no control here", () => {
+    const points = ['2024-01-10', '2025-08-01', '2026-04-20', '2026-06-01', '2026-06-15'].map((day, i) => ({ day, value: 80 + i }));
+    const data: BodyPage = { ranges: RANGES, measures: [{ ...WEIGHT, points }, ...COMPOSITION.measures.slice(0, 1).map((m) => ({ ...m, points }))] };
+    const seen = (range: RangeId) => {
+      const { html } = render(data, 'kg', range);
+      expect(html).not.toMatch(/<select|<button/);
+      expect(html.match(/class="axis axis-date"/g)?.length).toBeGreaterThanOrEqual(4);
+      return [...html.replace(/<!-- -->/g, '').matchAll(/(\d+) readings/g)].map((m) => Number(m[1]));
+    };
+    expect((['30d', '90d', '1y', 'all'] as const).map(seen)).toEqual([[2, 2], [3, 3], [4, 4], [5, 5]]);
+    expect(render(data, 'kg', 'all').html).toMatch(/class="axis axis-date"[^>]*>Jan 2024</);
+    expect(render(data, 'kg', 'all').text).toContain('since first reading');
   });
 
   test('weight gets its trend chart, in the person\'s units, with the note while the scale reports only weight', () => {
@@ -131,7 +146,7 @@ describe('body page', () => {
     expect(all.text).not.toContain('appear here once');
   });
 
-  test('with no measures at all it renders the header and no chart', () => {
+  test('with no measures at all it renders the note and no chart', () => {
     const { html, text } = render({ ranges: RANGES, measures: [] }, 'kg');
     expect(text).toContain('Body composition');
     expect(html).not.toContain('<svg');
@@ -143,9 +158,9 @@ test('at 390 px wide: cards shrink to the screen, the head wraps and the charts 
   const { join } = await import('node:path');
   const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
   // The rule a selector starts, alone or first in a group.
-  const rule = (selector: string) => css.match(new RegExp(`(?:^|\\n)\\${selector}(?:,[^{]*)?\\{([^}]*)\\}`))?.[1] ?? '';
-  expect(rule('.body-head')).toContain('flex-wrap: wrap');
-  expect(rule('.body-head')).toContain('min-width: 0');
+  const rule = (selector: string) => css.match(new RegExp(`(?:^|\\n)\\${selector}(?:,[^{]*)?\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  expect(rule('.card-head')).toContain('flex-wrap: wrap');
+  expect(rule('.card-head')).toContain('min-width: 0');
   expect(rule('.body-card')).toContain('min-width: 0');
   const { html } = render(COMPOSITION, 'lb');
   expect(html).toContain('width="100%"');
@@ -156,9 +171,9 @@ test('two measure cards to a row from 600 px, one on a phone, and a lone card fi
   const { join } = await import('node:path');
   const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
   const { html } = render(COMPOSITION, 'kg');
-  // The header card stays above the grid; every measure card is in it, in the server's order.
+  // Every measure card is in the grid, in the server's order; with nothing to note there is no card above it.
   const grid = html.slice(html.indexOf('<div class="body-grid fill-height">'));
-  expect(html.indexOf('aria-label="Body composition"')).toBeLessThan(html.indexOf('<div class="body-grid fill-height">'));
+  expect(html).not.toContain('Body composition');
   expect([...grid.matchAll(/<section class="card body-card" aria-label="([^"]+)"/g)].map((m) => m[1])).toEqual([
     'Body fat',
     'Muscle mass',

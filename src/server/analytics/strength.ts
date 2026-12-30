@@ -4,7 +4,7 @@ import { MUSCLES, type MuscleNames, muscleOf, nameKey } from '../muscles';
 import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { type ChangeUnit, changeBetween } from './overview';
-import { RANGES, type RangeId, rangeSince } from './ranges';
+import { type CardRange, cardRanges, type RangeId } from './ranges';
 import { countedWorkouts } from './workout-records';
 
 /**
@@ -64,7 +64,7 @@ export type ScoreTile = {
 
 export type StrengthPage = {
   /** The range choices, each with its server-local first day (null for all time). */
-  ranges: { id: RangeId; label: string; since: string | null }[];
+  ranges: CardRange[];
   /** Null when no connected source has a strength workout. */
   training: Record<RangeId, TrainingFigures> | null;
   /** Every range, with empty lists when there is nothing. */
@@ -254,8 +254,7 @@ function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPa
  * muscle's. Every range's figures come at once. The page's movements are movements.ts'.
  */
 export function strengthPage(db: Database, connected: readonly SourceId[], now: Date): StrengthPage {
-  const today = localDate(now);
-  const ranges = RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) }));
+  const ranges = cardRanges(localDate(now));
   return {
     ranges,
     training: training(db, connected, ranges),

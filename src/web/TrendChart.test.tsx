@@ -49,7 +49,7 @@ test('a short chart labels only every other tick, so its axis text never crowds;
   const lines = [{ key: 'hrv', label: 'HRV', tone: 'tone-0', points: [{ day: '2026-06-01', value: 45 }, { day: '2026-06-10', value: 49 }] }];
   const at = (height: number) => ticks(renderToString(<TrendChart lines={lines} label="HRV" height={height} />));
   expect(at(160)).toEqual([44, 46, 48, 50]);
-  expect(at(56)).toEqual([44, 48]);
+  expect(at(68)).toEqual([44, 48]);
 });
 
 test('the chart takes keyboard focus, so its values can be reached without a pointer', () => {

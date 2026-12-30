@@ -80,9 +80,7 @@ function page(
       progress={progress}
       effort={effort}
       selected={selected}
-      range={progress?.range ?? '1y'}
       onSelect={() => {}}
-      onRange={() => {}}
       units={units}
     />,
   );
@@ -221,13 +219,12 @@ describe('the chosen movement', () => {
     expect(c).toContain('No sessions in this range');
   });
 
-  test('the range control offers every range and marks the one shown', () => {
-    const control = (html: string) => html.slice(html.indexOf('aria-label="Range"'));
-    const labels = (html: string) => [...control(html).matchAll(/<button[^>]*>([^<]+)</g)].map((m) => m[1]);
-    const pressed = (html: string) => [...control(html).matchAll(/aria-pressed="true"[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(labels(page(BENCH_PROGRESS))).toEqual(['30 days', '90 days', '1 year', 'All time']);
-    expect(pressed(page(BENCH_PROGRESS))).toEqual(['1 year']);
-    expect(pressed(page(ROW_PROGRESS))).toEqual(['30 days']);
+  test('the chart has dates under its workouts, and no range control of its own', () => {
+    const html = page(BENCH_PROGRESS);
+    const dates = [...html.matchAll(/class="axis axis-date"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(dates).toEqual(['Nov 27', 'Apr 16', 'Jun 5']);
+    expect([...page(ROW_PROGRESS).matchAll(/class="axis axis-date"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(['Jun 10']);
+    expect(html).not.toContain('segmented');
   });
 
   test("an answer for another movement than the chosen one is not shown", () => {
@@ -246,7 +243,7 @@ test('at 390 px wide: list and chart stack, rows wrap and nothing sets a width w
   // One column by default; two only from 600 px.
   expect(rule('.movements')).toContain('grid-template-columns: minmax(0, 1fr)');
   expect(css).toMatch(/@media \(min-width: 600px\) \{\s*\.movements \{/);
-  for (const selector of ['.movement-filters', '.movement-row', '.movement-stats', '.movement-axis']) {
+  for (const selector of ['.movement-filters', '.movement-row', '.movement-stats']) {
     expect(rule(selector)).toContain('flex-wrap: wrap');
     expect(rule(selector)).toContain('min-width: 0');
   }

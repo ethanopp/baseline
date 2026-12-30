@@ -109,7 +109,7 @@ export function WorkoutHistoryCard({
   const filtered = [type && TYPE_LABELS[type].toLowerCase(), 'workouts', sourceLabel && `from ${sourceLabel}`];
   return (
     <section className="card workouts fill-height" aria-label="Workout History">
-      <div className="workouts-head">
+      <div className="card-head">
         <h2 className="label">Workout History</h2>
         <div className="workouts-filters">
           <Filter

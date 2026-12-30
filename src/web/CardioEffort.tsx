@@ -1,19 +1,13 @@
 import { type KeyboardEvent, useRef, useState } from 'react';
 import type { CardioEffort, EffortStatus, EffortWeek } from '../server/analytics/cardio';
+import type { RangeId } from '../server/analytics/ranges';
 import { ChartGuide, ChartTip, type TipPoint, tipLabel, useChartTip } from './ChartTip';
 import { niceStep, smoothPath, useChartSize } from './chart';
+import { DATE_AXIS_HEIGHT, DateAxis } from './DateAxis';
 import { Icon } from './Icon';
 import { ShowAllButton, useShortList } from './ShortList';
 import { EffortFigure } from './WorkoutSheet';
 import { formatDay, formatMinutes } from './units';
-
-/** The range choices: how many of the latest weeks each shows. 6 months is every week the server sends. */
-const RANGES = [
-  { id: '1m', label: '1 month', weeks: 4 },
-  { id: '3m', label: '3 months', weeks: 13 },
-  { id: '6m', label: '6 months', weeks: Number.POSITIVE_INFINITY },
-] as const;
-type RangeId = (typeof RANGES)[number]['id'];
 
 const STATUS_TEXT: Record<EffortStatus, string> = {
   above: 'Above your usual range',
@@ -33,7 +27,7 @@ export const weekTip = (w: EffortWeek): Pick<TipPoint, 'title' | 'lines'> => ({
 
 // The chart draws at its box's size; this is the size before it is measured (server rendering, tests).
 const FALLBACK = { width: 320, height: 150 };
-const PAD = { left: 8, right: 36, top: 10, bottom: 10 };
+const PAD = { left: 8, right: 36, top: 10, bottom: DATE_AXIS_HEIGHT };
 
 const bpm = (hr: number | null) => (hr === null ? '—' : `${Math.round(hr)} bpm`);
 /** The browser-local day a workout started, as "Jun 8". */
@@ -43,23 +37,21 @@ const workoutDay = (iso: string) => {
 };
 
 /**
- * The weekly cardio effort trend: a line over the person's usual range and a week chosen by click
+ * The weekly cardio effort trend over the page's range (every week with a day in it): a line over the
+ * person's usual range and a week chosen by click
  * or keyboard, the latest at first. Choosing a week opens its cardio and strength workouts; choosing it again
  * closes them (`initialWeek`, a week's start, opens one). Every figure comes from the server as given.
  */
-export function CardioEffortCard({ data, initialWeek }: { data: CardioEffort; initialWeek?: string }) {
-  const [rangeId, setRangeId] = useState<RangeId>('1m');
-  const [picked, setPicked] = useState(() => {
-    const i = data.weeks.findIndex((w) => w.start === initialWeek);
-    return i === -1 ? data.weeks.length - 1 : i;
-  });
+export function CardioEffortCard({ data, range, initialWeek }: { data: CardioEffort; range: RangeId; initialWeek?: string }) {
+  // The chosen week's start; until one is chosen, the latest is shown.
+  const [picked, setPicked] = useState<string | null>(initialWeek ?? null);
   // The week whose workouts are listed; none until one is chosen.
   const [openWeek, setOpenWeek] = useState<string | null>(initialWeek ?? null);
-  const count = Math.min(RANGES.find((r) => r.id === rangeId)?.weeks ?? data.weeks.length, data.weeks.length);
-  const offset = data.weeks.length - count;
-  const weeks = data.weeks.slice(offset);
+  const since = data.ranges.find((r) => r.id === range)?.since ?? null;
+  const weeks = since === null ? data.weeks : data.weeks.filter((w) => w.end >= since);
   // A choice outside the range falls back to the latest week.
-  const selected = picked >= offset && picked < data.weeks.length ? picked - offset : count - 1;
+  const at = weeks.findIndex((w) => w.start === picked);
+  const selected = at === -1 ? weeks.length - 1 : at;
   const week = weeks[selected];
   const workouts = useShortList(week?.workouts ?? [], week?.start ?? '');
   const maxHrNote = data.needsMaxHeartRate && (
@@ -76,28 +68,19 @@ export function CardioEffortCard({ data, initialWeek }: { data: CardioEffort; in
   // Choosing a week opens its list, or closes it when it is the one open.
   const choose = (i: number) => {
     const start = weeks[i]?.start ?? null;
-    setPicked(offset + i);
+    setPicked(start);
     setOpenWeek((open) => (open === start ? null : start));
   };
   // Moving to a week keeps the list open, now on that week, if it was open.
   const move = (i: number) => {
     const start = weeks[i]?.start ?? null;
-    setPicked(offset + i);
+    setPicked(start);
     setOpenWeek((open) => (open === null ? null : start));
   };
 
   return (
     <section className="card cardio" aria-label="Cardio effort">
-      <div className="cardio-top">
-        <h2 className="label">Cardio effort</h2>
-        <div className="segmented" role="group" aria-label="Range">
-          {RANGES.map((r) => (
-            <button key={r.id} type="button" aria-pressed={r.id === rangeId} onClick={() => setRangeId(r.id)}>
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <h2 className="label">Cardio effort</h2>
       {maxHrNote}
       <div className="cardio-head">
         <div>
@@ -149,8 +132,9 @@ export function CardioEffortCard({ data, initialWeek }: { data: CardioEffort; in
 
 /**
  * The weekly effort line over the usual range, drawn at its box's size, with the selected week
- * marked. Each week is a target: a click or Enter chooses it (`onChoose`), the arrow keys move to
- * the next (`onMove`), and hovering, tapping or focusing one shows its values.
+ * marked and each date the first day of its week. Each week is a target: a click or Enter chooses it
+ * (`onChoose`), the arrow keys move to the next (`onMove`; only the selected week is a Tab stop, so years of
+ * weeks are one stop), and hovering, tapping or focusing one shows its values.
  */
 function EffortChart({
   weeks,
@@ -229,7 +213,8 @@ function EffortChart({
         <path className="line" d={smoothPath(weeks.map((w, i) => [x(i), y(w.effort)]))} />
         <line className="marker" x1={x(selected)} x2={x(selected)} y1={PAD.top} y2={H - PAD.bottom} />
         {week && <circle className="dot" cx={x(selected)} cy={y(week.effort)} r={4} />}
-        <ChartGuide point={tips.active} height={H} />
+        <DateAxis points={weeks.map((w, i) => ({ x: x(i), day: w.start }))} height={H} />
+        <ChartGuide point={tips.active} height={H - PAD.bottom} />
         {weeks.map((w, i) => (
           <rect
             key={w.start}
@@ -241,7 +226,7 @@ function EffortChart({
             y={0}
             width={slot}
             height={H}
-            tabIndex={0}
+            tabIndex={i === selected ? 0 : -1}
             role="button"
             aria-pressed={i === selected}
             aria-label={tipLabel(weekTip(w))}
