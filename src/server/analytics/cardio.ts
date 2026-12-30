@@ -30,13 +30,16 @@ import {
 import { type CardRange, cardRanges, RANGES, type RangeId, rangeSince } from './ranges';
 import { changeOver } from './strength';
 import { countedWorkouts, workoutKinds } from './workout-records';
-import { opensSheet } from './workouts';
 
 /**
- * The person's usual range for a week: the middle half (25th to 75th percentile) of the weekly
- * sums of this many weeks just before it. A draft, to tune on real data.
+ * The person's usual range: the middle half (25th to 75th percentile) of what came just before. For a
+ * week's effort, the weekly sums of the `weeks` before it; for a body signal's day, the readings of the
+ * `days` calendar days before it, once there are `minReadings`. A draft, to tune on real data.
  */
-export const USUAL_RANGE = { weeks: 12, low: 0.25, high: 0.75 } as const;
+export const USUAL_RANGE = { low: 0.25, high: 0.75, weeks: 12, days: 60, minReadings: 30 } as const;
+
+/** A usual range's two ends (`USUAL_RANGE`). */
+export type ValueRange = { low: number; high: number };
 
 export type EffortStatus = 'above' | 'within' | 'below';
 
@@ -65,7 +68,7 @@ export type EffortWeek = {
   /** The scores of the week's cardio and strength workouts summed; 0 for a week without any. */
   effort: number;
   /** Null until USUAL_RANGE.weeks charted weeks come before this one. */
-  range: { low: number; high: number } | null;
+  range: ValueRange | null;
   /** Null without a range, and while the week is in progress. */
   status: EffortStatus | null;
   /** The week holding today, server-local: its effort is a sum so far, and it has no status until it ends. */
@@ -139,15 +142,19 @@ function percentile(sorted: number[], p: number): number {
   return a + (b - a) * (pos - lo);
 }
 
-/** The usual range from the weekly sums before a week; none unless there are exactly USUAL_RANGE.weeks. */
-export function usualRange(previous: readonly number[]): { low: number; high: number } | null {
-  if (previous.length !== USUAL_RANGE.weeks) return null;
-  const sorted = [...previous].sort((a, b) => a - b);
+/** The middle half of the values (`USUAL_RANGE`). */
+function middleHalf(values: readonly number[]): ValueRange {
+  const sorted = [...values].sort((a, b) => a - b);
   return { low: percentile(sorted, USUAL_RANGE.low), high: percentile(sorted, USUAL_RANGE.high) };
 }
 
+/** The usual range from the weekly sums before a week; none unless there are exactly USUAL_RANGE.weeks. */
+export function usualRange(previous: readonly number[]): ValueRange | null {
+  return previous.length === USUAL_RANGE.weeks ? middleHalf(previous) : null;
+}
+
 /** Where a week falls against its usual range; a value on a boundary is within. */
-export function statusOf(value: number, range: { low: number; high: number } | null): EffortStatus | null {
+export function statusOf(value: number, range: ValueRange | null): EffortStatus | null {
   if (!range) return null;
   if (value > range.high) return 'above';
   if (value < range.low) return 'below';
@@ -236,7 +243,7 @@ export type FitnessMetricId = (typeof FITNESS_METRICS)[number]['id'];
 
 /**
  * Values no person can produce. A workout past one has no value for the metrics that use it, so it
- * never becomes a best or moves a trend line. Drafts, to tune on real data.
+ * never moves a fitness line or adds to an output total. Drafts, to tune on real data.
  * - `maxWatts`: the highest average power (output over duration); output without a duration is kept.
  * - `maxSpeedMps`: the highest average speed (distance over duration), in metres per second.
  * - `heartRate`: the average heart rate range, in bpm, that output per heartbeat accepts.
@@ -247,7 +254,7 @@ export const PLAUSIBLE = { maxWatts: 600, maxSpeedMps: 20, heartRate: { min: 30,
  * A workout's value for a fitness metric, or null when it lacks what the metric needs: output per
  * heartbeat (kJ per bpm), output (kJ), or pace (seconds per metre, lower is faster). A zero or a
  * physically impossible value counts as missing (`PLAUSIBLE`). The one rule for which workouts a
- * fitness line, a best or a trend counts, and so the one guard against a bad source value.
+ * fitness line or the strip's output counts, and so the one guard against a bad source value.
  */
 export function metricValue(r: CardioRow, m: FitnessMetricId): number | null {
   const has = (n: number | null): n is number => n !== null && n > 0;
@@ -294,16 +301,24 @@ export type HeartRateZones = ZoneTime & {
   since: string;
 };
 
+/** A year's running distance (`distanceByYear`). */
+export type DistanceYear = {
+  year: number;
+  /** A point per day from January 1 to today, dated in this year for both years; `value` is the total so far, in metres. */
+  points: DayValue[];
+};
+
 /** A cardio family the page can be narrowed to, and its label. */
 export type CardioType = { key: CardioFamily; label: string };
 
 /**
  * The Cardio page, narrowed to `filter.type` (null: every type): its fitness trend, weekly effort,
- * repeated workouts, heart rate zones and last 30 days' workout figures. `last30.body` is the body
+ * distance by year, heart rate zones and last 30 days' workout figures. `last30.body` is the body
  * measures' figures, which a type never narrows.
  */
 export type CardioPage = FitnessTrend & {
-  workouts: RepeatedWorkout[];
+  /** This year, then last year when it has distance by this day; empty when neither has (`distanceByYear`). */
+  distance: DistanceYear[];
   heartRateZones: HeartRateZones;
   effort: CardioEffort | null;
   last30: { workouts: KpiTile[]; body: KpiTile[] };
@@ -311,9 +326,13 @@ export type CardioPage = FitnessTrend & {
   filter: { types: CardioType[]; type: CardioFamily | null };
 };
 
+type DayValue = { day: string; value: number };
+
 const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
 /** A type's on-screen label: its Settings label (`labels`, by `nameKey`), else its `kindLabel`. */
 const typeLabel = (kind: string, labels: ReadonlyMap<string, string>) => labels.get(nameKey(kind)) ?? kindLabel(kind);
+/** The distance a workout counts for, in metres; a zero counts as none. */
+const distanceOf = (r: CardioRow) => ((r.distanceM ?? 0) > 0 ? r.distanceM : null);
 const mean = (vs: number[]) => vs.reduce((a, b) => a + b, 0) / vs.length;
 
 /**
@@ -338,7 +357,7 @@ export function cardioTypes(rows: readonly CardioRow[]): CardioType[] {
 export const CARDIO_LAST30 = [
   { id: 'time', label: 'Time', unit: 'seconds', agg: 'sum', tone: 'normal', read: (r) => r.durationS },
   { id: 'workouts', label: 'Workouts', unit: 'count', agg: 'count', tone: 'normal', read: () => 1 },
-  { id: 'distance', label: 'Distance', unit: 'metres', agg: 'sum', tone: 'normal', read: (r) => (r.distanceM ?? 0) > 0 ? r.distanceM : null },
+  { id: 'distance', label: 'Distance', unit: 'metres', agg: 'sum', tone: 'normal', read: distanceOf },
   { id: 'output', label: 'Output', unit: 'kj', agg: 'sum', tone: 'normal', read: (r) => metricValue(r, 'output') },
   { id: 'avgHr', label: 'Avg heart rate', unit: 'bpm', agg: 'mean', tone: 'neutral', read: (r) => (r.avgHr ?? 0) > 0 ? r.avgHr : null },
 ] as const satisfies readonly {
@@ -440,169 +459,34 @@ export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<st
 }
 
 /**
- * "Your workouts": what makes workouts the same, and how a row reads. Drafts, to tune on real data.
- * - `minutes`: lengths by time (Peloton's class lengths). A workout is that length when its duration
- *   is within `tolerance` of it either side, bounds included (27:00 to 33:00 for 30). The windows
- *   never overlap, so a workout has at most one length; a duration between them (24 min) has none
- *   and is in no row. A workout with distance and no output is grouped by its time too, and ranked by pace.
- * - `minTimes`: attempts a type and length needs before it is a row.
- * - `trendAttempts`: the trend compares the mean of the newest this-many valued attempts with the
- *   mean of the this-many before (fewer, half each, when there are not twice as many).
- * - `steadyPercent`: a trend inside ± this percent is steady.
+ * Distance added up since January 1, this year and by the same day of last year. A day's total holds
+ * every workout of that year up to the same month and day, so a February 29 last year first counts on
+ * March 1, and on a February 29 last year's total is the one through February 28. Last year is there
+ * only when it has distance by this day, so no flat zero line poses as a comparison; with no distance
+ * in either year, neither is.
  */
-export const YOUR_WORKOUTS = {
-  minutes: [5, 10, 15, 20, 30, 45, 60, 90],
-  tolerance: 0.1,
-  minTimes: 2,
-  trendAttempts: 3,
-  steadyPercent: 2,
-} as const;
-
-/** A workout's length: the `YOUR_WORKOUTS.minutes` its duration is within tolerance of, else null. */
-export function lengthOf(r: CardioRow): number | null {
-  const s = r.durationS;
-  if (s === null) return null;
-  return YOUR_WORKOUTS.minutes.find((m) => Math.abs(s - m * 60) <= YOUR_WORKOUTS.tolerance * m * 60) ?? null;
-}
-
-/** What a best is chosen among: a workout with its value at the row's measure. */
-type Valued = { id: string; startedAt: string; value: number };
-
-/**
- * Whether `a` beats `b` at a measure: higher output or lower pace; on a tie the earlier workout,
- * then the lower id. The one place the tie rule lives.
- */
-export function beats(a: Valued, b: Valued, measure: 'output' | 'pace'): boolean {
-  if (a.value !== b.value) return measure === 'output' ? a.value > b.value : a.value < b.value;
-  return a.startedAt < b.startedAt || (a.startedAt === b.startedAt && a.id < b.id);
-}
-
-/** One attempt at a repeated workout. */
-export type Attempt = {
-  /** The merged workout's id, which its sheet opens. */
-  id: string;
-  name: string;
-  /** The server-local day it started. */
-  day: string;
-  startedAt: string;
-  durationS: number | null;
-  avgHr: number | null;
-  /** Its value at the row's measure (`metricValue`): kJ, or seconds per metre; null without one. */
-  value: number | null;
-  /** It has a sheet (`hasSheet`), so its name opens it. */
-  opens: boolean;
-};
-
-/** One repeated workout: a type at one length, done at least `YOUR_WORKOUTS.minTimes` times. */
-export type RepeatedWorkout = {
-  /** `${type} ${minutes}`. */
-  key: string;
-  /** The type's `nameKey`. */
-  type: string;
-  /** The type's label, as the fitness trend's. */
-  label: string;
-  minutes: number;
-  /** '30 min'. */
-  lengthLabel: string;
-  /** What ranks it: output when any attempt has it, else pace when any has distance, else nothing (no best). */
-  measure: 'output' | 'pace' | null;
-  times: number;
-  /** The whole mean of the attempts' average heart rates; null when none has one. */
-  avgHr: number | null;
-  /** Every attempt, oldest first. */
-  attempts: Attempt[];
-  latest: Attempt;
-  /** The best attempt (`beats`); null without a measure. */
-  best: Attempt | null;
-  /** The best of the attempts before the best was set; null when it was the first valued one. */
-  previousBest: Attempt | null;
-  /** Whole percent change of the newest valued attempts against those before; null with fewer than two. */
-  trend: { change: number; direction: 'better' | 'worse' | 'steady' } | null;
-};
-
-const byStart = (a: { startedAt: string; id: string }, b: { startedAt: string; id: string }) =>
-  a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-
-/** The trend of valued attempts, oldest first (`YOUR_WORKOUTS.trendAttempts`, `steadyPercent`). */
-function trendOf(values: readonly number[], measure: 'output' | 'pace'): RepeatedWorkout['trend'] {
-  const k = Math.min(YOUR_WORKOUTS.trendAttempts, Math.floor(values.length / 2));
-  if (k === 0) return null;
-  // metricValue is never 0, so the earlier mean is above 0 and the change is a number.
-  const change = percentChange(mean(values.slice(-k)), mean(values.slice(-2 * k, -k))) ?? 0;
-  if (Math.abs(change) < YOUR_WORKOUTS.steadyPercent) return { change, direction: 'steady' };
-  return { change, direction: change > 0 === (measure === 'output') ? 'better' : 'worse' };
-}
-
-/**
- * "Your workouts" from counted cardio rows: one row per type (`nameKey`) and length (`lengthOf`)
- * done at least `YOUR_WORKOUTS.minTimes` times, with every attempt, the latest, the best and the
- * best before it (`beats` on `metricValue`, so an impossible value is never a best), and the trend.
- * `opens` says, by merged id, whether a workout has a sheet. Most done first, then the latest
- * newest, then by label, then shortest.
- */
-export function yourWorkouts(
-  rows: readonly CardioRow[],
-  labels: ReadonlyMap<string, string>,
-  opens: (id: string) => boolean,
-): RepeatedWorkout[] {
-  const groups = new Map<string, { type: string; minutes: number; rows: CardioRow[] }>();
-  for (const r of rows) {
-    const key = nameKey(r.kind);
-    const minutes = lengthOf(r);
-    if (minutes === null) continue;
-    const group = groups.get(`${key} ${minutes}`) ?? { type: key, minutes, rows: [] };
-    group.rows.push(r);
-    groups.set(`${key} ${minutes}`, group);
-  }
-  return [...groups]
-    .flatMap(([key, g]): RepeatedWorkout[] => {
-      if (g.rows.length < YOUR_WORKOUTS.minTimes) return [];
-      const sorted = [...g.rows].sort(byStart);
-      const measure = (['output', 'pace'] as const).find((m) => sorted.some((r) => metricValue(r, m) !== null)) ?? null;
-      const attempts = sorted.map(
-        (r): Attempt => ({
-          id: r.id,
-          name: displayName(r.name, r.kind),
-          day: dayOf(r),
-          startedAt: r.startedAt,
-          durationS: r.durationS,
-          avgHr: r.avgHr,
-          value: measure === null ? null : metricValue(r, measure),
-          opens: opens(r.id),
-        }),
-      );
-      const latest = attempts.at(-1);
-      if (!latest) return [];
-      const valued = attempts.filter((a): a is Attempt & Valued => a.value !== null);
-      const bestOf = (as: (Attempt & Valued)[]) =>
-        measure === null ? null : as.reduce<(Attempt & Valued) | null>((b, a) => (b === null || beats(a, b, measure) ? a : b), null);
-      const best = bestOf(valued);
-      const hrs = attempts.flatMap((a) => (a.avgHr !== null && a.avgHr > 0 ? [a.avgHr] : []));
-      return [
-        {
-          key,
-          type: g.type,
-          label: typeLabel(g.rows[0]?.kind ?? g.type, labels),
-          minutes: g.minutes,
-          lengthLabel: `${g.minutes} min`,
-          measure,
-          times: attempts.length,
-          avgHr: hrs.length === 0 ? null : Math.round(mean(hrs)),
-          attempts,
-          latest,
-          best,
-          previousBest: best === null ? null : bestOf(valued.slice(0, valued.indexOf(best))),
-          trend: measure === null ? null : trendOf(valued.map((a) => a.value), measure),
-        },
-      ];
-    })
-    .sort(
-      (a, b) =>
-        b.times - a.times ||
-        b.latest.startedAt.localeCompare(a.latest.startedAt) ||
-        a.label.localeCompare(b.label) ||
-        a.minutes - b.minutes,
-    );
+export function distanceByYear(rows: readonly CardioRow[], today: string): DistanceYear[] {
+  const thisYear = Number(today.slice(0, 4));
+  const newYearsDay = `${today.slice(0, 4)}-01-01`;
+  const days = Array.from({ length: daysBetween(newYearsDay, today) + 1 }, (_, i) => addDays(newYearsDay, i));
+  const total = (year: number): DistanceYear => {
+    const done = rows
+      .map((r) => ({ day: dayOf(r), metres: distanceOf(r) ?? 0 }))
+      .filter((d) => Number(d.day.slice(0, 4)) === year)
+      .sort((a, b) => (a.day < b.day ? -1 : 1));
+    let next = 0;
+    let value = 0;
+    const points = days.map((day) => {
+      // Month and day, compared as text.
+      for (; (done[next]?.day.slice(5) ?? '~') <= day.slice(5); next++) value += done[next]?.metres ?? 0;
+      return { day, value };
+    });
+    return { year, points };
+  };
+  const [current, last] = [total(thisYear), total(thisYear - 1)];
+  const has = (y: DistanceYear) => (y.points.at(-1)?.value ?? 0) > 0;
+  if (has(last)) return [current, last];
+  return has(current) ? [current] : [];
 }
 
 /**
@@ -624,12 +508,11 @@ export function heartRateZones(rows: readonly CardioRow[], maxHeartRate: MaxHear
 /**
  * The Cardio page, from every counted cardio and strength record of the connected sources, read
  * once. The cardio records are narrowed by `ofType` to `type` when it is one of the families with
- * data (`cardioTypes`); any other value is every type. Under a family the trend, Your workouts and
- * zones still group by kind. From those rows: the fitness trend (whose lines keep to their ranges)
- * and the repeated workouts over all time, the last 30 days' heart rate zones and workout figures.
+ * data (`cardioTypes`); any other value is every type. Under a family the trend still groups by
+ * kind. From those rows: the fitness trend (whose lines keep to their ranges), this year's distance
+ * against last year's, the last 30 days' heart rate zones and workout figures.
  * The weekly effort (`effortOf`) reads strength records too, which a family leaves out (no strength
  * kind is in one). The body figure reads no workout, so the type never narrows it.
- * `opens` says, by merged id, whether a workout has a sheet (`opensSheet` in workouts.ts).
  */
 export function cardioPage(db: Database, connected: readonly SourceId[], now: Date, type: string | null = null): CardioPage {
   const labels = new Map(workoutKinds(db, connected).map((k) => [k.key, k.label]));
@@ -642,7 +525,7 @@ export function cardioPage(db: Database, connected: readonly SourceId[], now: Da
   const rows = ofType(all, applied);
   return {
     ...cardioFigures(rows, labels, today),
-    workouts: yourWorkouts(rows, labels, opensSheet(db, connected)),
+    distance: distanceByYear(rows, today),
     heartRateZones: heartRateZones(rows, ctx.maxHeartRate, today),
     effort: effortOf(ofType(scored, applied), ctx, today),
     last30: { workouts: cardioLast30Workouts(rows, now), body: cardioLast30Body(db, connected, now) },
@@ -659,8 +542,6 @@ export const SIGNALS = [
   { measure: 'hrv', unit: 'ms' },
 ] as const satisfies readonly { measure: DailyMeasureId; unit: string }[];
 
-type DayValue = { day: string; value: number };
-
 /**
  * Each reading's trailing mean: the mean of the readings from `days` − 1 days before it through
  * its own day. Points fall only on days with a reading; a missed day is skipped, never 0. Oldest first.
@@ -676,6 +557,20 @@ export function rollingMean(points: readonly DayValue[], days: number): DayValue
   });
 }
 
+/**
+ * Each reading's usual range (`USUAL_RANGE`): the middle half of the readings of the `days` calendar
+ * days before its day, the day itself left out; null with fewer than `minReadings` of them. Oldest
+ * first, one per reading, as `rollingMean`.
+ */
+export function usualDailyRanges(points: readonly DayValue[]): (ValueRange | null)[] {
+  let start = 0;
+  return points.map((p, i) => {
+    const from = addDays(p.day, -USUAL_RANGE.days);
+    while ((points[start]?.day ?? p.day) < from) start++;
+    return i - start < USUAL_RANGE.minReadings ? null : middleHalf(points.slice(start, i).map((q) => q.value));
+  });
+}
+
 type SignalSource = { id: SourceId; label: string } | null;
 
 export type CardioSignal = {
@@ -686,8 +581,11 @@ export type CardioSignal = {
   source: SignalSource;
   /** The last smoothed value. */
   latest: number;
-  /** The SIGNAL_SMOOTHING_DAYS trailing mean of every reading, oldest first. */
-  points: DayValue[];
+  /**
+   * Oldest first, one per reading: the SIGNAL_SMOOTHING_DAYS trailing mean, and the day's usual range,
+   * which is of the readings themselves (`usualDailyRanges`).
+   */
+  points: (DayValue & { range: ValueRange | null })[];
   /** Whole percent of the smoothed line per range (see changeOver); null when there is nothing to compare. */
   change: Record<RangeId, number | null>;
   tone: ChangeTone;
@@ -717,7 +615,7 @@ const signalSource = (series: NonNullable<SignalSeries>): SignalSource => {
   return winner && series.sources.length >= 2 ? { id: winner, label: sourceLabel(winner) } : null;
 };
 
-/** The body signals figures from each measure's resolved history; smoothing and change run on the whole history. */
+/** The body signals figures from each measure's resolved history; smoothing, usual ranges and change run on the whole history. */
 export function cardioSignalFigures(
   series: Record<(typeof SIGNALS)[number]['measure'] | 'vo2Max', SignalSeries>,
   today: string,
@@ -730,6 +628,7 @@ export function cardioSignalFigures(
     const smoothed = s ? rollingMean(s.values, SIGNAL_SMOOTHING_DAYS) : [];
     const latest = smoothed.at(-1);
     if (!s || !latest) return [];
+    const usual = usualDailyRanges(s.values);
     return [
       {
         id: measure,
@@ -737,7 +636,7 @@ export function cardioSignalFigures(
         unit,
         source: signalSource(s),
         latest: latest.value,
-        points: smoothed,
+        points: smoothed.map((p, i) => ({ ...p, range: usual[i] ?? null })),
         change: changes(smoothed),
         tone: toneOf(measure),
       },

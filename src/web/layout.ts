@@ -16,9 +16,6 @@ export const LARGE_SCREEN = { width: 2000, height: 1650 } as const;
 /** Rows a list opened by a click shows before "Show all (n)"; a page's own long list scrolls in its card. */
 export const VISIBLE_ROWS = 5;
 
-/** Rows Your workouts shows before "Show all (n)": what fits the Cardio page's bottom row in one screen. */
-export const YOUR_WORKOUTS_VISIBLE_ROWS = 3;
-
 /**
  * From this width cards sit side by side; below it they stack, as on a phone. `.movements` in
  * styles.css uses the same query, which CSS cannot read from here (Movements.test.tsx holds them together).

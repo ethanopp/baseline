@@ -14,8 +14,7 @@ import { CARDIO_FAMILIES, type CardioFamily } from '../server/workout-types';
 import { CardioView, type CardioViewProps } from './Cardio';
 import { HeartRateZonesCard } from './CardioZones';
 import { CardioStrip } from './CardioStrip';
-import { YOUR_WORKOUTS_VISIBLE_ROWS } from './layout';
-import { YourWorkoutsCard } from './YourWorkouts';
+import { DistanceCard } from './CardioDistance';
 import { SeriesPills } from './SeriesPills';
 
 const dirs: string[] = [];
@@ -216,7 +215,7 @@ const KIND: Record<SourceId, { kind: string; family: CardioFamily | null }> = {
 const FAMILY_ORDER = CARDIO_FAMILIES.map((f) => f.id);
 
 describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected: %s', (_, connected) => {
-  test('renders, with a line, a repeated workout and heart rate zones only for the connected sources', () => {
+  test('renders, with a line, distance and heart rate zones only for the connected sources', () => {
     const db = tempDb();
     writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 190 } });
     for (const [i, source] of IDS.entries()) {
@@ -227,14 +226,13 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
           source,
           vendorId: `${source}-${day}`,
           startedAt: new Date(start).toISOString(),
-          // 20 minutes: a Your workouts length.
           endedAt: new Date(start + 1_200_000).toISOString(),
           kind: KIND[source].kind,
           workoutType: 'cardio',
           name: null,
           durationS: 1200,
           calories: null,
-          distanceM: null,
+          distanceM: 1000,
           avgHr: 120,
           maxHr: null,
           output: 100 + day,
@@ -256,12 +254,9 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     );
     expect(pills(html)).toHaveLength(connected.length);
     if (connected.length === 0) expect(text(html)).toContain('Not enough cardio workouts');
-    // Each source's 20 minutes, done three times: its best the highest output, three days ago.
-    expect(data.workouts.map((w) => [w.type, w.lengthLabel, w.times, w.best?.value]).sort()).toEqual(
-      kinds.map((k) => [k, '20 min', 3, 103]),
-    );
-    const workouts = renderToString(<YourWorkoutsCard workouts={data.workouts} ranges={data.ranges} range="30d" units="kg" onOpen={() => {}} />);
-    expect(workouts.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, YOUR_WORKOUTS_VISIBLE_ROWS));
+    // Each source's three kilometres, all this year.
+    const distance = text(renderToString(<DistanceCard years={data.distance} units="kg" />));
+    expect(distance).toContain(connected.length === 0 ? 'No workouts with distance this year, or by this day last year' : `${connected.length * 3}.00 km`);
     // No samples here: each connected source's three 20-minute workouts are without heart rate.
     const zones = text(renderToString(<HeartRateZonesCard data={data.heartRateZones} />));
     const minutes = connected.length * 3 * 20;

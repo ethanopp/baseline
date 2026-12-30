@@ -2,21 +2,21 @@ import { useState } from 'react';
 import { VISIBLE_ROWS } from './layout';
 
 /**
- * A long list's rows: every row when it was opened for this `key`, else the first `limit`;
- * `hidden` counts the rows cut.
+ * A long list's rows: every row when it was opened for this `key`, else the first
+ * VISIBLE_ROWS; `hidden` counts the rows cut.
  */
-export function shortList<T>(items: readonly T[], openFor: string | null, key: string, limit: number = VISIBLE_ROWS) {
-  const rows = openFor === key ? items : items.slice(0, limit);
+export function shortList<T>(items: readonly T[], openFor: string | null, key: string) {
+  const rows = openFor === key ? items : items.slice(0, VISIBLE_ROWS);
   return { rows, hidden: items.length - rows.length };
 }
 
 /**
- * A long list cut to its first `limit` rows until "Show all". It opens for one `key` (the chosen
+ * A long list cut to its first VISIBLE_ROWS rows until "Show all". It opens for one `key` (the chosen
  * week, day or muscle), so choosing another collapses it again.
  */
-export function useShortList<T>(items: readonly T[], key: string, limit: number = VISIBLE_ROWS) {
+export function useShortList<T>(items: readonly T[], key: string) {
   const [openFor, setOpenFor] = useState<string | null>(null);
-  return { ...shortList(items, openFor, key, limit), showAll: () => setOpenFor(key) };
+  return { ...shortList(items, openFor, key), showAll: () => setOpenFor(key) };
 }
 
 /** "Show all (n)" under a cut list, n counting every row; nothing when no row is hidden. */
