@@ -14,6 +14,7 @@ import {
 } from './api';
 import { Body } from './Body';
 import { Cardio } from './Cardio';
+import { DistanceCard } from './CardioDistance';
 import { CardioEffortCard } from './CardioEffort';
 import { CardioSignalsCard } from './CardioSignals';
 import { CardioStrip } from './CardioStrip';
@@ -27,7 +28,6 @@ import type { PageId, View } from './pages';
 import { Strength } from './Strength';
 import { WorkoutHistoryCard } from './WorkoutHistory';
 import { pagerFor, type SheetPage, WorkoutSheet } from './WorkoutSheet';
-import { YourWorkoutsCard } from './YourWorkouts';
 
 /** A failure of something the person did (a sync, a save), shown above the page until the next one. */
 export type PageError = { title: string; message: string };
@@ -71,7 +71,7 @@ export function PageView({ id, range, report }: { id: PageId; range: RangeId; re
     case 'strength':
       return <StrengthPageView range={range} />;
     case 'cardio':
-      return <CardioView range={range} report={report} />;
+      return <CardioView range={range} />;
     case 'workouts':
       return <WorkoutsView report={report} />;
     default: {
@@ -191,18 +191,17 @@ function StrengthPageView({ range }: { range: RangeId }) {
 
 /**
  * The Cardio page on one screen, narrowed by its type filter: the filter and the last 30 days' strip,
- * then the fitness trend beside the weekly effort, then your workouts (whose best's name opens a
- * workout's sheet) beside the heart rate zones and the body signals. One read answers every workout
- * figure for the chosen type; the server decides which type applied, and the body figures and body
- * signals are never narrowed. The heart rate zones card is always there (it says when it has
- * nothing to show); the others are absent when they have nothing to show.
+ * then the fitness trend beside the weekly effort, then the distance this year beside the heart rate
+ * zones and the body signals. One read answers every workout figure for the chosen type; the server
+ * decides which type applied, and the body figures and body signals are never narrowed. The distance
+ * and heart rate zones cards are always there (each says when it has nothing to show); the effort and
+ * the body signals are absent when they have nothing to show.
  */
-function CardioView({ range, report }: { range: RangeId; report: Report }) {
+function CardioView({ range }: { range: RangeId }) {
   const [type, setType] = useState<CardioFamily | null>(null);
   const cardio = useQuery(queries.cardio(type));
   const signals = useQuery(queries.cardioSignals);
   const settings = useQuery(queries.settings);
-  const workout = useWorkoutSheet(report);
   // While a type is chosen, the body signals say they are not narrowed by it.
   const narrowed = cardio.data !== undefined && cardio.data.filter.type !== null;
   return (
@@ -221,16 +220,9 @@ function CardioView({ range, report }: { range: RangeId; report: Report }) {
         )}
       </div>
       <div className="cardio-row cardio-bottom">
-        {cardio.data?.workouts.length !== 0 && (
-          <Loaded label="Your workouts" results={[cardio, settings]}>
-            {(c, s) => (
-              <>
-                <YourWorkoutsCard workouts={c.workouts} ranges={c.ranges} range={range} units={s.units} onOpen={workout.open} />
-                {workout.sheet(s.units)}
-              </>
-            )}
-          </Loaded>
-        )}
+        <Loaded label="Distance this year" results={[cardio, settings]}>
+          {(c, s) => <DistanceCard years={c.distance} units={s.units} />}
+        </Loaded>
         <Loaded label="Heart rate zones" results={[cardio]}>
           {(c) => <HeartRateZonesCard data={c.heartRateZones} />}
         </Loaded>
@@ -245,8 +237,7 @@ function CardioView({ range, report }: { range: RangeId; report: Report }) {
 }
 
 /**
- * A workout's sheet, opened by id from any card (Workout History, Cardio's Your workouts, the
- * Overview's heatmap): `open` loads it, and `sheet` renders it in the person's units (nothing when
+ * A workout's sheet, opened by id from any card (Workout History, the Overview's heatmap): `open` loads it, and `sheet` renders it in the person's units (nothing when
  * none is open), paging through `pages` when the open workout is one of several. Closing gives focus
  * back to what opened it. A split or merge chosen in it closes it and re-reads the page's data, so
  * the pages are read afresh; a refused one says why inside the sheet and re-reads it, and one that no

@@ -15,10 +15,10 @@ const signal = (s: Partial<CardioSignal> & Pick<CardioSignal, 'id' | 'label' | '
   source: null,
   latest: 0,
   points: [
-    { day: '2025-02-01', value: 4 },
-    { day: '2026-03-01', value: 3 },
-    { day: '2026-11-01', value: 1 },
-    { day: '2026-12-27', value: 2 },
+    { day: '2025-02-01', value: 4, range: null },
+    { day: '2026-03-01', value: 3, range: { low: 1, high: 5 } },
+    { day: '2026-11-01', value: 1, range: null },
+    { day: '2026-12-27', value: 2, range: null },
   ],
   change: { '30d': null, '90d': null, '1y': null, all: null },
   ...s,
@@ -74,6 +74,16 @@ describe('the body signals card', () => {
       return html.split('class="trend-chart"').slice(1).map((c) => (/class="line" d="([^"]*)"/.exec(c)?.[1]?.match(/C/g)?.length ?? 0) + 1);
     };
     expect((['30d', '90d', '1y', 'all'] as const).map(points)).toEqual([[1, 1], [2, 2], [3, 3], [4, 4]]);
+  });
+
+  test('each chart has its usual range as a band, which the note names only while one is in view', () => {
+    const year = render(data(null), '1y');
+    expect(year.match(/class="band"/g)).toHaveLength(2);
+    expect(year).toContain('4-week average · band: your usual range');
+    const month = render(data(null), '30d');
+    expect(month).not.toContain('class="band"');
+    expect(month).toContain('4-week average');
+    expect(month).not.toContain('usual range');
   });
 
   test('VO2 max shows with readings, and leaves no trace without them', () => {

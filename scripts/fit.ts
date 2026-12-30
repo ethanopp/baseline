@@ -5,7 +5,7 @@
 // charts.fixture.ts for the movement chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
-// for All or for one type; when the Overview scrolls down at 1440x900 or 2000x1650, or at 2000x1650
+// for All or for one type, or at 2000x1650; when the Overview scrolls down at 1440x900 or 2000x1650, or at 2000x1650
 // is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
 // their card empty; when Body, Strength or Workout
 // History, at either size, scrolls down or sideways, is narrower than the window less its padding,
@@ -20,7 +20,7 @@
 // label, or scrolls sideways at 1440x900, or cuts off its newest week at 390 px or 800 px (on load,
 // after a reload, or after the window narrows from 1440 px), or hides its weekday labels, or covers
 // its newest week or a day moved to with the arrow keys with them, at 390 px or 800 px; or when, on
-// the Overview, Cardio or Workout History, the wheel scrolls the page behind an open workout sheet,
+// the Overview or Workout History, the wheel scrolls the page behind an open workout sheet,
 // closing the sheet leaves the page anywhere but where it was, or the page then no longer scrolls; or
 // when Workout History's own list moves behind an open sheet; or when a sheet taller than its window,
 // at 390x844 or 1280x720, opens scrolled down, with its title out of view or without focus in it, or
@@ -497,6 +497,11 @@ async function main(): Promise<number> {
   lines.push(`Cardio keyboard on a week of the effort chart: ${week ? `"${week}"` : 'no tip'}`);
   if (!week) failures.push('Cardio: focusing a week of the effort chart shows no values');
 
+  // A blank page first, as the address alone does not load the page again and would keep the type.
+  await page.send('Page.navigate', { url: 'about:blank' });
+  await open('cardio', LARGE_SCREEN.width, LARGE_SCREEN.height, false);
+  report(`Cardio ${LARGE_SCREEN.width}x${LARGE_SCREEN.height}`, await shot(`${LARGE_SCREEN.width}x${LARGE_SCREEN.height}`), 'height');
+
   await open('cardio', 390, 844, true);
   report('Cardio 390x844 phone', await shot('390x844-phone'), 'width');
 
@@ -642,8 +647,6 @@ async function main(): Promise<number> {
         continue;
       }
       if (!DATED.includes(view)) continue;
-      if (view === 'cardio') await page.evaluate(`document.querySelector('.your-workouts-row').click()`);
-      await Bun.sleep(300);
       await dateLabels(name);
       await shot(`${width}x${height}-all-time`);
     }
@@ -766,12 +769,6 @@ async function main(): Promise<number> {
   // Windows short enough to scroll: the page stays put behind a workout's sheet, wherever it opens from.
   await open('overview', 1280, 600, false);
   await lockedBehindSheet('Overview 1280x600', `document.querySelector('button.day[tabindex="0"]')`);
-  await open('cardio', 1280, 600, false, fullUrl);
-  await page.evaluate(`document.querySelector('.your-workouts-row').click()`);
-  await until(page, 'the open row', `!!document.querySelector('.your-workouts-open svg') && !!document.querySelector('.your-workouts-open .text-button')`);
-  // A moment for the row's chart to take its measured size, which moves the page.
-  await Bun.sleep(400);
-  await lockedBehindSheet('Cardio 1280x600', `document.querySelector('.your-workouts-open .text-button')`);
   await open('workouts', 1280, 450, false);
   await lockedBehindSheet('Workout History 1280x450', `document.querySelectorAll('.workout-open')[8]`);
 

@@ -19,7 +19,6 @@ import {
   FITNESS_MIN_WORKOUTS,
   type FitnessMetricId,
   PLAUSIBLE,
-  YOUR_WORKOUTS,
   SIGNAL_SMOOTHING_DAYS,
   type SignalSeries,
   cardioEffort,
@@ -28,11 +27,13 @@ import {
   cardioPage,
   heartRateZones,
   metricValue,
-  yourWorkouts,
   cardioSignalFigures,
   cardioSignals,
+  distanceByYear,
   rollingMean,
   statusOf,
+  USUAL_RANGE,
+  usualDailyRanges,
   usualRange,
   weeklyEffort,
 } from './cardio';
@@ -590,134 +591,68 @@ describe('metricValue', () => {
   });
 });
 
-describe('yourWorkouts', () => {
-  const LABELS = new Map([
-    ['cycling', 'Cycling'],
-    ['running', 'Running'],
-  ]);
-  const none = () => false;
-  const ride = (id: string, day: string, minutes: number, output: number | null, extra: Partial<CardioRow> = {}) =>
-    row('peloton', day, { id, durationS: Math.round(minutes * 60), output, ...extra });
-  const run = (id: string, day: string, km: number, minutes: number, extra: Partial<CardioRow> = {}) =>
-    row('oura', day, { id, kind: 'running', distanceM: km * 1000, durationS: minutes * 60, ...extra });
-  const of = (rows: CardioRow[]) => yourWorkouts(rows, LABELS, none);
-  const brief = (rows: CardioRow[]) => of(rows).map((w) => [w.label, w.lengthLabel, w.times]);
-  const ids = (as: { id: string }[]) => as.map((a) => a.id);
+describe('distanceByYear', () => {
+  const ran = (day: string, distanceM: number | null) => row('peloton', day, { distanceM });
+  /** Each year with its total on each of `days`. */
+  const totals = (rows: CardioRow[], today: string, days: string[]) =>
+    distanceByYear(rows, today).map((y) => [y.year, days.map((d) => y.points.find((p) => p.day === d)?.value)]);
 
-  test('one row per type and length done more than once, most done first; every attempt oldest first', () => {
+  test("running totals from January 1 to today, both years on this year's dates", () => {
     const rows = [
-      ride('r1', weeksAgo(3), 30, 280),
-      ride('r2', weeksAgo(1), 31, 300),
-      ride('r3', weeksAgo(2), 29, 290),
-      ride('r4', weeksAgo(2), 45, 400),
-      ride('r5', weeksAgo(1), 45, 410),
-      ride('lone', weeksAgo(1), 20, 200),
-      run('u1', weeksAgo(2), 5, 30),
-      run('u2', weeksAgo(1), 5, 29),
+      ran('2026-01-03', 1000),
+      ran('2026-01-03', 500),
+      ran('2026-06-14', 2000),
+      ran('2025-01-01', 300),
+      ran('2025-06-14', 400),
+      // Out: the day after today last year, two years back, no distance, the last day of last year.
+      ran('2025-06-15', 9000),
+      ran('2024-02-01', 9000),
+      ran('2026-02-01', null),
+      ran('2026-02-01', 0),
+      ran('2025-12-31', 9000),
     ];
-    expect(brief(rows)).toEqual([
-      ['Cycling', '30 min', 3],
-      // Two attempts each: the latest newest first (on a tie of day, by label then length).
-      ['Cycling', '45 min', 2],
-      ['Running', '30 min', 2],
+    expect(totals(rows, TODAY, ['2026-01-01', '2026-01-02', '2026-01-03', '2026-06-13', TODAY])).toEqual([
+      [2026, [0, 0, 1500, 1500, 3500]],
+      [2025, [300, 300, 300, 300, 700]],
     ]);
-    const [thirty] = of(rows);
-    expect(thirty).toMatchObject({ key: 'cycling 30', type: 'cycling', minutes: 30, measure: 'output' });
-    expect(ids(thirty?.attempts ?? [])).toEqual(['r1', 'r3', 'r2']);
-    expect(thirty?.latest).toMatchObject({ id: 'r2', name: 'Cycling', day: weeksAgo(1), value: 300 });
-  });
-
-  test(`a length is its minutes ±${YOUR_WORKOUTS.tolerance * 100}%, bounds included; between lengths is no row`, () => {
-    expect(YOUR_WORKOUTS.tolerance).toBe(0.1);
-    const pair = (minutes: number) => [ride('a', weeksAgo(1), minutes, 200), ride('b', TODAY, minutes, 210)];
-    expect(brief(pair(27))).toEqual([['Cycling', '30 min', 2]]);
-    expect(brief(pair(33))).toEqual([['Cycling', '30 min', 2]]);
-    expect(brief(pair(33 + 1 / 60))).toEqual([]);
-    expect(brief(pair(27 - 1 / 60))).toEqual([]);
-    expect(brief(pair(24))).toEqual([]);
-    // 27:00 and 33:00 are one length.
-    expect(brief([ride('a', weeksAgo(1), 27, 200), ride('b', TODAY, 33, 210)])).toEqual([['Cycling', '30 min', 2]]);
-  });
-
-  test('the length windows never overlap, so a workout is in one row at most', () => {
-    const [first, ...rest] = YOUR_WORKOUTS.minutes;
-    let prev: number = first ?? 0;
-    for (const m of rest) {
-      expect(prev * (1 + YOUR_WORKOUTS.tolerance)).toBeLessThan(m * (1 - YOUR_WORKOUTS.tolerance));
-      prev = m;
+    // January 1 to June 14, every day once.
+    for (const y of distanceByYear(rows, TODAY)) {
+      expect(y.points).toHaveLength(165);
+      expect([y.points[0]?.day, y.points.at(-1)?.day]).toEqual(['2026-01-01', TODAY]);
     }
   });
 
-  test(`fewer than ${YOUR_WORKOUTS.minTimes} attempts is no row`, () => {
-    expect(YOUR_WORKOUTS.minTimes).toBe(2);
-    expect(of([ride('a', TODAY, 30, 300)])).toEqual([]);
+  test('a workout counts in its server-local year', () => {
+    const at = (when: Date) => row('peloton', TODAY, { startedAt: when.toISOString(), distanceM: 100 });
+    const rows = [at(new Date(2025, 11, 31, 23, 59)), at(new Date(2026, 0, 1, 0, 1))];
+    expect(totals(rows, '2026-12-31', ['2026-01-01', '2026-12-30', '2026-12-31'])).toEqual([
+      [2026, [100, 100, 100]],
+      [2025, [0, 0, 100]],
+    ]);
   });
 
-  test('the best is the highest output; the previous best is the best before it was set', () => {
-    const w = of([
-      ride('a', weeksAgo(4), 30, 250),
-      ride('b', weeksAgo(3), 30, 280),
-      ride('c', weeksAgo(2), 30, 260),
-      ride('d', weeksAgo(1), 30, 300),
-      ride('e', TODAY, 30, 270),
-    ])[0];
-    expect(w?.best?.id).toBe('d');
-    expect(w?.previousBest?.id).toBe('b');
-    expect(w?.latest.id).toBe('e');
-    // The first attempt being the best leaves no previous best.
-    expect(of([ride('a', weeksAgo(1), 30, 300), ride('b', TODAY, 30, 200)])[0]?.previousBest).toBeNull();
+  test('a February 29 last year first counts on March 1', () => {
+    const rows = [ran('2024-02-28', 100), ran('2024-02-29', 10), ran('2024-03-01', 1), ran('2025-01-01', 5)];
+    expect(totals(rows, '2025-03-02', ['2025-02-28', '2025-03-01'])).toEqual([
+      [2025, [5, 5]],
+      [2024, [100, 111]],
+    ]);
   });
 
-  test('a tie keeps the earlier workout, then the lower id; a later equal value is neither best nor previous best', () => {
-    const w = of([ride('a', weeksAgo(3), 30, 280), ride('b', weeksAgo(2), 30, 300), ride('c', weeksAgo(1), 30, 300)])[0];
-    expect([w?.best?.id, w?.previousBest?.id]).toEqual(['b', 'a']);
-    expect(of([ride('y', TODAY, 30, 300), ride('x', TODAY, 30, 300)])[0]?.best?.id).toBe('x');
+  test("on a February 29 this year, last year's total is the one through February 28", () => {
+    const rows = [ran('2028-02-29', 10), ran('2027-02-28', 100), ran('2027-03-01', 1)];
+    expect(totals(rows, '2028-02-29', ['2028-02-28', '2028-02-29'])).toEqual([
+      [2028, [0, 10]],
+      [2027, [100, 100]],
+    ]);
   });
 
-  test('without output, distance ranks by the fastest pace', () => {
-    const w = of([run('u1', weeksAgo(2), 5, 30), run('u2', weeksAgo(1), 6, 30), run('u3', TODAY, 5.5, 30)])[0];
-    expect(w?.measure).toBe('pace');
-    expect(w?.best?.id).toBe('u2');
-    expect(w?.previousBest?.id).toBe('u1');
-    expect(w?.best?.value).toBe(0.3);
-  });
-
-  test('the trend: the newest attempts against those before, steady within a band, faster pace is better', () => {
-    const rides = (outputs: number[]) => outputs.map((o, i) => ride(`r${i}`, addDays(TODAY, i - outputs.length), 30, o));
-    expect(YOUR_WORKOUTS.trendAttempts).toBe(3);
-    // Mean of the newest 3 (330) against the 3 before (300); the oldest is out.
-    expect(of(rides([100, 300, 300, 300, 330, 330, 330]))[0]?.trend).toEqual({ change: 10, direction: 'better' });
-    expect(of(rides([300, 270]))[0]?.trend).toEqual({ change: -10, direction: 'worse' });
-    expect(of(rides([300, 303]))[0]?.trend).toEqual({ change: 1, direction: 'steady' });
-    expect(of(rides([300, 306]))[0]?.trend).toEqual({ change: 2, direction: 'better' });
-    // Pace: lower is faster.
-    expect(of([run('u1', weeksAgo(1), 5, 30), run('u2', TODAY, 5, 27)])[0]?.trend).toEqual({ change: -10, direction: 'better' });
-    expect(of([run('u1', weeksAgo(1), 5, 27), run('u2', TODAY, 5, 30)])[0]?.trend?.direction).toBe('worse');
-    // One valued attempt: no trend.
-    expect(of([ride('a', weeksAgo(1), 30, null), ride('b', TODAY, 30, 300)])[0]?.trend).toBeNull();
-  });
-
-  test('without output or distance: time and heart rate, no measure, no best, no trend', () => {
-    const walk = (id: string, day: string, avgHr: number | null) =>
-      row('oura', day, { id, kind: 'walking', durationS: 1800, avgHr });
-    const [w] = of([walk('w1', weeksAgo(1), 100), walk('w2', TODAY, 111), walk('w3', TODAY, null)]);
-    expect(w).toMatchObject({ label: 'Walking', measure: null, best: null, previousBest: null, trend: null, times: 3, avgHr: 106 });
-    expect(w?.latest).toMatchObject({ id: 'w3', durationS: 1800, value: null });
-    expect(w?.attempts.map((a) => a.avgHr)).toEqual([100, 111, null]);
-  });
-
-  test('an impossible output or pace counts as done but is never a best', () => {
-    const w = of([ride('real', weeksAgo(2), 30, 300), ride('junk', weeksAgo(1), 30, 2000), ride('late', TODAY, 30, 250)])[0];
-    expect(w?.times).toBe(3);
-    expect(w?.best?.id).toBe('real');
-    expect(w?.attempts.find((a) => a.id === 'junk')?.value).toBeNull();
-    // 50 km in 30 minutes is over 27 m/s.
-    const p = of([run('real', weeksAgo(1), 6, 30), run('junk', TODAY, 50, 30)])[0];
-    expect([p?.times, p?.best?.id]).toEqual([2, 'real']);
-  });
-
-  test('no rows, no workouts', () => {
-    expect(of([])).toEqual([]);
+  test('last year only with distance by this day; this year at 0 beside it; neither, no years', () => {
+    const years = (rows: CardioRow[]) => distanceByYear(rows, TODAY).map((y) => [y.year, y.points.at(-1)?.value]);
+    expect(years([ran(TODAY, 10), ran('2025-06-15', 99)])).toEqual([[2026, 10]]);
+    expect(years([ran('2025-06-14', 99)])).toEqual([[2026, 0], [2025, 99]]);
+    expect(years([ran('2025-06-15', 99), ran(TODAY, null)])).toEqual([]);
+    expect(distanceByYear([ran('2026-01-01', 10)], '2026-01-01')).toEqual([{ year: 2026, points: [{ day: '2026-01-01', value: 10 }] }]);
   });
 });
 
@@ -787,23 +722,22 @@ describe('heartRateZones', () => {
   });
 });
 
-describe('cardioPage: your workouts', () => {
-  type Rec = { source: SourceId; vendorId: string; start: string; minutes: number; output: number | null; kind?: string; name?: string | null; avgHr?: number | null; plannedS?: number };
-  function rec(db: Database, w: Rec) {
+describe('cardioPage: distance this year', () => {
+  function rec(db: Database, source: SourceId, vendorId: string, startedAt: string, distanceM: number) {
     upsertWorkoutSummary(db, {
-      source: w.source,
-      vendorId: w.vendorId,
-      startedAt: w.start,
-      endedAt: new Date(Date.parse(w.start) + w.minutes * 60_000).toISOString(),
-      kind: w.kind ?? 'cycling',
+      source,
+      vendorId,
+      startedAt,
+      endedAt: new Date(Date.parse(startedAt) + 1_800_000).toISOString(),
+      kind: 'cycling',
       workoutType: 'cardio',
-      name: w.name ?? null,
-      durationS: w.minutes * 60,
+      name: null,
+      durationS: 1800,
       calories: null,
-      distanceM: null,
-      avgHr: w.avgHr ?? null,
+      distanceM,
+      avgHr: null,
       maxHr: null,
-      output: w.output,
+      output: null,
       effort: null,
       custom: null,
       program: null,
@@ -811,72 +745,28 @@ describe('cardioPage: your workouts', () => {
       volumeKg: null,
       hrSeries: null,
       intensity: null,
-      plannedS: w.plannedS ?? null,
     });
   }
-  const at = (day: string, minutes = 0) => new Date(Date.parse(noonOf(day)) + minutes * 60_000).toISOString();
-  /** Each row's length, times done, and best value and holder. */
-  const shown = (db: Database, connected: SourceId[]) =>
-    cardioPage(db, connected, NOW).workouts.map((w) => [w.lengthLabel, w.times, w.best?.value, w.best?.id]);
+  const total = (db: Database, connected: SourceId[]) => cardioPage(db, connected, NOW).distance[0]?.points.at(-1)?.value;
 
-  test('one session recorded by Peloton and Oura is one attempt, with the merged output', () => {
+  test('one session recorded by Peloton and Oura adds its distance once, as do two records of one source within a minute', () => {
     const db = tempDb();
-    rec(db, { source: 'peloton', vendorId: 'p1', start: at(TODAY), minutes: 30, output: 300 });
-    rec(db, { source: 'oura', vendorId: 'o1', start: at(TODAY), minutes: 30, output: 400 });
-    rec(db, { source: 'peloton', vendorId: 'p0', start: at(weeksAgo(1)), minutes: 30, output: 200 });
-    const [merged] = workoutHistory(db, ['oura', 'peloton'], NOW, { type: null, source: null, limit: 10 }).workouts;
-    expect(merged?.sources).toHaveLength(2);
-    expect(shown(db, ['oura', 'peloton'])).toEqual([['30 min', 2, 300, merged?.id ?? '']]);
-    expect(merged?.output).toBe(300);
+    rec(db, 'peloton', 'p1', noonOf(TODAY), 10_000);
+    rec(db, 'oura', 'o1', noonOf(TODAY), 9000);
+    expect(total(db, ['oura', 'peloton'])).toBe(10_000);
+    rec(db, 'peloton', 'p2', noonOf(weeksAgo(1)), 5000);
+    rec(db, 'peloton', 'p2-copy', new Date(Date.parse(noonOf(weeksAgo(1))) + 30_000).toISOString(), 5000);
+    expect(total(db, ['oura', 'peloton'])).toBe(15_000);
   });
 
-  test("two records of one source within a minute are one session: the copy's figure is not counted", () => {
+  test('an unconnected source and an unticked kind add nothing', () => {
     const db = tempDb();
-    rec(db, { source: 'peloton', vendorId: 'p1', start: at(TODAY), minutes: 30, output: 300, avgHr: 140 });
-    rec(db, { source: 'peloton', vendorId: 'p2', start: at(TODAY, 0.5), minutes: 30, output: 450 });
-    rec(db, { source: 'peloton', vendorId: 'p0', start: at(weeksAgo(1)), minutes: 30, output: 200 });
-    expect(shown(db, ['peloton'])).toEqual([['30 min', 2, 300, 'peloton:p1']]);
-  });
-
-  test('a class backed out of and started again is ignored, as is a record shorter than the minimum length', () => {
-    const db = tempDb();
-    rec(db, { source: 'peloton', vendorId: 'quit', start: at(TODAY), minutes: 21, output: 500, name: '45 min Ride', plannedS: 2700 });
-    rec(db, { source: 'peloton', vendorId: 'real', start: at(TODAY, 26), minutes: 45, output: 600, name: '45 min Ride', plannedS: 2700 });
-    rec(db, { source: 'peloton', vendorId: 'last', start: at(weeksAgo(1)), minutes: 45, output: 550 });
-    expect(shown(db, ['peloton'])).toEqual([['45 min', 2, 600, 'peloton:real']]);
-
-    rec(db, { source: 'peloton', vendorId: 's1', start: at(weeksAgo(2)), minutes: 20, output: 200 });
-    rec(db, { source: 'peloton', vendorId: 's2', start: at(weeksAgo(3)), minutes: 20, output: 200 });
-    expect(shown(db, ['peloton']).map((w) => w[0]).sort()).toEqual(['20 min', '45 min']);
-    writeSettings(db, { minWorkoutMinutes: 25 });
-    expect(shown(db, ['peloton']).map((w) => w[0])).toEqual(['45 min']);
-  });
-
-  test('an unticked kind is out; a workout over a year old still counts; nothing connected, none', () => {
-    const db = tempDb();
-    rec(db, { source: 'peloton', vendorId: 'old', start: at(addDays(TODAY, -400)), minutes: 60, output: 800 });
-    rec(db, { source: 'peloton', vendorId: 'new', start: at(TODAY), minutes: 60, output: 700 });
-    expect(shown(db, ['peloton'])).toEqual([['60 min', 2, 800, 'peloton:old']]);
-    expect(cardioPage(db, [], NOW).workouts).toEqual([]);
+    rec(db, 'peloton', 'p1', noonOf(TODAY), 10_000);
+    rec(db, 'oura', 'o1', noonOf(weeksAgo(1)), 3000);
+    expect(total(db, ['peloton'])).toBe(10_000);
+    expect(cardioPage(db, [], NOW).distance).toEqual([]);
     writeSettings(db, { excludedKinds: ['cycling'] });
-    expect(cardioPage(db, ['peloton'], NOW).workouts).toEqual([]);
-  });
-
-  test("an attempt opens when its workout has a sheet, as in Workout History", () => {
-    const db = tempDb();
-    rec(db, { source: 'oura', vendorId: 'o1', start: at(TODAY), minutes: 30, output: 300 });
-    rec(db, { source: 'peloton', vendorId: 'p1', start: at(weeksAgo(1)), minutes: 30, output: 200 });
-    for (const connected of [['oura'], ['peloton'], ['oura', 'peloton']] as SourceId[][]) {
-      rec(db, { source: connected[0] ?? 'oura', vendorId: `extra-${connected.join()}`, start: at(weeksAgo(2 + connected.length)), minutes: 30, output: 100 });
-      const listed = new Map(
-        workoutHistory(db, connected, NOW, { type: null, source: null, limit: 10 }).workouts.map((w) => [w.id, w.opens]),
-      );
-      const attempts = cardioPage(db, connected, NOW).workouts.flatMap((w) => w.attempts);
-      expect(attempts.length).toBeGreaterThan(1);
-      for (const a of attempts) expect(a.opens).toBe(listed.get(a.id) ?? false);
-    }
-    // Oura alone adds no part of its own, nothing merges and these have no heart rate samples: no sheet.
-    expect(cardioPage(db, ['oura'], NOW).workouts.flatMap((w) => w.attempts.map((a) => a.opens))).not.toContain(true);
+    expect(cardioPage(db, ['oura', 'peloton'], NOW).distance).toEqual([]);
   });
 });
 
@@ -1077,7 +967,8 @@ describe('cardioPage: the type filter and the last 30 days', () => {
     const kinds = (p: typeof all) => [...new Set(p.effort?.weeks.flatMap((w) => w.workouts.map((x) => x.kind)))].sort();
     expect(kinds(all)).toEqual(['Strength', 'bike_bootcamp', 'caesar', 'cycling', 'indoorCycling', 'walking']);
     expect(kinds(bike)).toEqual(['cycling', 'indoorCycling']);
-    expect([all.workouts.map((w) => w.type).sort(), bike.workouts.map((w) => w.type)]).toEqual([['cycling', 'walking'], ['cycling']]);
+    // Only the walks have distance, 3 km each.
+    expect([all, bike, cardioPage(db, CONNECTED, NOW, 'walk')].map((p) => p.distance[0]?.points.at(-1)?.value)).toEqual([9000, undefined, 9000]);
     expect([all.heartRateZones.totalS, bike.heartRateZones.totalS]).toEqual([9 * 1800, 4 * 1800]);
     expect(bike.last30.body).toEqual(all.last30.body);
     expect(all.last30.body.map((t) => t.id)).toEqual(['restingHeartRate']);
@@ -1128,6 +1019,28 @@ describe('rollingMean', () => {
   });
 });
 
+describe('usualDailyRanges', () => {
+  /** Readings on the given days before today, each valued by its place in the list. */
+  const on = (daysAgo: number[]) => daysAgo.map((n, i) => ({ day: addDays(TODAY, -n), value: i }));
+  const from = (first: number, last: number) => Array.from({ length: first - last + 1 }, (_, i) => first - i);
+
+  test('the middle half of the 60 days before, the day itself left out', () => {
+    expect([USUAL_RANGE.low, USUAL_RANGE.high, USUAL_RANGE.days]).toEqual([0.25, 0.75, 60]);
+    const upTo = (first: number) => usualDailyRanges([...on(from(first, 1)), { day: TODAY, value: 1000 }]).at(-1);
+    // Sixty readings valued 0 to 59; a 61st, 61 days back, would shift both ends but is out: 1 to 60.
+    expect(upTo(60)).toEqual({ low: 14.75, high: 44.25 });
+    expect(upTo(61)).toEqual({ low: 15.75, high: 45.25 });
+  });
+
+  test(`none until there are ${USUAL_RANGE.minReadings} readings; missed days are skipped, not 0`, () => {
+    // Every other day, so 30 readings span the 60 days.
+    const spread = Array.from({ length: 30 }, (_, i) => 60 - 2 * i);
+    expect(usualDailyRanges(on([...spread, 0])).at(-1)).toEqual({ low: 7.25, high: 21.75 });
+    expect(usualDailyRanges(on([...spread.slice(1), 0]))).toEqual(Array(30).fill(null));
+    expect(usualDailyRanges([])).toEqual([]);
+  });
+});
+
 describe('cardioSignalFigures', () => {
   /** A reading every day for 200 days up to today, `at(i)` on day i (0 the oldest). */
   const daily = (at: (i: number) => number, source: SourceId = 'oura'): NonNullable<SignalSeries> => ({
@@ -1154,7 +1067,12 @@ describe('cardioSignalFigures', () => {
     expect(since).toBe(addDays(TODAY, -89));
     const first = f.signals[0]?.points.find((p) => p.day >= since);
     // Day 110 is the range's first day; its mean covers days 83..110.
-    expect(first).toEqual({ day: since, value: expect.closeTo(60 - 0.05 * 96.5, 6) });
+    // Its usual range is of the daily readings of days 50..109, all before the range.
+    expect(first).toEqual({
+      day: since,
+      value: expect.closeTo(60 - 0.05 * 96.5, 6),
+      range: { low: expect.closeTo(60 - 0.05 * 94.25, 6), high: expect.closeTo(60 - 0.05 * 64.75, 6) },
+    });
     // Every reading is a point, and all time's change is from the first of them.
     expect(f.signals[0]?.points).toHaveLength(200);
   });

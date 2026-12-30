@@ -40,14 +40,18 @@ test('series colours cycle through the palette', () => {
   expect([0, 1, 5, 6].map(seriesTone)).toEqual(['tone-1', 'tone-2', 'tone-6', 'tone-1']);
 });
 
-test('a mark rings its point in the line tone, with its title, and leaves the axis alone', () => {
-  const lines = [line('a', 0, [1, 5, 3])];
-  const plain = renderToString(<TrendChart lines={lines} label="Scores" />);
-  const marked = renderToString(<TrendChart lines={lines} label="Scores" marks={[{ day: '2026-06-11', value: 5, label: 'Best: 5' }]} />);
-  expect(plain).not.toContain('class="mark"');
-  expect(marked).toContain('<g class="tone-1"><circle class="mark"');
-  expect(marked).toContain('<title>Best: 5</title>');
-  expect(ticks(marked)).toEqual(ticks(plain));
+test('a usual range is a band the axis fits, broken where a point has none, in place of the soft fill', () => {
+  const plain = line('a', 0, [50, 51, 52, 53, 54]);
+  const range = { low: 30, high: 70 };
+  const banded = { ...plain, points: plain.points.map((p, i) => ({ ...p, range: i === 2 ? null : range })) };
+  const html = draw([banded]);
+  const bands = [...html.matchAll(/<polygon class="band" points="([^"]+)"/g)].map(([, points]) => points?.split(' ').length);
+  // Two points each side of the gap, each with a high and a low edge.
+  expect(bands).toEqual([4, 4]);
+  expect(Math.min(...ticks(html))).toBeLessThanOrEqual(30);
+  expect(Math.max(...ticks(html))).toBeGreaterThanOrEqual(70);
+  expect(html).not.toContain('class="area"');
+  expect(draw([plain])).not.toContain('class="band"');
 });
 
 test('a short chart labels only every other tick, so its axis text never crowds; a tall one labels each', () => {
