@@ -69,7 +69,7 @@ export const FAKE_TONAL_READINESS = {
   Biceps: 71.5,
   Abs: 100,
   Obliques: 59,
-  Quads: 42,
+  Quads: 22,
   Glutes: 60,
   Hamstrings: 35,
   Calves: 97,
