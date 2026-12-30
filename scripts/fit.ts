@@ -463,18 +463,19 @@ async function main(): Promise<number> {
   if (large.mainWidth !== large.width) failures.push(`Overview at ${large.width}x${large.height}: the page is ${large.mainWidth} px wide`);
   if (large.height - large.pairBottom > EMPTY_BOTTOM)
     failures.push(`Overview at ${large.width}x${large.height}: ${large.height - large.pairBottom} px empty under the last row`);
-  // The figure's box can be taller than the body drawn in it, which its viewBox keeps in shape.
-  const figure = await page.evaluate<{ drawn: number; box: number; card: number; under: number }>(`(() => {
+  // The body as drawn against the height open to the figures: its svg's own box can be taller than the
+  // drawing, which the viewBox keeps in shape, or shorter than the room the card has for it.
+  const figure = await page.evaluate<{ drawn: number; room: number; card: number; under: number }>(`(() => {
     const card = document.querySelector('.muscles').getBoundingClientRect();
     const svg = document.querySelector('.muscles .muscle-figure');
-    const box = svg.getBoundingClientRect();
+    const room = document.querySelector('.muscles .muscle-figures').getBoundingClientRect();
     const drawn = svg.viewBox.baseVal.height * svg.getScreenCTM().d;
-    const lowest = Math.max(box.top + drawn, document.querySelector('.muscle-levels').getBoundingClientRect().bottom);
-    return { drawn: Math.round(drawn), box: Math.round(box.height), card: Math.round(card.height), under: Math.round(card.bottom - lowest) };
+    const lowest = Math.max(room.top + drawn, document.querySelector('.muscle-levels').getBoundingClientRect().bottom);
+    return { drawn: Math.round(drawn), room: Math.round(room.height), card: Math.round(card.height), under: Math.round(card.bottom - lowest) };
   })()`);
-  lines.push(`Overview ${large.width}x${large.height} muscle figures: ${figure.drawn} px drawn in a ${figure.box} px box, card ${figure.card}, ${figure.under} px under its content`);
-  if (figure.box - figure.drawn > EMPTY_BOTTOM)
-    failures.push(`Overview at ${large.width}x${large.height}: ${figure.box - figure.drawn} px empty under the muscle figures`);
+  lines.push(`Overview ${large.width}x${large.height} muscle figures: ${figure.drawn} px drawn of ${figure.room} px open to them, card ${figure.card}, ${figure.under} px under its content`);
+  if (figure.room - figure.drawn > EMPTY_BOTTOM)
+    failures.push(`Overview at ${large.width}x${large.height}: ${figure.room - figure.drawn} px empty under the muscle figures`);
   if (figure.under > EMPTY_BOTTOM)
     failures.push(`Overview at ${large.width}x${large.height}: ${figure.under} px empty at the bottom of the muscle card`);
 
