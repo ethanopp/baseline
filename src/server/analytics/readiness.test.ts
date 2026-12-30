@@ -22,13 +22,11 @@ const NOW = new Date('2026-06-15T12:00:00Z');
 const READ_AT = '2026-06-15T09:00:00.000Z';
 
 describe('readinessLevelOf', () => {
-  test('a score at a cutoff takes that level; just below it, the next one down', () => {
-    expect(readinessLevelOf(READINESS_LEVELS.fresh)).toBe('fresh');
-    expect(readinessLevelOf(READINESS_LEVELS.fresh - 0.5)).toBe('recovering');
-    expect(readinessLevelOf(READINESS_LEVELS.recovering)).toBe('recovering');
-    expect(readinessLevelOf(READINESS_LEVELS.recovering - 0.5)).toBe('fatigued');
-    expect(readinessLevelOf(0)).toBe('fatigued');
-    expect(readinessLevelOf(100)).toBe('fresh');
+  // Fixed scores on purpose: a test computed from the cutoffs cannot notice a wrong cutoff.
+  test('30 or less is fatigued, above 30 to 60 recovering, above 60 fresh', () => {
+    expect([0, 30].map(readinessLevelOf)).toEqual(['fatigued', 'fatigued']);
+    expect([30.5, 60].map(readinessLevelOf)).toEqual(['recovering', 'recovering']);
+    expect([60.5, 100].map(readinessLevelOf)).toEqual(['fresh', 'fresh']);
   });
 });
 
@@ -45,9 +43,9 @@ describe('muscleReadiness', () => {
       db,
       'tonal',
       [
-        { muscle: 'Chest', score: READINESS_LEVELS.fresh },
-        { muscle: 'Serratus', score: READINESS_LEVELS.recovering },
-        { muscle: 'Quadriceps', score: READINESS_LEVELS.recovering - 1 },
+        { muscle: 'Chest', score: READINESS_LEVELS.fresh + 1 },
+        { muscle: 'Serratus', score: READINESS_LEVELS.recovering + 1 },
+        { muscle: 'Quadriceps', score: READINESS_LEVELS.recovering },
         { muscle: 'Abs', score: 100 },
         { muscle: 'Neck', score: 50 },
       ],
@@ -58,8 +56,8 @@ describe('muscleReadiness', () => {
     expect(r?.stale).toBe(false);
     expect(r?.muscles.map((m) => m.id)).toEqual(MUSCLES.map((m) => m.id));
     const byId = Object.fromEntries((r?.muscles ?? []).map((m) => [m.id, [m.score, m.level]]));
-    expect(byId.chest).toEqual([READINESS_LEVELS.recovering, 'recovering']);
-    expect(byId.quads).toEqual([READINESS_LEVELS.recovering - 1, 'fatigued']);
+    expect(byId.chest).toEqual([READINESS_LEVELS.recovering + 1, 'recovering']);
+    expect(byId.quads).toEqual([READINESS_LEVELS.recovering, 'fatigued']);
     expect(byId.abs).toEqual([null, null]);
     expect(byId.forearms).toEqual([null, null]);
     expect(r?.notCounted).toEqual([
