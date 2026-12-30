@@ -26,19 +26,24 @@ export function shownData<T extends readonly unknown[]>(results: Results<T>, kep
   return answered(results) ?? (results.some((r) => r.error) ? kept : undefined);
 }
 
+/** `shownData` for reads on screen, remembering what they last answered. */
+export function useShown<T extends readonly unknown[]>(results: Results<T>): T | undefined {
+  const kept = useRef<T | undefined>(undefined);
+  const current = answered(results);
+  useEffect(() => {
+    if (current) kept.current = current;
+  });
+  return shownData(results, kept.current);
+}
+
 /**
  * One card's loading and failure. Until every read it needs has answered, the card shows its title
  * and "Loading…". A failed read says what went wrong and offers Retry; what the card showed before
  * stays below it, so a failure only ever affects this card.
  */
 export function Loaded<T extends readonly unknown[]>({ label, results, children }: Props<T>) {
-  const kept = useRef<T | undefined>(undefined);
-  const current = answered(results);
-  useEffect(() => {
-    if (current) kept.current = current;
-  });
   const failed = results.filter((r) => r.error);
-  const data = shownData(results, kept.current);
+  const data = useShown(results);
   const notice = failed.length > 0 && (
     <section className="card error" role="alert">
       <h2 className="label">{label}</h2>

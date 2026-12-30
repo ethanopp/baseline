@@ -10,9 +10,8 @@ import {
   resolvedBodyReadings,
   toneOf,
 } from './measures';
-import { type ChangeUnit, changeUnitOf } from './overview';
-import { type CardRange, cardRanges, type RangeId } from './ranges';
-import { changeOver } from './strength';
+import { changeOver, type ChangeUnit, changeUnitOf } from './overview';
+import { type CardRange, cardRanges, perRange, type RangeId } from './ranges';
 
 /** The body measures the Body page charts, in display order, with their unit. */
 const BODY_CHARTS = [
@@ -62,7 +61,7 @@ export function bodyPage(db: Database, connected: readonly SourceId[], now: Date
         unit,
         source: winner && order.length >= 2 ? { id: winner, label: sourceLabel(winner) } : null,
         points,
-        change: Object.fromEntries(ranges.map((r) => [r.id, changeOver(points, r.since, changeUnit)])) as BodyMeasure['change'],
+        change: perRange(ranges, (r) => changeOver(points, r.since, changeUnit)),
         changeUnit,
         tone: toneOf(measure),
       },

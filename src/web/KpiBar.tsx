@@ -1,6 +1,8 @@
 import type { ChangeTone } from '../server/analytics/measures';
-import type { ChangeUnit, KpiAgainst, KpiTile, KpiUnit } from '../server/analytics/overview';
+import type { ChangeUnit, KpiTile, KpiUnit } from '../server/analytics/overview';
+import type { CardRange } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
+import { changeSuffix, previousSuffix } from './DateFilter';
 import { formatDistanceParts, formatHours, formatWeightCompact } from './units';
 
 /** A tile's value for display, with its unit; a missing value is a dash. */
@@ -40,8 +42,6 @@ export function changeTone(change: number | null, tone: ChangeTone = 'normal'): 
   return tone === 'inverted' ? `${direction} inverted` : direction;
 }
 
-const AGAINST: Record<KpiAgainst, string> = { average: 'vs 30-day avg', previous: 'vs prior 30d' };
-
 /**
  * A change for display: an arrow, the size of the change (whole percent, or percentage points with
  * one decimal) and what it is against.
@@ -53,8 +53,11 @@ export function formatChange(change: number | null, suffix: string, changeUnit: 
   return `${arrow}${size} ${suffix}`;
 }
 
-const changeText = ({ change, changeUnit, against }: KpiTile): string =>
-  formatChange(change, AGAINST[against], changeUnit);
+/** A tile's change over the range; null, and no line at all, for a total over all time, which nothing comes before. */
+function changeText({ change, changeUnit, against }: KpiTile, range: CardRange): string | null {
+  const suffix = against === 'start' ? changeSuffix(range) : previousSuffix(range);
+  return suffix === null ? null : formatChange(change, suffix, changeUnit);
+}
 
 /** A workout tile's per-source split as one line, `Tonal 4 · Peloton 9`; empty when there is none. */
 export function partsText(tile: KpiTile, units: Units): string {
@@ -66,12 +69,20 @@ export function partsText(tile: KpiTile, units: Units): string {
     .join(' · ');
 }
 
+type Props = {
+  tiles: KpiTile[];
+  /** The range the tiles are for, which words their changes. */
+  range: CardRange;
+  units: Units;
+};
+
 /** A section's tiles, one per measure: how a KPI tile renders, wherever its section is placed. */
-export function KpiTiles({ tiles, units }: { tiles: KpiTile[]; units: Units }) {
+export function KpiTiles({ tiles, range, units }: Props) {
   return (
     <ul className="kpi-tiles">
       {tiles.map((t) => {
         const { value, unit } = formatKpi(t, units);
+        const change = changeText(t, range);
         return (
           <li key={t.id} className="kpi">
             <h3 className="label">{t.label}</h3>
@@ -81,7 +92,7 @@ export function KpiTiles({ tiles, units }: { tiles: KpiTile[]; units: Units }) {
             </p>
             {t.source && <p className="tag">{`from ${t.source.label}`}</p>}
             {t.parts.length > 0 && <p className="tag kpi-parts">{partsText(t, units)}</p>}
-            <p className={changeTone(t.change, t.tone)}>{changeText(t)}</p>
+            {change !== null && <p className={changeTone(t.change, t.tone)}>{change}</p>}
           </li>
         );
       })}
@@ -90,11 +101,11 @@ export function KpiTiles({ tiles, units }: { tiles: KpiTile[]; units: Units }) {
 }
 
 /** The KPI bar: the tiles given, across the whole card with no title. Nothing at all when there are none. */
-export function KpiBar({ tiles, units }: { tiles: KpiTile[]; units: Units }) {
+export function KpiBar({ tiles, range, units }: Props) {
   if (tiles.length === 0) return null;
   return (
     <section className="card kpis" aria-label="Key figures">
-      <KpiTiles tiles={tiles} units={units} />
+      <KpiTiles tiles={tiles} range={range} units={units} />
     </section>
   );
 }

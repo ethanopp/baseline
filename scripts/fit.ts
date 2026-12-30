@@ -5,7 +5,8 @@
 // charts.fixture.ts for the movement chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
-// for All or for one type, or at 2000x1650; when the Overview scrolls down at 1440x900 or 2000x1650, or at 2000x1650
+// for All or for one type, or at 2000x1650; when the Overview scrolls down at 1440x900 or 2000x1650
+// (either page, and Body and Strength, at All time too), or at 2000x1650
 // is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
 // their card empty; when Body, Strength or Workout
 // History, at either size, scrolls down or sideways, is narrower than the window less its padding,
@@ -27,10 +28,11 @@
 // when Workout History's own list moves behind an open sheet; or when a sheet taller than its window,
 // at 390x844 or 1280x720, opens scrolled down, with its title out of view or without focus in it, or
 // Tab from there leaves it, or Escape then does not close it; or when, on any page or Settings at
-// 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the heatmap's
-// Last 30 days is not level with its title, a trend or line chart has no dates under it, or dates that
+// 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the label of
+// the totals beside the heatmap is not level with its title, a trend or line chart has no dates under it, or dates that
 // overlap or leave it (at the default range or All time), or the date filter is not at the right of the
-// tab row (under it on a phone), makes that row taller, or shows on a page with nothing dated; or when
+// tab row (under it on a phone), makes that row taller, or shows on a page with nothing dated, or Cardio's type
+// filter is not beside it (above it on a phone); or when
 // a ride's sheet, at 1440x900, 2000x1650 or 390 px, does not show its five heart rate zones, or it or
 // the page scrolls sideways.
 // `--shots=DIR` also saves a screenshot of each view there.
@@ -275,27 +277,33 @@ async function main(): Promise<number> {
 
   /**
    * Fails unless the open page's date filter ends at the content's right edge, on the tabs' row on a
-   * computer and directly under them on a phone (or is absent where nothing is dated); every card's
+   * computer and under them on a phone (or is absent where nothing is dated), the page's filters
+   * starting directly under the tabs there; Cardio's type filter comes before it, on its left on a
+   * computer and above it on a phone, and is on no other page; every card's
    * title sits TITLE_AT from its card's corner (a card inside another, a phone's inline progression, is
-   * part of that one); and the heatmap's Last 30 days is level with its title.
+   * part of that one); and the label of the totals beside the heatmap is level with its title.
    */
   const frame = async (name: string, mobile: boolean) => {
     const r = await page.evaluate<{
       row: number;
       tabs: { top: number; bottom: number };
       right: number;
-      filter: { top: number; bottom: number; right: number } | null;
+      filters: { top: number } | null;
+      types: { top: number; bottom: number; right: number } | null;
+      filter: { top: number; bottom: number; left: number; right: number } | null;
       titles: { card: string; x: number; y: number }[];
       level: [number, number] | null;
     }>(`(() => {
-      const box = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, right: b.right }; };
-      const filter = document.querySelector('.date-filter');
+      const box = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
+      const boxOf = (selector) => { const el = document.querySelector(selector); return el && box(el); };
       const side = document.querySelector('.heatmap-side .label');
       return {
         row: box(document.querySelector('.tabs-row')).bottom - box(document.querySelector('.tabs-row')).top,
         tabs: box(document.querySelector('.tabs')),
         right: box(document.querySelector('.tabs-row')).right,
-        filter: filter && box(filter),
+        filters: boxOf('.page-filters'),
+        types: boxOf('.page-filters .cardio-filter'),
+        filter: boxOf('.date-filter'),
         titles: [...document.querySelectorAll('main .card:not(.card .card)')].flatMap((card) => {
           const title = card.querySelector('h2.label');
           if (!title) return [];
@@ -309,7 +317,7 @@ async function main(): Promise<number> {
     for (const t of r.titles)
       if (Math.abs(t.x - TITLE_AT) > 1 || Math.abs(t.y - TITLE_AT) > 1) failures.push(`${name}: the title "${t.card}" is at ${t.x},${t.y} in its card, not ${TITLE_AT},${TITLE_AT}`);
     if (r.titles.length === 0) failures.push(`${name}: no card has a title, so where they sit is not checked`);
-    if (r.level && !mobile && Math.abs(r.level[0] - r.level[1]) > 1) failures.push(`${name}: the heatmap's Last 30 days is not level with its title (${r.level.join(' and ')})`);
+    if (r.level && !mobile && Math.abs(r.level[0] - r.level[1]) > 1) failures.push(`${name}: the label of the totals beside the heatmap is not level with its title (${r.level.join(' and ')})`);
     if (!mobile && r.row > TABS_ROW) failures.push(`${name}: the tab row is ${r.row} px tall`);
     if (!DATED.includes(current)) {
       if (r.filter) failures.push(`${name}: has a date filter and nothing dated`);
@@ -322,7 +330,11 @@ async function main(): Promise<number> {
     if (Math.abs(r.filter.right - r.right) > 1) failures.push(`${name}: the date filter ends at ${r.filter.right}, not at the content's right edge ${r.right}`);
     const beside = r.filter.top < r.tabs.bottom && r.filter.bottom > r.tabs.top;
     if (beside === mobile) failures.push(`${name}: the date filter is ${beside ? 'beside' : 'under'} the tabs`);
-    if (mobile && r.filter.top - r.tabs.bottom > 16) failures.push(`${name}: the date filter is ${r.filter.top - r.tabs.bottom} px under the tabs`);
+    const under = (r.filters ?? r.filter).top - r.tabs.bottom;
+    if (mobile && under > 16) failures.push(`${name}: the page's filters are ${under} px under the tabs`);
+    if ((current === 'cardio') !== (r.types !== null)) failures.push(`${name}: has ${r.types ? 'a' : 'no'} type filter`);
+    if (r.types && (mobile ? r.types.bottom > r.filter.top : r.types.right > r.filter.left || r.types.top !== r.filter.top))
+      failures.push(`${name}: the type filter is not ${mobile ? 'above' : 'left of'} the date filter`);
   };
   /** Fails unless every trend and line chart shown has date labels that keep apart and stay in its drawing, now and at All time. */
   const dateLabels = async (name: string) => {
@@ -734,7 +746,8 @@ async function main(): Promise<number> {
       }
       if (!DATED.includes(view)) continue;
       await dateLabels(name);
-      await shot(`${width}x${height}-all-time`);
+      // "since first reading" and the all-time totals are the widest text the figures have.
+      report(`${name} All time`, await shot(`${width}x${height}-all-time`), mobile ? 'width' : 'height');
     }
   }
 

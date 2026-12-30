@@ -14,6 +14,7 @@ import { CARDIO_FAMILIES, type CardioFamily } from '../server/workout-types';
 import { CardioView, type CardioViewProps } from './Cardio';
 import { HeartRateZonesCard } from './CardioZones';
 import { CardioStrip } from './CardioStrip';
+import { CardioTypeFilter } from './PageFilters';
 import { DistanceCard } from './CardioDistance';
 import { SeriesPills } from './SeriesPills';
 
@@ -258,15 +259,16 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     const distance = text(renderToString(<DistanceCard years={data.distance} units="kg" />));
     expect(distance).toContain(connected.length === 0 ? 'No workouts with distance this year, or by this day last year' : `${connected.length * 3}.00 km`);
     // No samples here: each connected source's three 20-minute workouts are without heart rate.
-    const zones = text(renderToString(<HeartRateZonesCard data={data.heartRateZones} />));
+    const zones = text(renderToString(<HeartRateZonesCard data={data} range="30d" />));
     const minutes = connected.length * 3 * 20;
     expect(zones).toContain(connected.length === 0 ? 'No cardio workouts in the last 30 days' : `${minutes} min of ${minutes} min without heart rate`);
     // The strip: a family to filter by per connected source whose kind is in one, offered once there are two; its workout count; no body figure without one reported.
     const families = FAMILY_ORDER.filter((f) => connected.some((c) => KIND[c].family === f));
     expect(data.filter.types.map((t) => t.key)).toEqual(families);
-    expect(data.last30.workouts.find((t) => t.id === 'workouts')?.value).toBe(connected.length === 0 ? null : connected.length * 3);
-    const strip = renderToString(<CardioStrip data={data} units="kg" onType={() => {}} />);
-    expect(strip.includes('aria-label="Workout type"')).toBe(families.length >= 2);
+    expect(data.figures['30d'].workouts.find((t) => t.id === 'workouts')?.value).toBe(connected.length === 0 ? null : connected.length * 3);
+    const strip = renderToString(<CardioStrip data={data} range="30d" units="kg" />);
+    const filter = renderToString(<CardioTypeFilter filter={data.filter} onType={() => {}} />);
+    expect(filter.includes('aria-label="Workout type"')).toBe(families.length >= 2);
     expect(strip).not.toContain('>Body<');
   });
 });

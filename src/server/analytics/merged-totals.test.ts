@@ -44,7 +44,7 @@ const sum = (vs: number[]) => vs.reduce((a, b) => a + b, 0);
 
 /** Every total that counts workouts, as the app computes it. */
 function totals(db: Database, connected: SourceId[]) {
-  const kpis = kpiTiles(db, connected, NOW);
+  const kpis = kpiTiles(db, connected, NOW).sections['30d'];
   const year = activity(db, connected, NOW);
   const effort = cardioEffort(db, connected, NOW);
   const map = muscleMap(db, connected, NOW);
