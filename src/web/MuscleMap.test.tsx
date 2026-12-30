@@ -161,8 +161,8 @@ describe('the muscle load card', () => {
 
 describe("with Tonal connected, Tonal's reading", () => {
   const READ_AT = at(0);
-  /** Just under the recovering cutoff. */
-  const LOW = READINESS_LEVELS.recovering - 1;
+  /** The highest score that is still fatigued. */
+  const LOW = READINESS_LEVELS.recovering;
   /** A reading as muscleReadiness gives it; quads 90, every other muscle in `ids` LOW. */
   const view = (ids: readonly MuscleId[], stale = false): MuscleReadinessView => ({
     readAt: READ_AT,

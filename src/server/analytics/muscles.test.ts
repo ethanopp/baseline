@@ -305,7 +305,7 @@ describe("the readiness source's reading", () => {
   const loadWith = (readiness: LoadInput['readiness']) => muscleLoad(input({ workouts: [lift], sets, readiness }));
   /** A score per muscle on every side of the cutoffs, chest recovered. */
   const SCORES = Object.fromEntries(
-    MUSCLES.map(({ id }, i) => [id, id === 'chest' ? 100 : [READINESS_LEVELS.fresh, READINESS_LEVELS.recovering, READINESS_LEVELS.recovering - 1][i % 3]]),
+    MUSCLES.map(({ id }, i) => [id, id === 'chest' ? 100 : [READINESS_LEVELS.fresh + 1, READINESS_LEVELS.recovering + 1, READINESS_LEVELS.recovering][i % 3]]),
   ) as Record<MuscleId, number>;
   const notConnected = loadWith(null);
   /** What each muscle lists, which no reading changes. */

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { READINESS_LEVELS, READINESS_MAX_AGE_MS } from '../src/server/analytics/muscle-load';
+import { READINESS_MAX_AGE_MS, readinessLevelOf } from '../src/server/analytics/muscle-load';
 import { openDb } from '../src/server/db';
 import type { SourceContext } from '../src/server/sources';
 import { tonalAdapter } from '../src/server/sources/tonal';
@@ -29,9 +29,6 @@ async function synced() {
   return ctx.db;
 }
 
-const level = (score: number) =>
-  score >= READINESS_LEVELS.fresh ? 'fresh' : score >= READINESS_LEVELS.recovering ? 'recovering' : 'fatigued';
-
 describe('bun run readiness', () => {
   test('with no reading stored it says so in one plain line', () => {
     expect(renderReadiness(openDb(tempDir()))).toBe(NO_READING);
@@ -42,18 +39,18 @@ describe('bun run readiness', () => {
     const r = FAKE_TONAL_READINESS;
     expect(renderReadiness(db, new Date('2026-06-15T15:30:00Z')).split('\n')).toEqual([
       'read: 2026-06-15T12:00:00.000Z (3h ago)',
-      `chest: ${r.Chest} ${level(r.Chest)}`,
-      `shoulders: ${r.Shoulders} ${level(r.Shoulders)}`,
-      `biceps: ${r.Biceps} ${level(r.Biceps)}`,
-      `triceps: ${r.Triceps} ${level(r.Triceps)}`,
+      `chest: ${r.Chest} ${readinessLevelOf(r.Chest)}`,
+      `shoulders: ${r.Shoulders} ${readinessLevelOf(r.Shoulders)}`,
+      `biceps: ${r.Biceps} ${readinessLevelOf(r.Biceps)}`,
+      `triceps: ${r.Triceps} ${readinessLevelOf(r.Triceps)}`,
       'forearms: no reading',
-      `abs: ${r.Abs} ${level(r.Abs)}`,
-      `obliques: ${r.Obliques} ${level(r.Obliques)}`,
-      `quads: ${r.Quads} ${level(r.Quads)}`,
-      `back: ${r.Back} ${level(r.Back)}`,
-      `glutes: ${r.Glutes} ${level(r.Glutes)}`,
-      `hamstrings: ${r.Hamstrings} ${level(r.Hamstrings)}`,
-      `calves: ${r.Calves} ${level(r.Calves)}`,
+      `abs: ${r.Abs} ${readinessLevelOf(r.Abs)}`,
+      `obliques: ${r.Obliques} ${readinessLevelOf(r.Obliques)}`,
+      `quads: ${r.Quads} ${readinessLevelOf(r.Quads)}`,
+      `back: ${r.Back} ${readinessLevelOf(r.Back)}`,
+      `glutes: ${r.Glutes} ${readinessLevelOf(r.Glutes)}`,
+      `hamstrings: ${r.Hamstrings} ${readinessLevelOf(r.Hamstrings)}`,
+      `calves: ${r.Calves} ${readinessLevelOf(r.Calves)}`,
     ]);
   });
 
