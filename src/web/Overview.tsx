@@ -1,35 +1,43 @@
 import type { ReactNode } from 'react';
 import type { ActivityYear } from '../server/analytics/activity';
-import type { KpiSection } from '../server/analytics/overview';
+import type { KpiFigures, KpiSection } from '../server/analytics/overview';
+import type { RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
+import { periodLabel } from './DateFilter';
 import { Heatmap } from './Heatmap';
 import { KpiBar, KpiTiles } from './KpiBar';
 
 /** The KPI section shown in the activity card, beside the heatmap it describes, not in the KPI bar. */
-const ACTIVITY_SECTION: KpiSection['id'] = 'last30';
+const ACTIVITY_SECTION: KpiSection['id'] = 'totals';
 
-/** The KPI bar: the tiles of every section but the one the activity card shows. */
-export function KeyFigures({ kpis, units }: { kpis: KpiSection[]; units: Units }) {
-  return <KpiBar tiles={kpis.filter((s) => s.id !== ACTIVITY_SECTION).flatMap((s) => s.tiles)} units={units} />;
+/** The KPI bar: the range's tiles of every section but the one the activity card shows. */
+export function KeyFigures({ kpis, range, units }: { kpis: KpiFigures; range: RangeId; units: Units }) {
+  const chosen = kpis.ranges.find((r) => r.id === range);
+  if (!chosen) return null;
+  const tiles = kpis.sections[range].filter((s) => s.id !== ACTIVITY_SECTION).flatMap((s) => s.tiles);
+  return <KpiBar tiles={tiles} range={chosen} units={units} />;
 }
 
-/** The activity card: the heatmap, with the last 30 days' tiles at its head; a chosen day opens its workouts. */
+/** The activity card: the year heatmap, with the range's workout totals at its head; a chosen day opens its workouts. */
 export function ActivityCard({
   activity,
   kpis,
+  range,
   units,
   onOpenDay,
 }: {
   activity: ActivityYear | null;
-  kpis: KpiSection[];
+  kpis: KpiFigures;
+  range: RangeId;
   units: Units;
   onOpenDay?: (day: string) => void;
 }) {
-  const near = kpis.find((s) => s.id === ACTIVITY_SECTION);
-  const figures = near && (
+  const chosen = kpis.ranges.find((r) => r.id === range);
+  const near = kpis.sections[range].find((s) => s.id === ACTIVITY_SECTION);
+  const figures = chosen && near && (
     <div className="heatmap-figures">
-      <h3 className="label">{near.label}</h3>
-      <KpiTiles tiles={near.tiles} units={units} />
+      <h3 className="label">{periodLabel(chosen)}</h3>
+      <KpiTiles tiles={near.tiles} range={chosen} units={units} />
     </div>
   );
   return <Heatmap activity={activity} figures={figures} onOpenDay={onOpenDay} />;
@@ -58,8 +66,8 @@ type Slots = {
 };
 
 /**
- * The shared home, built from measures: the KPI bar, the activity card with the last 30
- * days' tiles beside the heatmap, then the soreness and cardio pair, which takes the rest of the
+ * The shared home, built from measures: the KPI bar, the activity card with the workout
+ * totals beside the heatmap, then the soreness and cardio pair, which takes the rest of the
  * window's height on a computer. A part with nothing to show is absent. Sources connect and sync in Settings.
  */
 export function OverviewLayout({ kpis, activity, soreness, cardio }: Slots) {
@@ -78,7 +86,8 @@ export function OverviewLayout({ kpis, activity, soreness, cardio }: Slots) {
 }
 
 type Props = Omit<Slots, 'kpis' | 'activity'> & {
-  kpis: KpiSection[];
+  kpis: KpiFigures;
+  range: RangeId;
   units: Units;
   /** Whether any source is connected; with none the Overview points to Settings. */
   anyConnected: boolean;
@@ -87,12 +96,12 @@ type Props = Omit<Slots, 'kpis' | 'activity'> & {
 };
 
 /** The Overview from its figures, every one already read. */
-export function Overview({ kpis, units, anyConnected, activity, soreness, cardio }: Props) {
+export function Overview({ kpis, range, units, anyConnected, activity, soreness, cardio }: Props) {
   if (!anyConnected) return <NothingConnected />;
   return (
     <OverviewLayout
-      kpis={<KeyFigures kpis={kpis} units={units} />}
-      activity={<ActivityCard activity={activity} kpis={kpis} units={units} />}
+      kpis={<KeyFigures kpis={kpis} range={range} units={units} />}
+      activity={<ActivityCard activity={activity} kpis={kpis} range={range} units={units} />}
       soreness={soreness}
       cardio={cardio}
     />

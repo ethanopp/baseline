@@ -22,6 +22,15 @@ export function rangeSince(today: string, id: RangeId): string | null {
   return days === null ? null : addDays(today, -(days - 1));
 }
 
+/**
+ * The first day of the period of the same length just before the range ending `today`, which runs up
+ * to the day before the range's own first day; null for all time, which has none.
+ */
+export function previousSince(today: string, id: RangeId): string | null {
+  const days = RANGES.find((r) => r.id === id)?.days ?? null;
+  return days === null ? null : addDays(today, -(2 * days - 1));
+}
+
 /** Every range choice for a given today, in display order. */
 export function cardRanges(today: string): CardRange[] {
   return RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r.id) }));
@@ -35,3 +44,7 @@ export function parseRange(q?: string): RangeQuery {
   const r = RANGES.find((x) => x.id === q);
   return r ? { ok: true, range: r.id } : { ok: false, error: `Unknown range: ${q}` };
 }
+
+/** `build` for each range, by its id: how an answer carries a figure for every range at once. */
+export const perRange = <T>(ranges: readonly CardRange[], build: (range: CardRange) => T) =>
+  Object.fromEntries(ranges.map((r) => [r.id, build(r)])) as Record<RangeId, T>;

@@ -472,8 +472,7 @@ describe("a workout's heart rate zones", () => {
     const zones = workoutDetail(db, connected, 'oura:oura-1')?.zones;
     expect(zones).toMatchObject({ noHeartRateS: 600, totalS: 1800 });
     expect(zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 1200, 0, 0]);
-    const { since: _, ...card } = cardioPage(db, connected, NOW).heartRateZones;
-    expect(zones).toEqual(card);
+    expect(zones).toEqual(cardioPage(db, connected, NOW).heartRateZones['30d']);
   });
 
   test('a strength workout has none; without a max heart rate a cardio workout has the figure without zones', () => {

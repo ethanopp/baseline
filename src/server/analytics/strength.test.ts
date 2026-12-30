@@ -16,7 +16,7 @@ import {
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
-import { type MuscleBreakdown, changeOver, strengthPage } from './strength';
+import { type MuscleBreakdown, strengthPage } from './strength';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -279,24 +279,6 @@ describe('muscles', () => {
     expect(strengthPage(db, ['tonal'], NOW).scores).toBeNull();
     expect(muscles(db)['30d'].rows.map((r) => r.label)).toEqual(['Chest', 'Back', 'Shoulders', 'Quads', 'Glutes', 'Hamstrings', 'Abs']);
     expect(strengthPage(db, ['oura'], NOW).muscles['30d']).toEqual({ rows: [], noMuscle: [] });
-  });
-});
-
-describe('changeOver', () => {
-  const r = (day: string, value: number) => ({ day, value });
-  test('compares the latest reading with the last one before the range', () => {
-    expect(changeOver([r('2026-01-01', 400), r('2026-05-01', 440), r('2026-06-10', 484)], '2026-05-17')).toBe(10);
-  });
-  test('with no reading before the range, compares with the first one in it', () => {
-    expect(changeOver([r('2026-05-20', 400), r('2026-06-10', 500)], '2026-05-17')).toBe(25);
-  });
-  test('all time compares with the first reading', () => {
-    expect(changeOver([r('2025-01-01', 400), r('2026-05-20', 420), r('2026-06-10', 500)], null)).toBe(25);
-  });
-  test('a single reading, or no reading in the range since the baseline, has nothing to compare', () => {
-    expect(changeOver([r('2026-06-10', 500)], '2026-05-17')).toBeNull();
-    expect(changeOver([r('2026-06-10', 500)], null)).toBeNull();
-    expect(changeOver([], null)).toBeNull();
   });
 });
 

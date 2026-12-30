@@ -18,17 +18,17 @@ import {
 } from './measures';
 import {
   type Agg,
+  changeOver,
   type KpiTile,
   type KpiUnit,
   kpiTile,
-  last30Windows,
-  measureFigure,
+  measureFigures,
   percentChange,
   type Reading,
+  windowsOf,
   workoutFigure,
 } from './overview';
-import { type CardRange, cardRanges, type RangeId, rangeSince } from './ranges';
-import { changeOver } from './strength';
+import { type CardRange, cardRanges, perRange, type RangeId } from './ranges';
 import { countedWorkouts, workoutKinds } from './workout-records';
 
 /**
@@ -295,12 +295,6 @@ export type FitnessTrend = {
   lines: Record<RangeId, Record<FitnessMetricId, FitnessLine[]>>;
 };
 
-/** The Heart rate zones card's figure (`heartRateZones`). */
-export type HeartRateZones = ZoneTime & {
-  /** The window's first day (RANGES' 30 days); today is its last. */
-  since: string;
-};
-
 /** A year's running distance (`distanceByYear`). */
 export type DistanceYear = {
   year: number;
@@ -313,15 +307,15 @@ export type CardioType = { key: CardioFamily; label: string };
 
 /**
  * The Cardio page, narrowed to `filter.type` (null: every type): its fitness trend, weekly effort,
- * distance by year, heart rate zones and last 30 days' workout figures. `last30.body` is the body
- * measures' figures, which a type never narrows.
+ * distance by year, heart rate zones and headline figures, the last two for every range. `figures`'
+ * `body` is the body measures' figures, which a type never narrows.
  */
 export type CardioPage = FitnessTrend & {
   /** This year, then last year when it has distance by this day; empty when neither has (`distanceByYear`). */
   distance: DistanceYear[];
-  heartRateZones: HeartRateZones;
+  heartRateZones: Record<RangeId, ZoneTime>;
   effort: CardioEffort | null;
-  last30: { workouts: KpiTile[]; body: KpiTile[] };
+  figures: Record<RangeId, { workouts: KpiTile[]; body: KpiTile[] }>;
   /** The families with data, in CARDIO_FAMILIES order, and the one applied. */
   filter: { types: CardioType[]; type: CardioFamily | null };
 };
@@ -336,7 +330,7 @@ const distanceOf = (r: CardioRow) => ((r.distanceM ?? 0) > 0 ? r.distanceM : nul
 const mean = (vs: number[]) => vs.reduce((a, b) => a + b, 0) / vs.length;
 
 /**
- * The rows of one cardio family (`cardioFamily` of the kind: Run, Walk or Bike); null keeps every
+ * The rows of one cardio family (`cardioFamily` of the kind: Run, Walk or Ride); null keeps every
  * row. The one place the Cardio page's filter narrows rows.
  */
 export function ofType(rows: readonly CardioRow[], type: CardioFamily | null): readonly CardioRow[] {
@@ -351,10 +345,10 @@ export function cardioTypes(rows: readonly CardioRow[]): CardioType[] {
 
 /**
  * The strip's workout figures, in display order: each read from a counted cardio row (null when
- * the row has none) and aggregated over the last 30 days against the 30 before, as the Overview's
- * Last 30 days. Output goes through `metricValue`, so an impossible output is left out.
+ * the row has none) and aggregated over the range against the period before it, as the Overview's
+ * totals. Output goes through `metricValue`, so an impossible output is left out.
  */
-export const CARDIO_LAST30 = [
+export const CARDIO_FIGURES = [
   { id: 'time', label: 'Time', unit: 'seconds', agg: 'sum', tone: 'normal', read: (r) => r.durationS },
   { id: 'workouts', label: 'Workouts', unit: 'count', agg: 'count', tone: 'normal', read: () => 1 },
   { id: 'distance', label: 'Distance', unit: 'metres', agg: 'sum', tone: 'normal', read: distanceOf },
@@ -370,33 +364,37 @@ export const CARDIO_LAST30 = [
 }[];
 
 /**
- * The strip's workout tiles from counted cardio rows, one per CARDIO_LAST30 figure, always all of
- * them: the Overview's windows and figure (`last30Windows`, `workoutFigure`, `kpiTile`), so a
- * figure with no data in a window is null, and its change null. The strip is one slim row, so a
- * tile carries no per-source split (the Overview's tiles do).
+ * The strip's workout tiles over one range from counted cardio rows, one per CARDIO_FIGURES figure,
+ * always all of them: the Overview's windows and figure (`windowsOf`, `workoutFigure`, `kpiTile`), so
+ * a figure with no data in the range is null, and its change null without any in the period before.
+ * The strip is one slim row, so a tile carries no per-source split (the Overview's tiles do).
  */
-export function cardioLast30Workouts(rows: readonly CardioRow[], now: Date): KpiTile[] {
-  const w = last30Windows(now);
-  return CARDIO_LAST30.map((spec) => {
+export function cardioWorkoutTiles(rows: readonly CardioRow[], range: CardRange, today: string): KpiTile[] {
+  return CARDIO_FIGURES.map((spec) => {
     const readings = rows.flatMap((r): Reading[] => {
       const value = spec.read(r);
       return value === null ? [] : [{ source: r.source, day: dayOf(r), at: r.startedAt, value }];
     });
-    const { value, baseline } = workoutFigure(readings, spec.agg, w);
-    return kpiTile({ ...spec, against: 'previous' }, { value, baseline });
+    const { value, change } = workoutFigure(readings, spec.agg, windowsOf(range, today));
+    return kpiTile({ ...spec, against: 'previous' }, { value, change });
   });
 }
 
 /**
- * The strip's body figure: resting heart rate's mean over the last 30 days against the 30 before,
- * from the source Settings ranks first (`measureFigure`). It reads no workout, so no type narrows
- * it. Empty when no connected source reports it.
+ * The strip's body figure per range: resting heart rate's mean over the range against the period
+ * before it, from the source Settings ranks first (`measureFigures`). It reads no workout, so no
+ * type narrows it. Empty when no connected source reports it.
  */
-export function cardioLast30Body(db: Database, connected: readonly SourceId[], now: Date): KpiTile[] {
-  const f = measureFigure(db, 'restingHeartRate', connected, overridesIn(db), last30Windows(now), 'mean', 'previous');
-  if (!f) return [];
-  const spec = { id: 'restingHeartRate', label: 'Resting heart rate', unit: 'bpm', against: 'previous', tone: toneOf('restingHeartRate') } as const;
-  return [kpiTile(spec, f)];
+function cardioBodyTiles(
+  db: Database,
+  connected: readonly SourceId[],
+  ranges: readonly CardRange[],
+  today: string,
+): Record<RangeId, KpiTile[]> {
+  const measure = 'restingHeartRate';
+  const figures = measureFigures(db, { measure, unit: 'bpm', agg: 'mean' }, connected, overridesIn(db), ranges, today);
+  const spec = { id: measure, label: 'Resting heart rate', unit: 'bpm', against: 'previous', tone: toneOf(measure) } as const;
+  return perRange(ranges, (r) => (figures ? [kpiTile(spec, figures[r.id])] : []));
 }
 
 /**
@@ -438,9 +436,11 @@ function fitnessLines(rows: readonly CardioRow[], m: FitnessMetricId, since: str
  */
 export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>, today: string): FitnessTrend {
   const ranges = cardRanges(today);
-  const lines = Object.fromEntries(
-    ranges.map((r) => [r.id, Object.fromEntries(FITNESS_METRICS.map((m) => [m.id, fitnessLines(rows, m.id, r.since, today)]))]),
-  ) as FitnessTrend['lines'];
+  const lines = perRange(
+    ranges,
+    (r) =>
+      Object.fromEntries(FITNESS_METRICS.map((m) => [m.id, fitnessLines(rows, m.id, r.since, today)])) as Record<FitnessMetricId, FitnessLine[]>,
+  );
 
   const label = new Map(rows.map((r) => [nameKey(r.kind), typeLabel(r.kind, labels)]));
   // The longest range holds every shorter one, so a type's most is its count there.
@@ -490,19 +490,25 @@ export function distanceByYear(rows: readonly CardioRow[], today: string): Dista
 }
 
 /**
- * Time in each heart-rate zone over the last 30 days (RANGES' '30d'): the counted cardio rows'
- * `workoutZones` added up.
+ * Time in each heart-rate zone over each range: the counted cardio rows' `workoutZones` added up,
+ * each worked out once, as its samples are what costs.
  */
-export function heartRateZones(rows: readonly CardioRow[], maxHeartRate: MaxHeartRate | null, today: string): HeartRateZones {
-  const since = rangeSince(today, '30d') ?? today;
-  const each = rows.filter((r) => dayOf(r) >= since && dayOf(r) <= today).map((r) => workoutZones(r, maxHeartRate));
-  const sum = (read: (z: ZoneTime) => number) => each.reduce((a, z) => a + read(z), 0);
-  return {
-    since,
-    zones: maxHeartRate && CARDIO_ZONES.map(({ from }, i) => ({ from, seconds: sum((z) => z.zones?.[i]?.seconds ?? 0) })),
-    noHeartRateS: sum((z) => z.noHeartRateS),
-    totalS: sum((z) => z.totalS),
-  };
+export function heartRateZones(
+  rows: readonly CardioRow[],
+  maxHeartRate: MaxHeartRate | null,
+  ranges: readonly CardRange[],
+  today: string,
+): Record<RangeId, ZoneTime> {
+  const timed = rows.map((r) => ({ day: dayOf(r), time: workoutZones(r, maxHeartRate) })).filter((r) => r.day <= today);
+  return perRange(ranges, ({ since }) => {
+    const each = timed.filter((r) => since === null || r.day >= since).map((r) => r.time);
+    const sum = (read: (z: ZoneTime) => number) => each.reduce((a, z) => a + read(z), 0);
+    return {
+      zones: maxHeartRate && CARDIO_ZONES.map(({ from }, i) => ({ from, seconds: sum((z) => z.zones?.[i]?.seconds ?? 0) })),
+      noHeartRateS: sum((z) => z.noHeartRateS),
+      totalS: sum((z) => z.totalS),
+    };
+  });
 }
 
 /**
@@ -510,7 +516,7 @@ export function heartRateZones(rows: readonly CardioRow[], maxHeartRate: MaxHear
  * once. The cardio records are narrowed by `ofType` to `type` when it is one of the families with
  * data (`cardioTypes`); any other value is every type. Under a family the trend still groups by
  * kind. From those rows: the fitness trend (whose lines keep to their ranges), this year's distance
- * against last year's, the last 30 days' heart rate zones and workout figures.
+ * against last year's, and each range's heart rate zones and workout figures.
  * The weekly effort (`effortOf`) reads strength records too, which a family leaves out (no strength
  * kind is in one). The body figure reads no workout, so the type never narrows it.
  */
@@ -523,12 +529,14 @@ export function cardioPage(db: Database, connected: readonly SourceId[], now: Da
   const types = cardioTypes(all);
   const applied = types.find((t) => t.key === type)?.key ?? null;
   const rows = ofType(all, applied);
+  const ranges = cardRanges(today);
+  const body = cardioBodyTiles(db, connected, ranges, today);
   return {
     ...cardioFigures(rows, labels, today),
     distance: distanceByYear(rows, today),
-    heartRateZones: heartRateZones(rows, ctx.maxHeartRate, today),
+    heartRateZones: heartRateZones(rows, ctx.maxHeartRate, ranges, today),
     effort: effortOf(ofType(scored, applied), ctx, today),
-    last30: { workouts: cardioLast30Workouts(rows, now), body: cardioLast30Body(db, connected, now) },
+    figures: perRange(ranges, (r) => ({ workouts: cardioWorkoutTiles(rows, r, today), body: body[r.id] })),
     filter: { types, type: applied },
   };
 }
@@ -621,8 +629,7 @@ export function cardioSignalFigures(
   today: string,
 ): CardioSignals {
   const ranges = cardRanges(today);
-  const changes = (points: readonly DayValue[]) =>
-    Object.fromEntries(ranges.map((r) => [r.id, changeOver(points, r.since)])) as Record<RangeId, number | null>;
+  const changes = (points: readonly DayValue[]) => perRange(ranges, (r) => changeOver(points, r.since));
   const signals = SIGNALS.flatMap(({ measure, unit }): CardioSignal[] => {
     const s = series[measure];
     const smoothed = s ? rollingMean(s.values, SIGNAL_SMOOTHING_DAYS) : [];

@@ -27,7 +27,8 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
   dirs.push(dir);
   const db = openDb(dir);
   seedOverview(db);
-  const [latest, last30] = kpiTiles(db, CONNECTED, NOW);
+  const { sections } = kpiTiles(db, CONNECTED, NOW);
+  const [latest, totals] = sections['30d'];
   expect(latest?.tiles.map((t) => t.id)).toEqual([
     'sleepScore',
     'readiness',
@@ -38,8 +39,8 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
     'boneMass',
     'strengthScore',
   ]);
-  expect(last30?.tiles.map((t) => t.id)).toEqual(['workouts', 'trainingTime', 'volume']);
-  for (const t of [...(latest?.tiles ?? []), ...(last30?.tiles ?? [])]) {
+  expect(totals?.tiles.map((t) => t.id)).toEqual(['workouts', 'trainingTime', 'volume']);
+  for (const t of [...(latest?.tiles ?? []), ...(totals?.tiles ?? [])]) {
     expect([t.id, t.value !== null, t.change !== null]).toEqual([t.id, true, true]);
   }
   expect(muscleMap(db, CONNECTED, NOW)?.reading).toMatchObject({ state: 'used', levels: 'mixed' });

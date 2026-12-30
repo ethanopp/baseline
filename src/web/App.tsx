@@ -1,8 +1,9 @@
 import { type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { DEFAULT_RANGE, type RangeId } from '../server/analytics/ranges';
+import type { CardioFamily } from '../server/workout-types';
 import { queries } from './api';
-import { DateFilter } from './DateFilter';
+import { PageFilters } from './PageFilters';
 import { PAGES, tabsFor, viewFor } from './pages';
 import { type PageError, PageView, useDateFilter } from './PageView';
 import { SettingsView } from './Settings';
@@ -32,6 +33,8 @@ function Screen() {
   const [hash, setHash] = useState(() => window.location.hash);
   // The one date filter's choice, for every page; it stays when the page changes.
   const [range, setRange] = useState<RangeId>(DEFAULT_RANGE);
+  // The Cardio page's chosen workout type (null: every type), kept the same way.
+  const [cardioType, setCardioType] = useState<CardioFamily | null>(null);
 
   useEffect(() => {
     const onHash = () => setHash(window.location.hash);
@@ -66,7 +69,11 @@ function Screen() {
 
   return (
     <main className={view === 'settings' ? 'page' : 'page wide'}>
-      <Shell tabs={tabs} view={view} filter={filtered && <DateFilter range={range} onRange={setRange} />}>
+      <Shell
+        tabs={tabs}
+        view={view}
+        filter={filtered && <PageFilters view={view} range={range} onRange={setRange} type={cardioType} onType={setCardioType} />}
+      >
         {connectError !== null && (
           <section className="card error" role="alert">
             <h2 className="label">Could not connect</h2>
@@ -79,7 +86,7 @@ function Screen() {
             <p>{error.message}</p>
           </section>
         )}
-        {view === 'settings' ? <SettingsView report={setError} /> : <PageView id={view} range={range} report={setError} />}
+        {view === 'settings' ? <SettingsView report={setError} /> : <PageView id={view} range={range} cardioType={cardioType} report={setError} />}
       </Shell>
     </main>
   );

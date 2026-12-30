@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ActivityYear } from './analytics/activity';
 import type { CardioPage } from './analytics/cardio';
+import type { KpiFigures } from './analytics/overview';
 import type { EffortByMovement } from './analytics/effort-by-movement';
 import type { MovementProgress, MovementRow } from './analytics/movements';
 import { seedMergeSessions } from './analytics/merge.fixture';
@@ -749,7 +750,7 @@ describe('workout types', () => {
     writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 190 } });
     const app = createApp(ctxFor(db));
     const page = async (q: string) => (await (await app.request(`/api/cardio${q}`)).json()) as CardioPage;
-    const count = (p: CardioPage) => p.last30.workouts.find((t) => t.id === 'workouts')?.value;
+    const count = (p: CardioPage) => p.figures['30d'].workouts.find((t) => t.id === 'workouts')?.value;
     expect(count(await page(''))).toBe(2);
     expect((await page('?type=bike')).filter.type).toBe('bike');
     expect(count(await page('?type=bike'))).toBe(1);
@@ -790,10 +791,8 @@ describe('measure sources', () => {
     const app = createApp(ctxFor(db));
     const kpis = async () =>
       (
-        (await (await app.request('/api/kpis')).json()) as {
-          tiles: { id: string; value: number; source: { id: string } | null }[];
-        }[]
-      )
+        (await (await app.request('/api/kpis')).json()) as KpiFigures
+      ).sections['30d']
         .flatMap((s) => s.tiles)
         .map((t) => [t.id, t.value, t.source?.id ?? null]);
     expect(await kpis()).toEqual([]);

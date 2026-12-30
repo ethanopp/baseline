@@ -6,7 +6,7 @@ import type { EffortByMovement } from '../server/analytics/effort-by-movement';
 import type { MeasureId, MeasureSources } from '../server/analytics/measures';
 import type { MovementProgress, MovementRow } from '../server/analytics/movements';
 import type { MuscleMap, MuscleName } from '../server/analytics/muscles';
-import type { KpiSection } from '../server/analytics/overview';
+import type { KpiFigures } from '../server/analytics/overview';
 import type { RangeId } from '../server/analytics/ranges';
 import type { StrengthPage } from '../server/analytics/strength';
 import type { WorkoutKind } from '../server/analytics/workout-records';
@@ -134,7 +134,7 @@ export const queries = {
   workoutKinds: read<WorkoutKind[]>('workoutKinds', '/api/workout-kinds'),
   measureSources: read<MeasureSources[]>('measureSources', '/api/measure-sources'),
   muscleNames: read<MuscleName[]>('muscleNames', '/api/muscle-names'),
-  kpis: read<KpiSection[]>('kpis', '/api/kpis'),
+  kpis: read<KpiFigures>('kpis', '/api/kpis'),
   cardioEffort: read<CardioEffort | null>('cardioEffort', '/api/cardio-effort'),
   cardioSignals: read<CardioSignals | null>('cardioSignals', '/api/cardio-signals'),
   activity: read<ActivityYear | null>('activity', '/api/activity'),

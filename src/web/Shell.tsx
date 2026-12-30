@@ -5,8 +5,8 @@ import type { Page, View } from './pages';
 type Props = { tabs: readonly Page[]; view: View; filter?: ReactNode; children: ReactNode };
 
 /**
- * The frame around every view: the top bar with Settings, then a tab per page with the page's date
- * filter (`filter`), when it has one, at the end of their row.
+ * The frame around every view: the top bar with Settings, then a tab per page with the page's
+ * filters (`filter`), when it has any, at the end of their row.
  * Tabs are links marked with aria-current: they change the address, and native links
  * are reached by Tab and followed by Enter without key handling of our own.
  */
