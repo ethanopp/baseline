@@ -11,7 +11,7 @@ import {
   toneOf,
 } from './measures';
 import { type ChangeUnit, changeUnitOf } from './overview';
-import { RANGES, type RangeId, rangeSince } from './ranges';
+import { type CardRange, cardRanges, type RangeId } from './ranges';
 import { changeOver } from './strength';
 
 /** The body measures the Body page charts, in display order, with their unit. */
@@ -38,15 +38,14 @@ export type BodyMeasure = {
 
 export type BodyPage = {
   /** The range choices, each with its server-local first day (null for all time). */
-  ranges: { id: RangeId; label: string; since: string | null }[];
+  ranges: CardRange[];
   /** One per charted measure a connected source reports, weight first; empty with no scale connected. */
   measures: BodyMeasure[];
 };
 
 /** The Body page: weight's and each body-composition measure's history, resolved per day through the measure ranking. */
 export function bodyPage(db: Database, connected: readonly SourceId[], now: Date): BodyPage {
-  const today = localDate(now);
-  const ranges = RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) }));
+  const ranges = cardRanges(localDate(now));
   const overrides = overridesIn(db);
   const measures = BODY_CHARTS.flatMap(({ measure, unit }): BodyMeasure[] => {
     const order = reportingSources(db, measure, connected, overrides);

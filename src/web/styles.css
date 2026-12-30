@@ -123,8 +123,39 @@ body {
   color: #fff;
 }
 
+/* The tabs, with the page's date filter at the row's right end; it drops under them when the row is
+   too narrow for both, and always on a phone. */
+.tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.date-filter {
+  flex: 1 1 100%;
+}
+
+/* No taller than the tabs, so the row takes no height for it. */
+@media (min-width: 600px) {
+  .date-filter {
+    flex: none;
+    margin-left: auto;
+  }
+
+  .segmented.date-filter button {
+    flex: none;
+    min-height: 30px;
+    padding-inline: 12px;
+    white-space: nowrap;
+  }
+}
+
 /* On a phone the tabs scroll sideways inside this row; the page never does. */
 .tabs {
+  flex: 1 1 auto;
+  max-width: 100%;
   display: flex;
   gap: 4px;
   min-width: 0;
@@ -179,7 +210,18 @@ body {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 20px;
+  padding: 16px;
+}
+
+/* A card's title sits in its top left corner, 16 px in: the title is the card's first part, alone or
+   in this row when a control or a tag sits beside it, which never moves the title. */
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
 }
 
 .card.error {
@@ -369,11 +411,6 @@ button:disabled {
   border: 0;
 }
 
-/* The KPI bar is a slim shelf: a little less padding above and below than other cards. */
-.card.kpis {
-  padding-block: 16px;
-}
-
 /* The KPI bar's tiles: one slim row across the card, wrapping onto more rows only when the screen is
    narrow; two columns on a phone. */
 .kpis .kpi-tiles {
@@ -474,21 +511,6 @@ button:disabled {
 
 .cardio p {
   margin: 0;
-}
-
-/* The heading and the range control share a row; the control drops below it when the card is narrow. */
-.cardio-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  min-width: 0;
-}
-
-.cardio-top .segmented {
-  flex: 1 1 16rem;
-  max-width: 22rem;
 }
 
 .segmented {
@@ -755,7 +777,7 @@ button:disabled {
 
 @media (min-width: 1240px) {
   /* Slim tags: however the twelve muscles fall into the levels, all marked estimate but one, the card
-     needs at most 393 px at 1440 wide, and its row has 396 px at 1440x900. */
+     needs at most 385 px at 1440 wide, and its row has 396 px at 1440x900. */
   .page.wide .muscle-tags {
     gap: 4px;
   }
@@ -892,15 +914,6 @@ button:disabled {
   margin: 0;
 }
 
-.workouts-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  min-width: 0;
-}
-
 /* The filters stack at their natural width and wrap below the label rather than squeezing their buttons. */
 .workouts-filters {
   display: flex;
@@ -910,12 +923,12 @@ button:disabled {
 }
 
 /* The filter keeps its natural width and wraps below the label rather than squeezing its buttons. */
-.workouts-head .segmented {
+.workouts-filters .segmented {
   flex: 0 1 auto;
   flex-wrap: wrap;
 }
 
-.workouts-head .segmented button {
+.workouts-filters .segmented button {
   flex: 1 0 auto;
 }
 
@@ -1528,40 +1541,32 @@ button:disabled {
   fill: var(--accent);
 }
 
-.movement-axis {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
 /* The activity heatmap: the grid scrolls inside its own card, so the page never scrolls sideways. */
 .heatmap {
   min-width: 0;
 }
 
-.heatmap-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px 16px;
-}
-
-/* The grid, with the last 30 days' tiles beside it on a computer; above it when the card is narrower,
-   in two columns on a phone. The DOM order stays grid first. */
+/* The title over the grid, with the last 30 days' tiles beside both on a computer, their label level
+   with the title; between the two when the card is narrower, in two columns on a phone. The DOM order
+   stays grid first. */
 .heatmap-body {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'title'
+    'side'
+    'grid';
   gap: 16px;
-  margin-top: 16px;
   min-width: 0;
 }
 
+.heatmap-body > .label {
+  grid-area: title;
+}
+
 .heatmap-side {
-  order: -1;
+  grid-area: side;
   min-width: 0;
 }
 
@@ -1581,12 +1586,11 @@ button:disabled {
 @media (min-width: 1240px) {
   .heatmap-body {
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 24px;
-  }
-
-  .heatmap-side {
-    order: 0;
+    grid-template-areas:
+      'title side'
+      'grid side';
+    align-items: start;
+    column-gap: 24px;
   }
 }
 
@@ -1598,6 +1602,7 @@ button:disabled {
 }
 
 .heatmap-scroll {
+  grid-area: grid;
   /* The weekday-label track, here so the grid's first column and the scroll inset below share it. */
   --heatmap-label: 14px;
   overflow-x: auto;
@@ -1733,29 +1738,6 @@ button:disabled {
   margin: 0;
 }
 
-.body-head,
-.strength-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  min-width: 0;
-}
-
-.body-head select,
-.strength-head select {
-  font: inherit;
-  font-size: 0.85rem;
-  min-width: 0;
-  min-height: 36px;
-  padding: 4px 8px;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
 /* Tiles to a row as they fit, at least two on a phone. */
 .strength-tiles {
   list-style: none;
@@ -1878,18 +1860,13 @@ button:disabled {
 }
 
 /* The Strength page: two rows that share the window's height, the scores beside the muscles, then the
-   movements row (.movements). Its cards are a little tighter, as the Cardio page's, so both rows fit
-   one screen. Below 1100 px the first row's cards stack; on a phone every card does, and
+   movements row (.movements). Below 1100 px the first row's cards stack; on a phone every card does, and
    the chosen movement's sits in the list. */
 .strength-page {
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-
-.strength-page .card {
-  padding: 16px;
 }
 
 .strength-top {
@@ -2254,30 +2231,41 @@ button:disabled {
   grid-column: 1 / -1;
 }
 
-/* The strip: the workout figures, then the body figures behind a divider, in one slim row. */
+/* The strip: its title, under it the type filter, when there is one, and the workout figures, then the
+   body figures behind a divider, in one slim row. */
 .cardio-strip {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px 24px;
+  grid-template-areas:
+    'title body'
+    'tiles body';
+  align-items: start;
+  gap: 8px 24px;
 }
 
-/* The strip's first cell is the type filter, when there is one; each section's label sits above its tiles. */
 .cardio-strip:has(.cardio-filter) {
   grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title title body'
+    'filter tiles body';
 }
 
-.cardio-strip .kpi-section {
+.cardio-strip > .label {
+  grid-area: title;
+}
+
+.cardio-strip > .cardio-filter {
+  grid-area: filter;
+}
+
+.cardio-strip > .kpi-tiles {
+  grid-area: tiles;
+}
+
+.cardio-strip-body {
+  grid-area: body;
   display: grid;
-  align-items: start;
-  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
-}
-
-.cardio-strip .cardio-filter {
-  align-self: center;
-}
-
-.cardio-strip .kpi-section + .kpi-section {
   padding-left: 24px;
   border-left: 1px solid var(--border);
 }
@@ -2295,13 +2283,11 @@ button:disabled {
 }
 
 @media (max-width: 1100px) {
-  .cardio-strip,
-  .cardio-strip:has(.cardio-filter) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .cardio-strip .cardio-filter {
-    justify-self: start;
+  .cardio-strip {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
   }
 
   .cardio-bottom {
@@ -2312,7 +2298,7 @@ button:disabled {
     grid-column: 1 / -1;
   }
 
-  .cardio-strip .kpi-section + .kpi-section {
+  .cardio-strip-body {
     padding-left: 0;
     border-left: 0;
     padding-top: 12px;
@@ -2327,9 +2313,8 @@ button:disabled {
   }
 }
 
-/* The fitness trend's metric switch and the movement chart's range share the heading row. */
-.cardio .strength-head .segmented,
-.movement-progress .strength-head .segmented {
+/* The fitness trend's metric switch shares the heading row. */
+.cardio .card-head .segmented {
   flex: 1 1 16rem;
   max-width: 24rem;
 }
@@ -2355,7 +2340,7 @@ button:disabled {
   gap: 2px 8px;
 }
 
-.cardio-signals .body-card > .body-head {
+.cardio-signals .body-card > .card-head {
   grid-area: head;
 }
 
@@ -2380,24 +2365,8 @@ button:disabled {
   margin-top: 4px;
 }
 
-/* The page's cards are a little tighter, so its three rows fit one screen. */
-.cardio-page .card {
-  padding: 16px;
-}
-
 .cardio-page .cardio {
   gap: 8px;
-}
-
-/* Body signals' heading keeps its range on its line; the heading's text wraps beside it instead. */
-.cardio-page .body-head {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-}
-
-.cardio-page .body-head > div {
-  flex: 1 1 0;
-  min-width: 0;
 }
 
 /* The Body heading and its "not filtered" tag share a line. */

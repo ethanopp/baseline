@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
 import type { Attempt, RepeatedWorkout } from '../server/analytics/cardio';
+import { cardRanges, type RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
 import { YOUR_WORKOUTS_VISIBLE_ROWS as VISIBLE_ROWS } from './layout';
 import { formatDay } from './units';
@@ -64,8 +65,8 @@ const WALK: RepeatedWorkout = {
 };
 
 const text = (html: string) => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-const render = (workouts: RepeatedWorkout[], units: Units = 'kg', initialOpen?: string) =>
-  renderToString(<YourWorkoutsCard workouts={workouts} units={units} onOpen={() => {}} initialOpen={initialOpen} />);
+const render = (workouts: RepeatedWorkout[], units: Units = 'kg', initialOpen?: string, range: RangeId = '90d') =>
+  renderToString(<YourWorkoutsCard workouts={workouts} ranges={cardRanges('2026-12-27')} range={range} units={units} onOpen={() => {}} initialOpen={initialOpen} />);
 
 test('each row: type and length, times done, latest, best, previous best, trend and average heart rate', () => {
   const t = text(render([RIDE]));
@@ -83,7 +84,7 @@ test('a row without a measure shows its time and heart rate, and no best', () =>
   expect(text(render([WALK]))).toContain('Walking · 30 min 2× Latest 31 min · 108 bpm Best — Prev best — Trend — Avg HR 104 bpm');
 });
 
-test('rows start closed; an open row charts every attempt with a value, its best ringed, and names the best', () => {
+test('rows start closed; an open row charts the attempts with a value, its best ringed, and names the best', () => {
   const closed = render([RIDE, RUN]);
   expect(closed).not.toContain('trend-chart');
   expect(closed.match(/aria-expanded="false"/g)).toHaveLength(2);
@@ -97,6 +98,20 @@ test('rows start closed; an open row charts every attempt with a value, its best
   expect(text(open)).toContain('Best: 412 kJ');
   expect(text(open)).toContain(`Best: 30 min Climb Ride · ${formatDay('2026-11-20')}`);
   expect(open).toContain('<button type="button" class="text-button">30 min Climb Ride</button>');
+});
+
+test("the page's range chooses the attempts charted, and whether the best is ringed; the row's figures stay all time", () => {
+  const rides = [['2025-01-05', 500], ['2026-02-01', 280], ['2026-10-20', 290], ['2026-12-10', 300]] as const;
+  const attempts = rides.map(([day, value], i) => attempt({ id: `a${i}`, day, value }));
+  const best = attempts[0] as Attempt;
+  const at = (range: RangeId) => render([{ ...RIDE, attempts, latest: attempts[3] as Attempt, best }], 'kg', RIDE.key, range);
+  const points = (html: string) => (/class="line" d="([^"]*)"/.exec(html)?.[1]?.match(/C/g)?.length ?? 0) + 1;
+  expect((['30d', '90d', '1y', 'all'] as const).map((r) => points(at(r)))).toEqual([1, 2, 3, 4]);
+  expect((['1y', 'all'] as const).map((r) => at(r).includes('class="mark"'))).toEqual([false, true]);
+  for (const r of ['30d', 'all'] as const) {
+    expect(text(at(r))).toContain('Best 500 kJ');
+    expect(text(at(r))).toContain('Best: 30 min Climb Ride');
+  }
 });
 
 test("an open pace row says lower is faster; the best's name opens only when it has a sheet", () => {

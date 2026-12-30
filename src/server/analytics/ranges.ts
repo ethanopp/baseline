@@ -11,7 +11,18 @@ export const RANGES = [
 export type Range = (typeof RANGES)[number];
 export type RangeId = Range['id'];
 
+/** The range the page's date filter starts at. */
+export const DEFAULT_RANGE: RangeId = '90d';
+
+/** A range choice as an answer carries it, with its server-local first day (null for all time). */
+export type CardRange = { id: RangeId; label: string; since: string | null };
+
 /** The server-local first day of a range ending `today`; null for all time. */
 export function rangeSince(today: string, r: Range): string | null {
   return r.days === null ? null : addDays(today, -(r.days - 1));
+}
+
+/** Every range choice for a given today, in display order. */
+export function cardRanges(today: string): CardRange[] {
+  return RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) }));
 }

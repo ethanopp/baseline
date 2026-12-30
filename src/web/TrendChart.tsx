@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { ChartGuide, ChartTip, type TipPoint, useChartTip } from './ChartTip';
 import { niceStep, smoothPath, useChartSize } from './chart';
+import { DATE_AXIS_HEIGHT, DateAxis } from './DateAxis';
 import { formatDay } from './units';
 
 const whole = (n: number) => String(Math.round(n));
@@ -14,6 +15,9 @@ export type ChartLine = { key: string; label: string; tone: string; points: { da
 /** The size the chart is drawn at before it is measured (server rendering, tests). */
 const FALLBACK = { width: 320, height: 160 };
 
+/** Every day a line has a reading, oldest first. */
+const daysOf = (lines: readonly ChartLine[]) => [...new Set(lines.flatMap((l) => l.points.map((p) => p.day)))].sort();
+
 /**
  * A trend chart's tip points: one per day any shown line has a reading, oldest first, at that day's
  * highest point. Each says the day, then each line's value that day (`valueText`), named by its line
@@ -25,8 +29,7 @@ export function trendTips(
   y: (value: number) => number,
   valueText: (n: number) => string,
 ): TipPoint[] {
-  const days = [...new Set(lines.flatMap((l) => l.points.map((p) => p.day)))].sort();
-  return days.map((day) => {
+  return daysOf(lines).map((day) => {
     const on = lines.flatMap((l) => l.points.filter((p) => p.day === day).map((p) => ({ label: l.label, value: p.value })));
     return {
       x: x(day),
@@ -38,7 +41,7 @@ export function trendTips(
 }
 
 /**
- * One or more lines, spaced by day on one shared axis, with faint gridlines, drawn as wide as its
+ * One or more lines, spaced by day on one shared axis, with faint gridlines and dates under them, drawn as wide as its
  * card at `height` px, or, with 'fill', as tall as its box (`.chart-box.fill`, which takes the height
  * its card has left), so its axis text keeps its size on a phone and a computer. Each line draws in
  * its tone with a dot on its newest reading; a lone line also gets a soft fill below it. `format`
@@ -78,7 +81,7 @@ function TrendDrawing({
   const [{ width: W, height: boxHeight }, ref] = useChartSize<HTMLDivElement>(FALLBACK);
   const fill = height === 'fill';
   const H = fill ? boxHeight : height;
-  const PAD = { left: 8, right: 36, top: 10, bottom: 10 };
+  const PAD = { left: 8, right: 36, top: 10, bottom: DATE_AXIS_HEIGHT };
   const all = lines.flatMap((l) => l.points);
   const values = all.map((p) => p.value);
   const lo = Math.min(...values);
@@ -143,7 +146,8 @@ function TrendDrawing({
             ))}
           </g>
         )}
-        <ChartGuide point={active} height={H} />
+        <DateAxis points={daysOf(lines).map((day) => ({ x: x(Date.parse(day)), day }))} height={H} />
+        <ChartGuide point={active} height={bottom} />
       </svg>
       <ChartTip point={active} width={W} />
     </div>

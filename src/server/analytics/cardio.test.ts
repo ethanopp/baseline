@@ -7,13 +7,12 @@ import { addDays, openDb, upsertDailyScores, upsertRaw, upsertWorkoutSummary } f
 import { type MaxHeartRate, writeSettings } from '../settings';
 import { EFFORT } from './cardio-effort';
 import { CARDIO_ZONES, HR_SAMPLE_MAX_S } from './cardio-zones';
+import type { RangeId } from './ranges';
 import { workoutHistory } from './workouts';
 import type { SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
 import {
-  CHART_WEEKS,
   type FitnessTrend,
-  type CardioRangeId,
   type CardioRow,
   type EffortWeek,
   type ScoredRow,
@@ -201,10 +200,12 @@ describe('weeklyEffort', () => {
     expect(weeklyEffort([], TODAY)).toEqual([]);
   });
 
-  test('at most CHART_WEEKS weeks; the oldest shown still has a range from the weeks before it', () => {
-    const w = weeklyEffort([scored('peloton', '2020-01-01', 100)], TODAY);
-    expect(w).toHaveLength(CHART_WEEKS);
-    expect(w[0]).toMatchObject({ start: weeksAgo(CHART_WEEKS - 1), effort: 0, range: { low: 0, high: 0 }, status: 'within' });
+  test('every week since the first scored one, however old, and an old week keeps its usual range', () => {
+    // Two years of weeks of 100, but for one of 300, 60 weeks ago.
+    const w = weeklyEffort(Array.from({ length: 105 }, (_, i) => scored('peloton', weeksAgo(104 - i), i === 44 ? 300 : 100)), TODAY);
+    expect(w).toHaveLength(105);
+    expect(w[0]).toMatchObject({ start: weeksAgo(104), effort: 100, range: null });
+    expect(w[44]).toMatchObject({ start: weeksAgo(60), effort: 300, range: { low: 100, high: 100 }, status: 'above' });
   });
 });
 
@@ -357,7 +358,7 @@ describe('cardioEffort', () => {
   test('without a max heart rate a cardio workout with heart rate makes the card ask for one; strength is still estimated', () => {
     const db = tempDb();
     workout(db, 'oura', LAST, { hrSeries: steady(30, 160) });
-    expect(cardioEffort(db, ['oura'], NOW)).toEqual({ weeks: [], needsMaxHeartRate: true });
+    expect(cardioEffort(db, ['oura'], NOW)).toMatchObject({ weeks: [], needsMaxHeartRate: true });
     workout(db, 'tonal', weeksAgo(2), { workoutType: 'strength' });
     const chart = cardioEffort(db, ['oura', 'tonal'], NOW);
     expect(chart?.needsMaxHeartRate).toBe(true);
@@ -414,7 +415,7 @@ describe('cardioFigures', () => {
   const w = (kind: string, daysAgo: number, output: number | null, avgHr: number | null, extra: Partial<CardioRow> = {}) =>
     row('peloton', ago(daysAgo), { kind, output, avgHr, ...extra });
   const page = (rows: CardioRow[]) => cardioFigures(rows, LABELS, TODAY);
-  const points = (p: FitnessTrend, range: CardioRangeId, metric: FitnessMetricId) =>
+  const points = (p: FitnessTrend, range: RangeId, metric: FitnessMetricId) =>
     Object.fromEntries(p.lines[range][metric].map((l) => [l.key, l.points.map((pt) => [pt.day, pt.value])]));
 
   test('output per heartbeat, a line per type, as whole percent change from the first step', () => {
@@ -483,7 +484,32 @@ describe('cardioFigures', () => {
       ['30d', ago(29)],
       ['90d', ago(89)],
       ['1y', ago(364)],
+      ['all', null],
     ]);
+  });
+
+  test('all time holds every workout; its 7-day steps count from the first workout of any type, so lines share days', () => {
+    const p = page([
+      w('cycling', 700, 200, 100),
+      w('cycling', 690, 300, 100),
+      w('cycling', 1, 400, 100),
+      w('running', 699, 100, 100),
+      w('running', 680, 110, 100),
+      w('running', 0, 120, 100),
+    ]);
+    expect(points(p, 'all', 'output')).toEqual({
+      cycling: [
+        [ago(700), 0],
+        [ago(693), 50],
+        [ago(7), 100],
+      ],
+      running: [
+        [ago(700), 0],
+        [ago(686), 10],
+        [ago(0), 20],
+      ],
+    });
+    expect(p.lines['1y'].output).toEqual([]);
   });
 
   test('the switch: output and pace lines differ from per heartbeat; pace lists only types with distance, lower is faster', () => {
@@ -826,7 +852,7 @@ describe('cardioPage: your workouts', () => {
     expect(shown(db, ['peloton']).map((w) => w[0])).toEqual(['45 min']);
   });
 
-  test('an unticked kind is out; a workout older than the longest range still counts; nothing connected, none', () => {
+  test('an unticked kind is out; a workout over a year old still counts; nothing connected, none', () => {
     const db = tempDb();
     rec(db, { source: 'peloton', vendorId: 'old', start: at(addDays(TODAY, -400)), minutes: 60, output: 800 });
     rec(db, { source: 'peloton', vendorId: 'new', start: at(TODAY), minutes: 60, output: 700 });
@@ -1129,8 +1155,18 @@ describe('cardioSignalFigures', () => {
     const first = f.signals[0]?.points.find((p) => p.day >= since);
     // Day 110 is the range's first day; its mean covers days 83..110.
     expect(first).toEqual({ day: since, value: expect.closeTo(60 - 0.05 * 96.5, 6) });
-    // The chart holds the longest range: here the whole history, which is shorter.
+    // Every reading is a point, and all time's change is from the first of them.
     expect(f.signals[0]?.points).toHaveLength(200);
+  });
+
+  test('all time: readings older than a year are points too, and its change runs from the first', () => {
+    const long: NonNullable<SignalSeries> = {
+      values: [500, 400, 0].map((n, i) => ({ day: addDays(TODAY, -n), source: 'oura' as const, value: [80, 70, 60][i] ?? 0 })),
+      sources: ['oura'],
+    };
+    const [rhr] = cardioSignalFigures({ restingHeartRate: long, hrv: null, vo2Max: null }, TODAY).signals;
+    expect(rhr?.points).toHaveLength(3);
+    expect(rhr?.change).toMatchObject({ '1y': -14, all: -25 });
   });
 
   test('VO2 max present: its newest reading as sent and its change; absent: null, the signals still there', () => {
@@ -1144,7 +1180,7 @@ describe('cardioSignalFigures', () => {
     const present = cardioSignalFigures({ restingHeartRate: restingHr, hrv, vo2Max }, TODAY);
     expect(present.vo2Max).toEqual({
       latest: { day: addDays(TODAY, -10), value: 44 },
-      change: { '30d': 10, '90d': 10, '1y': 10 },
+      change: { '30d': 10, '90d': 10, '1y': 10, all: 10 },
       source: null,
     });
     const absent = cardioSignalFigures({ restingHeartRate: restingHr, hrv, vo2Max: null }, TODAY);

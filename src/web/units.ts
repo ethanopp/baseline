@@ -44,6 +44,12 @@ export function formatDay(day: string): string {
   return `${MONTHS[m - 1]} ${d}`;
 }
 
+/** `YYYY-MM-DD` as "Jun 2024", for dates more than a year apart. */
+export function formatMonth(day: string): string {
+  const [y, m = 1] = day.split('-').map(Number);
+  return `${MONTHS[m - 1]} ${y}`;
+}
+
 /** Metres per mile. Distances are stored in metres and shown in miles alongside pounds, else in km. */
 const M_PER_MILE = 1609.344;
 

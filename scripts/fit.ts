@@ -24,7 +24,11 @@
 // closing the sheet leaves the page anywhere but where it was, or the page then no longer scrolls; or
 // when Workout History's own list moves behind an open sheet; or when a sheet taller than its window,
 // at 390x844 or 1280x720, opens scrolled down, with its title out of view or without focus in it, or
-// Tab from there leaves it, or Escape then does not close it.
+// Tab from there leaves it, or Escape then does not close it; or when, on any page or Settings at
+// 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the heatmap's
+// Last 30 days is not level with its title, a trend or line chart has no dates under it, or dates that
+// overlap or leave it (at the default range or All time), or the date filter is not at the right of the
+// tab row (under it on a phone), makes that row taller, or shows on a page with nothing dated.
 // `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -91,6 +95,7 @@ const LOADED = {
   workouts: `!!document.querySelector('.workout-open') && ${NOT_BUSY}`,
   body: `!!document.querySelector('.body-grid .card') && ${NOT_BUSY}`,
   strength: `!!document.querySelector('.strength-page .movement-row') && ${NOT_BUSY}`,
+  settings: `document.querySelectorAll('main .card').length > 3 && ${NOT_BUSY}`,
 } as const;
 
 /** Rows measured on each page, by selector, for the report. */
@@ -100,7 +105,17 @@ const ROWS: Record<keyof typeof LOADED, Record<string, string>> = {
   workouts: { list: '.workout-list' },
   body: { cards: '.body-grid' },
   strength: { top: '.strength-top', movements: '.movements', muscles: '.muscle-list', list: '.movement-rows' },
+  settings: {},
 };
+
+/** The pages whose tab row has the date filter: those with a chart of dated values. */
+const DATED: readonly (keyof typeof LOADED)[] = ['overview', 'body', 'strength', 'cardio'];
+/** Presses a button of the date filter. */
+const rangeButton = (label: string) => `[...document.querySelectorAll('.date-filter button')].find((b) => b.textContent === '${label}').click()`;
+/** Where every card's title sits, in px from the card's left and top edges: a 1 px border and 16 px of padding. */
+const TITLE_AT = 17;
+/** The tallest the tab row may be on a computer, in px: the tabs' own height, so the filter costs the page nothing. */
+const TABS_ROW = 41;
 
 /** The pages that fill the window with one part (`fills`), and the long lists in it that scroll in their cards. */
 const FILLED = [
@@ -252,6 +267,90 @@ async function main(): Promise<number> {
     })()`);
     lines.push(`${`${name} heatmap`.padEnd(30)} scrolled ${s.left} of ${s.scrollWidth - s.width} (${s.width} of ${s.scrollWidth} px shown)`);
     if (s.left + s.width < s.scrollWidth - 1) failures.push(`${name}: the heatmap's newest week is cut off (scrolled ${s.left} of ${s.scrollWidth - s.width})`);
+  };
+
+  /**
+   * Fails unless the open page's date filter ends at the content's right edge, on the tabs' row on a
+   * computer and directly under them on a phone (or is absent where nothing is dated); every card's
+   * title sits TITLE_AT from its card's corner (a card inside another, a phone's inline progression, is
+   * part of that one); and the heatmap's Last 30 days is level with its title.
+   */
+  const frame = async (name: string, mobile: boolean) => {
+    const r = await page.evaluate<{
+      row: number;
+      tabs: { top: number; bottom: number };
+      right: number;
+      filter: { top: number; bottom: number; right: number } | null;
+      titles: { card: string; x: number; y: number }[];
+      level: [number, number] | null;
+    }>(`(() => {
+      const box = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, right: b.right }; };
+      const filter = document.querySelector('.date-filter');
+      const side = document.querySelector('.heatmap-side .label');
+      return {
+        row: box(document.querySelector('.tabs-row')).bottom - box(document.querySelector('.tabs-row')).top,
+        tabs: box(document.querySelector('.tabs')),
+        right: box(document.querySelector('.tabs-row')).right,
+        filter: filter && box(filter),
+        titles: [...document.querySelectorAll('main .card:not(.card .card)')].flatMap((card) => {
+          const title = card.querySelector('h2.label');
+          if (!title) return [];
+          const [c, t] = [card.getBoundingClientRect(), title.getBoundingClientRect()];
+          return [{ card: title.textContent, x: Math.round(t.left - c.left), y: Math.round(t.top - c.top) }];
+        }),
+        level: side && [box(side).top, box(document.querySelector('.heatmap-body > .label')).top],
+      };
+    })()`);
+    lines.push(`${`${name} frame`.padEnd(30)} tab row ${Math.round(r.row)}, filter ${r.filter ? `ends at ${Math.round(r.filter.right)} of ${Math.round(r.right)}` : 'none'}, ${r.titles.length} titles`);
+    for (const t of r.titles)
+      if (Math.abs(t.x - TITLE_AT) > 1 || Math.abs(t.y - TITLE_AT) > 1) failures.push(`${name}: the title "${t.card}" is at ${t.x},${t.y} in its card, not ${TITLE_AT},${TITLE_AT}`);
+    if (r.titles.length === 0) failures.push(`${name}: no card has a title, so where they sit is not checked`);
+    if (r.level && !mobile && Math.abs(r.level[0] - r.level[1]) > 1) failures.push(`${name}: the heatmap's Last 30 days is not level with its title (${r.level.join(' and ')})`);
+    if (!mobile && r.row > TABS_ROW) failures.push(`${name}: the tab row is ${r.row} px tall`);
+    if (!DATED.includes(current)) {
+      if (r.filter) failures.push(`${name}: has a date filter and nothing dated`);
+      return;
+    }
+    if (!r.filter) {
+      failures.push(`${name}: has no date filter`);
+      return;
+    }
+    if (Math.abs(r.filter.right - r.right) > 1) failures.push(`${name}: the date filter ends at ${r.filter.right}, not at the content's right edge ${r.right}`);
+    const beside = r.filter.top < r.tabs.bottom && r.filter.bottom > r.tabs.top;
+    if (beside === mobile) failures.push(`${name}: the date filter is ${beside ? 'beside' : 'under'} the tabs`);
+    if (mobile && r.filter.top - r.tabs.bottom > 16) failures.push(`${name}: the date filter is ${r.filter.top - r.tabs.bottom} px under the tabs`);
+  };
+  /** Fails unless every trend and line chart shown has date labels that keep apart and stay in its drawing, now and at All time. */
+  const dateLabels = async (name: string) => {
+    for (const range of ['', 'All time']) {
+      if (range) {
+        await page.evaluate(rangeButton(range));
+        await Bun.sleep(300);
+        await until(page, `${name} at ${range}`, NOT_BUSY);
+      }
+      const charts = await page.evaluate<{ chart: string; box: [number, number, number]; labels: { text: string; from: number; to: number; bottom: number }[] }[]>(`(() =>
+        [...document.querySelectorAll('.trend-chart, .cardio-chart, .movement-chart')].map((svg) => {
+          const b = svg.getBoundingClientRect();
+          return {
+            chart: svg.getAttribute('aria-label'),
+            box: [b.left, b.right, b.bottom],
+            labels: [...svg.querySelectorAll('.axis-date')].map((t) => {
+              const l = t.getBoundingClientRect();
+              return { text: t.textContent, from: l.left, to: l.right, bottom: l.bottom };
+            }),
+          };
+        }))()`);
+      const at = `${name}${range && ` ${range}`}`;
+      lines.push(`${`${at} dates`.padEnd(30)} ${charts.map((c) => c.labels.map((l) => l.text).join(' ')).join(' | ')}`);
+      if (charts.length === 0) failures.push(`${at}: no chart, so its dates are not checked`);
+      for (const { chart, box, labels } of charts) {
+        if (labels.length === 0) failures.push(`${at}: "${chart}" has no dates`);
+        for (const [i, l] of labels.entries()) {
+          if (l.from < box[0] - 0.5 || l.to > box[1] + 0.5 || l.bottom > box[2] + 0.5) failures.push(`${at}: "${chart}" date ${l.text} leaves the drawing`);
+          if (l.from < (labels[i - 1]?.to ?? Number.NEGATIVE_INFINITY)) failures.push(`${at}: "${chart}" dates ${labels[i - 1]?.text} and ${l.text} overlap`);
+        }
+      }
+    }
   };
 
   const wheel = async (x: number, deltaY: number) => {
@@ -529,6 +628,25 @@ async function main(): Promise<number> {
     }
   }
 
+  // The one date filter, every card's title in one place and dates under every line chart.
+  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
+    for (const view of [...DATED, 'workouts', 'settings'] as const) {
+      const name = `${view} ${width}x${height}`;
+      await open(view, width, height, mobile);
+      await Bun.sleep(300);
+      await frame(name, mobile);
+      if (view === 'settings') {
+        await shot(`${width}x${height}`);
+        continue;
+      }
+      if (!DATED.includes(view)) continue;
+      if (view === 'cardio') await page.evaluate(`document.querySelector('.your-workouts-row').click()`);
+      await Bun.sleep(300);
+      await dateLabels(name);
+      await shot(`${width}x${height}-all-time`);
+    }
+  }
+
   // A list that scrolls in its card keeps its place behind a workout's sheet, as the page does.
   await open('workouts', ONE_SCREEN.width, ONE_SCREEN.height, false);
   await page.evaluate(`(() => {
@@ -550,7 +668,7 @@ async function main(): Promise<number> {
   // A list scrolled to its end opens at its top once its filter, sort or range changes what it shows.
   for (const { view, name, list, change } of [
     { view: 'workouts', name: 'Workout History by type', list: '.workout-list', change: `[...document.querySelectorAll('.workouts-filters button')].find((b) => b.textContent === 'Strength').click()` },
-    { view: 'strength', name: 'Strength muscles by range', list: '.muscle-list', change: `(() => { const s = document.querySelector('.strength-top select'); s.value = '30d'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
+    { view: 'strength', name: 'Strength muscles by range', list: '.muscle-list', change: rangeButton('30 days') },
     { view: 'strength', name: 'Strength movements by name', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
   ] as const) {
     await open(view, ONE_SCREEN.width, ONE_SCREEN.height, false);

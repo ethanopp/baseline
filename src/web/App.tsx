@@ -1,8 +1,10 @@
 import { type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { DEFAULT_RANGE, type RangeId } from '../server/analytics/ranges';
 import { queries } from './api';
+import { DateFilter } from './DateFilter';
 import { PAGES, tabsFor, viewFor } from './pages';
-import { type PageError, PageView } from './PageView';
+import { type PageError, PageView, useDatedCharts } from './PageView';
 import { SettingsView } from './Settings';
 import { Shell } from './Shell';
 
@@ -28,6 +30,8 @@ function Screen() {
   const [connectError] = useState(() => new URL(window.location.href).searchParams.get(CONNECT_ERROR));
   // The current view lives in the address hash, so it survives a reload.
   const [hash, setHash] = useState(() => window.location.hash);
+  // The one date filter's choice, for every page; it stays when the page changes.
+  const [range, setRange] = useState<RangeId>(DEFAULT_RANGE);
 
   useEffect(() => {
     const onHash = () => setHash(window.location.hash);
@@ -58,10 +62,11 @@ function Screen() {
   // Until then the address's page is taken at its word, so a reload asks only for that page's data.
   const known = sources.data !== undefined && workoutTypes.data !== undefined;
   const view = viewFor(hash, known ? tabs : PAGES);
+  const dated = useDatedCharts(view);
 
   return (
     <main className={view === 'settings' ? 'page' : 'page wide'}>
-      <Shell tabs={tabs} view={view}>
+      <Shell tabs={tabs} view={view} filter={dated && <DateFilter range={range} onRange={setRange} />}>
         {connectError !== null && (
           <section className="card error" role="alert">
             <h2 className="label">Could not connect</h2>
@@ -74,7 +79,7 @@ function Screen() {
             <p>{error.message}</p>
           </section>
         )}
-        {view === 'settings' ? <SettingsView report={setError} /> : <PageView id={view} report={setError} />}
+        {view === 'settings' ? <SettingsView report={setError} /> : <PageView id={view} range={range} report={setError} />}
       </Shell>
     </main>
   );
