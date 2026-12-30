@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
+import { DateFilter } from './DateFilter';
 import { tabsFor } from './pages';
 import { Shell } from './Shell';
 
@@ -13,6 +14,12 @@ test('the current tab is marked, and Settings is a link in the top bar', () => {
   expect(html).toContain('<nav class="tabs" aria-label="Pages">');
   expect(tabLinks(html)).toEqual([expect.stringMatching(/class="tab current" href="#overview" aria-current="page"/)]);
   expect(settingsLink(html)).not.toContain('aria-current');
+});
+
+test("the page's date filter sits in the tabs' row, after them; a page without one leaves nothing", () => {
+  const html = renderToString(<Shell tabs={tabsFor([], [])} view="overview" filter={<DateFilter range="90d" onRange={() => {}} />}>{null}</Shell>);
+  expect(html).toMatch(/<div class="tabs-row"><nav class="tabs".*<\/nav><div class="segmented date-filter" role="group" aria-label="Date range">/);
+  expect(renderToString(<Shell tabs={tabsFor([], [])} view="overview">{null}</Shell>)).not.toContain('date-filter');
 });
 
 test('on Settings, the Settings link is marked and no tab is', () => {

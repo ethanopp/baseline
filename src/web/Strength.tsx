@@ -1,19 +1,15 @@
 import { type ReactNode, useState } from 'react';
-import type { RangeId } from '../server/analytics/ranges';
+import type { CardRange, RangeId } from '../server/analytics/ranges';
 import type { MuscleBreakdown, RegionId, ScorePoint, StrengthPage, TrainingFigures } from '../server/analytics/strength';
 import type { Units } from '../server/settings';
+import { changeSuffix } from './DateFilter';
 import { changeTone, formatChange } from './KpiBar';
 import { seriesTone } from './chart';
 import { SeriesPills, toggleShown } from './SeriesPills';
 import { TrendChart } from './TrendChart';
 import { formatHours, formatWeightCompact } from './units';
 
-type Range = StrengthPage['ranges'][number];
-
 const whole = (n: number) => String(Math.round(n));
-
-/** What a score's change is measured over, for the chosen range. */
-const changeSuffix = (r: Range) => (r.since === null ? 'since first reading' : `over ${r.label.toLowerCase()}`);
 
 /** A figure and its small unit, as the KPI bar shows them; a missing one is a dash. */
 function Figure({ value, unit }: { value: string; unit?: string }) {
@@ -104,29 +100,18 @@ function MuscleList({ muscles: { rows, noMuscle }, units, label }: { muscles: Mu
   );
 }
 
-/** The page's range, its totals from every connected source, and its muscles. */
-function MusclesCard({ figures, muscles, units, range, ranges, onRange }: {
+/** The totals over the page's range from every connected source, and its muscles. */
+function MusclesCard({ figures, muscles, units, range }: {
   figures: TrainingFigures | null;
   muscles: MuscleBreakdown;
   units: Units;
-  range: Range;
-  ranges: Range[];
-  onRange: (id: RangeId) => void;
+  range: CardRange;
 }) {
   const volume = figures?.volumeKg == null ? null : formatWeightCompact(figures.volumeKg, units);
   const hours = figures?.trainingS == null ? null : formatHours(figures.trainingS);
   return (
     <section className="card strength-card" aria-label="Muscles">
-      <div className="strength-head">
-        <h2 className="label">Muscles</h2>
-        <select aria-label="Range" value={range.id} onChange={(e) => onRange(e.target.value as RangeId)}>
-          {ranges.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      <h2 className="label">Muscles</h2>
       {figures === null ? (
         <p className="note">No strength workouts yet</p>
       ) : (
@@ -154,7 +139,7 @@ function MusclesCard({ figures, muscles, units, range, ranges, onRange }: {
 }
 
 /** A series' readings within the range, oldest first. */
-function readings(history: ScorePoint[], series: RegionId, range: Range) {
+function readings(history: ScorePoint[], series: RegionId, range: CardRange) {
   return history.flatMap((p) => {
     const value = p[series];
     return value === null || (range.since !== null && p.day < range.since) ? [] : [{ day: p.day, value }];
@@ -166,18 +151,17 @@ export type StrengthViewProps = {
   units: Units;
   range: RangeId;
   shown: readonly RegionId[];
-  onRange: (id: RangeId) => void;
   onToggle: (id: RegionId) => void;
 };
 
 /**
  * The Strength page's top row: when the server sends scores, one card with the score tiles over the
  * progress chart, a line per score and a pill to show or hide each (the axis fits the lines shown);
- * beside it the Muscles card, always. One range governs every ranged figure of both. Every number
+ * beside it the Muscles card, always. The page's range governs every ranged figure of both. Every number
  * comes from the server. The movements row below is PageView's.
  */
-export function StrengthView({ data, units, range: rangeId, shown, onRange, onToggle }: StrengthViewProps) {
-  const range = data.ranges.find((r) => r.id === rangeId) ?? data.ranges[0];
+export function StrengthView({ data, units, range: rangeId, shown, onToggle }: StrengthViewProps) {
+  const range = data.ranges.find((r) => r.id === rangeId);
   if (!range) return null;
   const scores = data.scores;
   // The one list that gives each score its line and colour; the pills and the chart both read it.
@@ -216,8 +200,6 @@ export function StrengthView({ data, units, range: rangeId, shown, onRange, onTo
         muscles={data.muscles[range.id]}
         units={units}
         range={range}
-        ranges={data.ranges}
-        onRange={onRange}
       />
     </div>
   );
@@ -226,9 +208,8 @@ export function StrengthView({ data, units, range: rangeId, shown, onRange, onTo
 /** Every score's line is shown until the person hides it. */
 const ALL_LINES: readonly RegionId[] = ['overall', 'upper', 'lower', 'core'];
 
-/** The Strength page's top row with its chosen range and shown lines, which only change what is shown. */
-export function Strength({ data, units }: { data: StrengthPage; units: Units }) {
-  const [range, setRange] = useState<RangeId>('90d');
+/** The Strength page's top row over `range`, with its shown lines, which only change what is shown. */
+export function Strength({ data, units, range }: { data: StrengthPage; units: Units; range: RangeId }) {
   const [shown, setShown] = useState<readonly RegionId[]>(ALL_LINES);
   return (
     <StrengthView
@@ -236,7 +217,6 @@ export function Strength({ data, units }: { data: StrengthPage; units: Units }) 
       units={units}
       range={range}
       shown={shown}
-      onRange={setRange}
       onToggle={(id) => setShown((s) => toggleShown(s, id))}
     />
   );

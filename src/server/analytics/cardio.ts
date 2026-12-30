@@ -27,7 +27,7 @@ import {
   type Reading,
   workoutFigure,
 } from './overview';
-import { RANGES, type Range, rangeSince } from './ranges';
+import { type CardRange, cardRanges, RANGES, type RangeId, rangeSince } from './ranges';
 import { changeOver } from './strength';
 import { countedWorkouts, workoutKinds } from './workout-records';
 import { opensSheet } from './workouts';
@@ -37,13 +37,6 @@ import { opensSheet } from './workouts';
  * sums of this many weeks just before it. A draft, to tune on real data.
  */
 export const USUAL_RANGE = { weeks: 12, low: 0.25, high: 0.75 } as const;
-
-/** The most weeks the chart shows: its longest range, 6 months. */
-export const CHART_WEEKS = 26;
-
-/** The Cardio page's range choices: the card ranges less all time. A draft, to tune on real data. */
-export const CARDIO_RANGES = RANGES.filter((r): r is Extract<Range, { days: number }> => r.days !== null);
-export type CardioRangeId = (typeof CARDIO_RANGES)[number]['id'];
 
 export type EffortStatus = 'above' | 'within' | 'below';
 
@@ -82,7 +75,9 @@ export type EffortWeek = {
 };
 
 export type CardioEffort = {
-  /** Oldest first; the last is the week in progress. Empty when nothing is scored yet. */
+  /** The range choices, each with its server-local first day (null for all time); the screen cuts `weeks` to one. */
+  ranges: CardRange[];
+  /** Every week since the first scored workout, oldest first; the last is the week in progress. Empty when nothing is scored yet. */
   weeks: EffortWeek[];
   /** No max heart rate is set and a cardio workout has heart rate that could be scored with one. */
   needsMaxHeartRate: boolean;
@@ -111,7 +106,7 @@ export type CardioRow = {
 };
 
 /**
- * The counted workouts of `types` of the connected sources, from `from` (an ISO time) on, each with
+ * The counted workouts of `types` of the connected sources, over all time, each with
  * the all-day samples over its time when it has none of its own (`withSamples`). The one selection
  * of cardio and strength records: the Overview's effort card and the Cardio page (every figure of it
  * but the body measures) read it.
@@ -120,7 +115,6 @@ function cardioRows(
   db: Database,
   connected: readonly SourceId[],
   ctx: EffortContext,
-  from: string,
   types: readonly EffortType[],
 ): CardioRow[] {
   const w = countedWorkouts(db, connected);
@@ -128,9 +122,9 @@ function cardioRows(
     .query<Omit<CardioRow, 'hrSeries'> & { hrSeries: string | null }, string[]>(
       `SELECT id, source, started_at AS startedAt, ended_at AS endedAt, workout_type AS workoutType, name, kind,
          duration_s AS durationS, distance_m AS distanceM, avg_hr AS avgHr, output, hr_series AS hrSeries
-       FROM ${w.sql} w WHERE workout_type IN (${types.map(() => '?').join(', ')}) AND started_at >= ?`,
+       FROM ${w.sql} w WHERE workout_type IN (${types.map(() => '?').join(', ')})`,
     )
-    .all(...w.params, ...types, from)
+    .all(...w.params, ...types)
     .map((r) => withSamples({ ...r, hrSeries: r.hrSeries === null ? null : (JSON.parse(r.hrSeries) as [number, number][]) }, ctx));
 }
 
@@ -160,24 +154,20 @@ export function statusOf(value: number, range: { low: number; high: number } | n
   return 'within';
 }
 
-/** The first week fetched: enough before the chart for the oldest shown week's usual range. */
-const earliestWeek = (today: string) => addDays(weekStart(today), -7 * (CHART_WEEKS - 1 + USUAL_RANGE.weeks));
-
 /** A counted workout with its score (`workoutEffort`). */
 export type ScoredRow = { row: CardioRow; effort: Effort | null };
 
 /**
- * The chart's weeks, from scored counted workouts. Weeks start no earlier than the one holding the
- * first scored workout, so the usual range is never dragged to zero by weeks before any score; none
- * at all without one. At most CHART_WEEKS weeks, ending with the week holding `today`,
- * which has no status: a partial sum against full weeks would read as "below" for most of every week.
+ * The chart's weeks, from scored counted workouts: from the week holding the first scored workout,
+ * so the usual range is never dragged to zero by weeks before any score (none at all without one),
+ * to the week holding `today`, which has no status: a partial sum against full weeks would read as
+ * "below" for most of every week.
  */
 export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortWeek[] {
   const scored = [...rows].sort((a, b) => Date.parse(a.row.startedAt) - Date.parse(b.row.startedAt));
   const firstScored = scored.find((s) => s.effort !== null);
   if (!firstScored) return [];
-  const fromScore = weekStart(localDate(new Date(firstScored.row.startedAt)));
-  const first = fromScore > earliestWeek(today) ? fromScore : earliestWeek(today);
+  const first = weekStart(localDate(new Date(firstScored.row.startedAt)));
   const current = weekStart(today);
   const byWeek = new Map<string, EffortWorkout[]>();
   for (let w = first; w <= current; w = addDays(w, 7)) byWeek.set(w, []);
@@ -206,41 +196,33 @@ export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortW
     weeks.push({ start, end: addDays(start, 6), effort, range, status, inProgress, workouts: [...workouts].reverse() });
     sums.push(effort);
   }
-  return weeks.slice(-CHART_WEEKS);
+  return weeks;
 }
 
 /**
- * The first instant the effort chart reads: a day before its first week, so a DST shift never
- * drops a workout; the week filter is exact.
- */
-const effortSince = (today: string) => new Date(`${addDays(earliestWeek(today), -1)}T00:00:00`).toISOString();
-
-/**
- * The weekly effort chart from counted cardio and strength rows, of which it keeps those from
- * `effortSince`. Every workout is scored on read (`workoutEffort`), so history and a ranking or
- * setting change need no sync. Null, and the card absent, when no workout is scored and none
- * waits on a max heart rate; without one, the card asks for it.
+ * The weekly effort chart from counted cardio and strength rows. Every workout is scored on read
+ * (`workoutEffort`), so history and a ranking or setting change need no sync. Null, and the card
+ * absent, when no workout is scored and none waits on a max heart rate; without one, the card asks
+ * for it.
  */
 export function effortOf(rows: readonly CardioRow[], ctx: EffortContext, today: string): CardioEffort | null {
-  const since = effortSince(today);
-  const recent = rows.filter((r) => r.startedAt >= since);
-  const needsMaxHeartRate = ctx.maxHeartRate === null && recent.some((r) => r.workoutType === 'cardio' && (r.hrSeries?.length ?? 0) > 0);
+  const needsMaxHeartRate = ctx.maxHeartRate === null && rows.some((r) => r.workoutType === 'cardio' && (r.hrSeries?.length ?? 0) > 0);
   const weeks = weeklyEffort(
-    recent.map((row) => ({ row, effort: workoutEffort(row, ctx) })),
+    rows.map((row) => ({ row, effort: workoutEffort(row, ctx) })),
     today,
   );
   if (weeks.length === 0 && !needsMaxHeartRate) return null;
-  return { weeks, needsMaxHeartRate };
+  return { ranges: cardRanges(today), weeks, needsMaxHeartRate };
 }
 
 /** The Overview's cardio effort chart (`effortOf`), over every cardio and strength workout: never filtered. */
 export function cardioEffort(db: Database, connected: readonly SourceId[], now: Date): CardioEffort | null {
   const today = localDate(now);
   const ctx = effortContext(db, connected);
-  return effortOf(cardioRows(db, connected, ctx, effortSince(today), EFFORT_TYPES), ctx, today);
+  return effortOf(cardioRows(db, connected, ctx, EFFORT_TYPES), ctx, today);
 }
 
-/** Days per point of a fitness line, counted from the range's first day. A draft, to tune on real data. */
+/** Days per point of a fitness line, counted from the range's first day (all time: the first workout's). A draft, to tune on real data. */
 export const FITNESS_STEP_DAYS = 7;
 /** Qualifying workouts a type needs in a range before it gets a line. A draft, to tune on real data. */
 export const FITNESS_MIN_WORKOUTS = 3;
@@ -295,7 +277,7 @@ export type FitnessLine = {
 
 /** The fitness trend's part of the Cardio page (`cardioFigures`). */
 export type FitnessTrend = {
-  ranges: { id: CardioRangeId; label: string; since: string }[];
+  ranges: CardRange[];
   /**
    * Every type with a line in some range and metric, most qualifying workouts first (over the
    * longest range, its best metric), then by label. Lines are coloured by this order, so a type
@@ -303,7 +285,7 @@ export type FitnessTrend = {
    */
   types: { key: string; label: string }[];
   /** Per range, per metric: the lines, in `types` order; empty when no type has FITNESS_MIN_WORKOUTS. */
-  lines: Record<CardioRangeId, Record<FitnessMetricId, FitnessLine[]>>;
+  lines: Record<RangeId, Record<FitnessMetricId, FitnessLine[]>>;
 };
 
 /** The Heart rate zones card's figure (`heartRateZones`). */
@@ -398,13 +380,18 @@ export function cardioLast30Body(db: Database, connected: readonly SourceId[], n
   return [kpiTile(spec, f)];
 }
 
-/** One range's lines for one metric, unordered: a type's qualifying workouts, by step, as percent change. */
-function fitnessLines(rows: readonly CardioRow[], m: FitnessMetricId, since: string, today: string): FitnessLine[] {
+/**
+ * One range's lines for one metric, unordered: a type's qualifying workouts, by step, as percent
+ * change. `since` is null for all time, whose steps count from the first of all the rows, so the
+ * points of different lines share their days.
+ */
+function fitnessLines(rows: readonly CardioRow[], m: FitnessMetricId, since: string | null, today: string): FitnessLine[] {
+  const from = since ?? rows.map(dayOf).reduce((a, b) => (b < a ? b : a), today);
   const byType = new Map<string, { day: string; value: number }[]>();
   for (const r of rows) {
     const day = dayOf(r);
     const value = metricValue(r, m);
-    if (day < since || day > today || value === null) continue;
+    if (day < from || day > today || value === null) continue;
     const key = nameKey(r.kind);
     byType.set(key, [...(byType.get(key) ?? []), { day, value }]);
   }
@@ -412,12 +399,12 @@ function fitnessLines(rows: readonly CardioRow[], m: FitnessMetricId, since: str
     if (ws.length < FITNESS_MIN_WORKOUTS) return [];
     const steps = new Map<number, number[]>();
     for (const w of ws) {
-      const i = Math.floor(daysBetween(since, w.day) / FITNESS_STEP_DAYS);
+      const i = Math.floor(daysBetween(from, w.day) / FITNESS_STEP_DAYS);
       steps.set(i, [...(steps.get(i) ?? []), w.value]);
     }
     const means = [...steps]
       .sort(([a], [b]) => a - b)
-      .map(([i, vs]) => ({ day: addDays(since, i * FITNESS_STEP_DAYS), mean: mean(vs) }));
+      .map(([i, vs]) => ({ day: addDays(from, i * FITNESS_STEP_DAYS), mean: mean(vs) }));
     const first = means[0]?.mean ?? null;
     // metricValue is never 0, so a first mean is above 0 and every percent is a number.
     const points = means.map((p) => ({ day: p.day, value: percentChange(p.mean, first) ?? 0 }));
@@ -431,7 +418,7 @@ function fitnessLines(rows: readonly CardioRow[], m: FitnessMetricId, since: str
  * its Settings label; a kind missing from it is shown as its `kindLabel`.
  */
 export function cardioFigures(rows: readonly CardioRow[], labels: ReadonlyMap<string, string>, today: string): FitnessTrend {
-  const ranges = CARDIO_RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) ?? today }));
+  const ranges = cardRanges(today);
   const lines = Object.fromEntries(
     ranges.map((r) => [r.id, Object.fromEntries(FITNESS_METRICS.map((m) => [m.id, fitnessLines(rows, m.id, r.since, today)]))]),
   ) as FitnessTrend['lines'];
@@ -648,8 +635,7 @@ export function cardioPage(db: Database, connected: readonly SourceId[], now: Da
   const labels = new Map(workoutKinds(db, connected).map((k) => [k.key, k.label]));
   const ctx = effortContext(db, connected);
   const today = localDate(now);
-  // From the start ('' sorts before every time): repeated workouts are all time; the others keep to their spans.
-  const scored = cardioRows(db, connected, ctx, '', EFFORT_TYPES);
+  const scored = cardioRows(db, connected, ctx, EFFORT_TYPES);
   const all = scored.filter((r) => r.workoutType === 'cardio');
   const types = cardioTypes(all);
   const applied = types.find((t) => t.key === type)?.key ?? null;
@@ -700,10 +686,10 @@ export type CardioSignal = {
   source: SignalSource;
   /** The last smoothed value. */
   latest: number;
-  /** The SIGNAL_SMOOTHING_DAYS trailing mean, from the longest range's first day, oldest first. */
+  /** The SIGNAL_SMOOTHING_DAYS trailing mean of every reading, oldest first. */
   points: DayValue[];
   /** Whole percent of the smoothed line per range (see changeOver); null when there is nothing to compare. */
-  change: Record<CardioRangeId, number | null>;
+  change: Record<RangeId, number | null>;
   tone: ChangeTone;
 };
 
@@ -711,12 +697,12 @@ export type Vo2Figure = {
   /** The newest reading, as sent. */
   latest: DayValue;
   /** Whole percent of the readings per range (see changeOver). */
-  change: Record<CardioRangeId, number | null>;
+  change: Record<RangeId, number | null>;
   source: SignalSource;
 };
 
 export type CardioSignals = {
-  ranges: CardioPage['ranges'];
+  ranges: CardRange[];
   /** One per SIGNALS measure a connected source reports. */
   signals: CardioSignal[];
   /** Null unless a connected source has sent VO2 max. */
@@ -736,10 +722,9 @@ export function cardioSignalFigures(
   series: Record<(typeof SIGNALS)[number]['measure'] | 'vo2Max', SignalSeries>,
   today: string,
 ): CardioSignals {
-  const ranges = CARDIO_RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) ?? today }));
-  const shownFrom = ranges.reduce((first, r) => (r.since < first ? r.since : first), today);
+  const ranges = cardRanges(today);
   const changes = (points: readonly DayValue[]) =>
-    Object.fromEntries(ranges.map((r) => [r.id, changeOver(points, r.since)])) as Record<CardioRangeId, number | null>;
+    Object.fromEntries(ranges.map((r) => [r.id, changeOver(points, r.since)])) as Record<RangeId, number | null>;
   const signals = SIGNALS.flatMap(({ measure, unit }): CardioSignal[] => {
     const s = series[measure];
     const smoothed = s ? rollingMean(s.values, SIGNAL_SMOOTHING_DAYS) : [];
@@ -752,7 +737,7 @@ export function cardioSignalFigures(
         unit,
         source: signalSource(s),
         latest: latest.value,
-        points: smoothed.filter((p) => p.day >= shownFrom),
+        points: smoothed,
         change: changes(smoothed),
         tone: toneOf(measure),
       },

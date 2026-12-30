@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { type CardioRow, cardioFigures, cardioPage, type FitnessMetricId } from '../server/analytics/cardio';
+import type { RangeId } from '../server/analytics/ranges';
 import { addDays, openDb, upsertWorkoutSummary } from '../server/db';
 import { writeSettings } from '../server/settings';
 import { SOURCES, type SourceId } from '../server/sources';
@@ -73,7 +74,6 @@ const render = (props: Partial<CardioViewProps> = {}) =>
       range="30d"
       metric="perBeat"
       hidden={[]}
-      onRange={() => {}}
       onMetric={() => {}}
       onToggle={() => {}}
       {...props}
@@ -97,7 +97,7 @@ const paths = (html: string) => [...html.matchAll(/<g class="(tone-\d)">/g)].map
 /** Every point's y, line by line, to tell one set of lines from another. */
 const shape = (html: string) => [...html.matchAll(/<path class="line" d="([^"]+)"/g)].map((m) => m[1]);
 
-type Clickable = ReactElement<{ 'aria-label'?: string; onClick?: () => void; onChange?: (e: { target: { value: string } }) => void; children?: ReactNode }>;
+type Clickable = ReactElement<{ 'aria-label'?: string; onClick?: () => void; children?: ReactNode }>;
 /** The native elements of a type in a rendered tree, found without a DOM. */
 const find = (node: ReactNode, type: unknown): Clickable[] => {
   if (Array.isArray(node)) return node.flatMap((n) => find(n, type));
@@ -111,7 +111,6 @@ const tree = (props: Partial<CardioViewProps>) =>
     range: '30d',
     metric: 'perBeat',
     hidden: [],
-    onRange: () => {},
     onMetric: () => {},
     onToggle: () => {},
     ...props,
@@ -165,19 +164,19 @@ describe('Cardio', () => {
     expect(pace).toContain('aria-pressed="true">Pace</button>');
   });
 
-  test('the range choice asks for a range, and a range changes the points', () => {
-    const asked: string[] = [];
-    const [select] = find(tree({ onRange: (id) => asked.push(id) }), 'select');
-    expect(select?.props['aria-label']).toBe('Range');
-    select?.props.onChange?.({ target: { value: '1y' } });
-    expect(asked).toEqual(['1y']);
-    expect(shape(render({ range: '90d' }))).not.toEqual(shape(render()));
+  test("the page's range chooses the points: a run 400 days ago shows only at all time", () => {
+    const data = cardioFigures([...ROWS, row('oura', 400, { kind: 'running', output: 80, avgHr: 125 })], LABELS, TODAY);
+    // Each line's points: one more than its curves.
+    const counts = (range: RangeId) => shape(render({ data, range })).map((d) => (d?.match(/C/g)?.length ?? 0) + 1);
+    // Running, then cycling: three steps each in 30 days, the run 60 days ago from 90 on, the old one at all time.
+    expect((['30d', '90d', '1y', 'all'] as const).map(counts)).toEqual([[3, 3], [4, 3], [4, 3], [5, 3]]);
+    expect(render()).not.toContain('aria-label="Range"');
   });
 
   test('no type with enough workouts: a note saying what is missing, no pills, no chart', () => {
     const empty = (metric: FitnessMetricId) =>
       text(renderToString(
-        <CardioView data={cardioFigures(ROWS.slice(0, 2), LABELS, TODAY)} range="30d" metric={metric} hidden={[]} onRange={() => {}} onMetric={() => {}} onToggle={() => {}} />,
+        <CardioView data={cardioFigures(ROWS.slice(0, 2), LABELS, TODAY)} range="30d" metric={metric} hidden={[]} onMetric={() => {}} onToggle={() => {}} />,
       ));
     expect(empty('perBeat')).toContain('Not enough cardio workouts with output and heart rate in this range');
     expect(empty('output')).toContain('Not enough cardio workouts with output in this range');
@@ -253,7 +252,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     const kinds = connected.map((c) => KIND[c].kind).sort();
     expect(data.types.map((t) => t.key).sort()).toEqual(kinds);
     const html = renderToString(
-      <CardioView data={data} range="30d" metric="perBeat" hidden={[]} onRange={() => {}} onMetric={() => {}} onToggle={() => {}} />,
+      <CardioView data={data} range="30d" metric="perBeat" hidden={[]} onMetric={() => {}} onToggle={() => {}} />,
     );
     expect(pills(html)).toHaveLength(connected.length);
     if (connected.length === 0) expect(text(html)).toContain('Not enough cardio workouts');
@@ -261,7 +260,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     expect(data.workouts.map((w) => [w.type, w.lengthLabel, w.times, w.best?.value]).sort()).toEqual(
       kinds.map((k) => [k, '20 min', 3, 103]),
     );
-    const workouts = renderToString(<YourWorkoutsCard workouts={data.workouts} units="kg" onOpen={() => {}} />);
+    const workouts = renderToString(<YourWorkoutsCard workouts={data.workouts} ranges={data.ranges} range="30d" units="kg" onOpen={() => {}} />);
     expect(workouts.match(/<li/g) ?? []).toHaveLength(Math.min(connected.length, YOUR_WORKOUTS_VISIBLE_ROWS));
     // No samples here: each connected source's three 20-minute workouts are without heart rate.
     const zones = text(renderToString(<HeartRateZonesCard data={data.heartRateZones} />));

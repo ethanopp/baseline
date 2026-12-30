@@ -6,10 +6,10 @@ import {
   type MovementRow,
   type ValueBasis,
 } from '../server/analytics/movements';
-import { RANGES, type RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
 import { ChartGuide, ChartTip, useChartTip } from './ChartTip';
 import { niceStep, smoothPath, useChartSize } from './chart';
+import { DATE_AXIS_HEIGHT, DateAxis } from './DateAxis';
 import { useSideBySide } from './layout';
 import { Loaded, type Read } from './Loaded';
 import { formatDay, formatWeight, toUnits } from './units';
@@ -223,7 +223,7 @@ export function MovementList({
 
 // The size the chart is drawn at before its box is measured (server rendering, tests).
 const FALLBACK = { width: 320, height: 160 };
-const PAD = { left: 8, right: 40, top: 10, bottom: 10 };
+const PAD = { left: 8, right: 40, top: 10, bottom: DATE_AXIS_HEIGHT };
 const tick = (n: number) => String(Number(n.toFixed(2)));
 
 /** One point per workout, evenly spaced, in the person's unit; one point is just a dot. */
@@ -241,14 +241,11 @@ function ProgressChart({ progress, units }: { progress: MovementProgress; units:
   const y = (v: number) => PAD.top + (H - PAD.top - PAD.bottom) * (1 - (v - yMin) / (yMax - yMin));
   const pts = values.map((v, i): [number, number] => [x(i), y(v)]);
   const line = smoothPath(pts);
-  const first = progress.points[0];
-  const last = progress.points.at(-1);
   const { active, svgProps } = useChartTip(
     progress.points.map((p, i) => ({ x: x(i), y: y(values[i] ?? 0), title: formatDay(p.day), lines: [weight(p.valueKg, units)] })),
   );
   return (
-    <>
-      <div ref={ref} className="chart-box fill">
+    <div ref={ref} className="chart-box fill">
       <svg
         className="movement-chart"
         viewBox={`0 0 ${W} ${H}`}
@@ -274,17 +271,11 @@ function ProgressChart({ progress, units }: { progress: MovementProgress; units:
         {pts.map(([cx, cy], i) => (
           <circle key={progress.points[i]?.startedAt} className="dot" cx={cx} cy={cy} r={3} />
         ))}
-        <ChartGuide point={active} height={H} />
+        <DateAxis points={progress.points.map((p, i) => ({ x: x(i), day: p.day }))} height={H} />
+        <ChartGuide point={active} height={H - PAD.bottom} />
       </svg>
       <ChartTip point={active} width={W} />
-      </div>
-      {first && last && (
-        <p className="movement-axis note">
-          <span>{formatDay(first.day)}</span>
-          {last !== first && <span>{formatDay(last.day)}</span>}
-        </p>
-      )}
-    </>
+    </div>
   );
 }
 
@@ -293,31 +284,18 @@ const changeText = (kg: number, units: Units) => {
   return `${kg > 0 ? '+' : ''}${w.value} ${w.unit}`;
 };
 
-/** The chosen movement: what its value is, the range control, the summary and the chart. */
+/** The chosen movement over the page's range: what its value is, the summary and the chart. */
 export function MovementProgressCard({
   progress,
-  range,
-  onRange,
   units,
 }: {
   progress: MovementProgress;
-  range: RangeId;
-  onRange: (r: RangeId) => void;
   units: Units;
 }) {
   const { lowKg, highKg, changeKg } = progress;
   return (
     <section className="card movement-progress" aria-label="Progression">
-      <div className="strength-head">
-        <h2 className="label">{movementName(progress)}</h2>
-        <div className="segmented" role="group" aria-label="Range">
-          {RANGES.map((r) => (
-            <button key={r.id} type="button" aria-pressed={r.id === range} onClick={() => onRange(r.id)}>
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <h2 className="label">{movementName(progress)}</h2>
       <p className="movement-basis">{BASIS[progress.basis]}</p>
       <dl className="movement-stats">
         <div>
@@ -355,9 +333,7 @@ export function MovementsRow({
   progress,
   effort,
   selected,
-  range,
   onSelect,
-  onRange,
   units,
 }: {
   movements: readonly MovementRow[];
@@ -365,9 +341,7 @@ export function MovementsRow({
   /** Null when Tonal's sets in the window carry no estimate: the rows show no effort. */
   effort: EffortByMovement | null;
   selected: string | null;
-  range: RangeId;
   onSelect: (id: string) => void;
-  onRange: (r: RangeId) => void;
   units: Units;
 }) {
   const [filter, setFilter] = useState<MovementFilter>(ALL);
@@ -393,7 +367,7 @@ export function MovementsRow({
   const chosen = row && (
     <div key={row.id} className="movement-chosen">
       <Loaded label={movementName(row)} results={[{ data, error: progress.error, refetch: progress.refetch }]}>
-        {(p) => <MovementProgressCard progress={p} range={range} onRange={onRange} units={units} />}
+        {(p) => <MovementProgressCard progress={p} units={units} />}
       </Loaded>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { type CardioRangeId, FITNESS_METRICS, type FitnessMetricId, type FitnessTrend } from '../server/analytics/cardio';
+import { FITNESS_METRICS, type FitnessMetricId, type FitnessTrend } from '../server/analytics/cardio';
+import type { RangeId } from '../server/analytics/ranges';
 import { seriesTone } from './chart';
 import { SeriesPills, toggleShown } from './SeriesPills';
 import { TrendChart } from './TrendChart';
@@ -18,22 +19,21 @@ const CHART_HEIGHT = 150;
 
 export type CardioViewProps = {
   data: FitnessTrend;
-  range: CardioRangeId;
+  range: RangeId;
   metric: FitnessMetricId;
   /** The keys of the types the person has hidden. */
   hidden: readonly string[];
-  onRange: (id: CardioRangeId) => void;
   onMetric: (id: FitnessMetricId) => void;
   onToggle: (key: string) => void;
 };
 
 /**
  * The fitness trend: a line per cardio workout type, as percent change from the range's first
- * point, with a pill to show or hide each, a range choice and a metric switch. Every number comes
+ * point, with a pill to show or hide each and a metric switch. Every number comes
  * from the server.
  */
-export function CardioView({ data, range: rangeId, metric, hidden, onRange, onMetric, onToggle }: CardioViewProps) {
-  const range = data.ranges.find((r) => r.id === rangeId) ?? data.ranges[0];
+export function CardioView({ data, range: rangeId, metric, hidden, onMetric, onToggle }: CardioViewProps) {
+  const range = data.ranges.find((r) => r.id === rangeId);
   if (!range) return null;
   const metricLabel = FITNESS_METRICS.find((m) => m.id === metric)?.label ?? metric;
   // The one list that gives each type its line and colour; the pills and the chart both read it.
@@ -44,7 +44,7 @@ export function CardioView({ data, range: rangeId, metric, hidden, onRange, onMe
   const visible = lines.filter((l) => !hidden.includes(l.key));
   return (
     <section className="card cardio" aria-label="Fitness trend">
-      <div className="strength-head">
+      <div className="card-head">
         <h2 className="label">Fitness trend</h2>
         <div className="segmented" role="group" aria-label="Metric">
           {FITNESS_METRICS.map((m) => (
@@ -53,13 +53,6 @@ export function CardioView({ data, range: rangeId, metric, hidden, onRange, onMe
             </button>
           ))}
         </div>
-        <select aria-label="Range" value={range.id} onChange={(e) => onRange(e.target.value as CardioRangeId)}>
-          {data.ranges.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.label}
-            </option>
-          ))}
-        </select>
       </div>
       {lines.length === 0 ? (
         <p className="note">{`Not enough cardio workouts ${NEEDS[metric]} in this range`}</p>
@@ -79,9 +72,8 @@ export function CardioView({ data, range: rangeId, metric, hidden, onRange, onMe
   );
 }
 
-/** The fitness trend with its chosen range, metric and hidden types, which only change what is shown. */
-export function Cardio({ data }: { data: FitnessTrend }) {
-  const [range, setRange] = useState<CardioRangeId>('90d');
+/** The fitness trend over `range`, with its chosen metric and hidden types, which only change what is shown. */
+export function Cardio({ data, range }: { data: FitnessTrend; range: RangeId }) {
   const [metric, setMetric] = useState<FitnessMetricId>('perBeat');
   // Hidden rather than shown, so a type that appears on switching range is shown.
   const [hidden, setHidden] = useState<readonly string[]>([]);
@@ -91,7 +83,6 @@ export function Cardio({ data }: { data: FitnessTrend }) {
       range={range}
       metric={metric}
       hidden={hidden}
-      onRange={setRange}
       onMetric={setMetric}
       onToggle={(key) => setHidden((h) => toggleShown(h, key))}
     />

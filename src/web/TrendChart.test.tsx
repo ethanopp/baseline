@@ -20,6 +20,11 @@ test('a line per series, each in its own colour, on one axis that spans them all
   expect(Math.max(...ticks(html))).toBeGreaterThanOrEqual(500);
 });
 
+test('the days of every line are dated along the bottom', () => {
+  const html = draw([line('a', 0, [1, 2]), line('b', 1, [1, 2, 3])]);
+  expect([...html.matchAll(/class="axis axis-date"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(['Jun 10', 'Jun 11', 'Jun 12']);
+});
+
 test('only a lone line gets the soft fill', () => {
   expect(draw([line('a', 0, [1, 2])])).toContain('class="area"');
   expect(draw([line('a', 0, [1, 2]), line('b', 1, [2, 3])])).not.toContain('class="area"');
@@ -49,7 +54,7 @@ test('a short chart labels only every other tick, so its axis text never crowds;
   const lines = [{ key: 'hrv', label: 'HRV', tone: 'tone-0', points: [{ day: '2026-06-01', value: 45 }, { day: '2026-06-10', value: 49 }] }];
   const at = (height: number) => ticks(renderToString(<TrendChart lines={lines} label="HRV" height={height} />));
   expect(at(160)).toEqual([44, 46, 48, 50]);
-  expect(at(56)).toEqual([44, 48]);
+  expect(at(68)).toEqual([44, 48]);
 });
 
 test('the chart takes keyboard focus, so its values can be reached without a pointer', () => {

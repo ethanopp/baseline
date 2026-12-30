@@ -389,8 +389,8 @@ describe('movements', () => {
     const app = movementsApp();
     const list = (await (await app.request('/api/movements')).json()) as MovementRow[];
     expect(list.map((m) => [m.id, m.name, m.basis, m.bestKg])).toEqual([['bench', 'Bench Press', 'tonal-1rm', 25]]);
-    const year = (await (await app.request('/api/movements/bench')).json()) as MovementProgress;
-    expect([year.range, year.sessions, year.changeKg]).toEqual(['1y', 2, 5]);
+    const byDefault = (await (await app.request('/api/movements/bench')).json()) as MovementProgress;
+    expect([byDefault.range, byDefault.sessions, byDefault.changeKg]).toEqual(['90d', 2, 5]);
     const month = (await (await app.request('/api/movements/bench?range=30d')).json()) as MovementProgress;
     expect([month.range, month.sessions, month.changeKg]).toEqual(['30d', 1, null]);
   });
@@ -662,7 +662,7 @@ describe('workout types', () => {
     expect(await (await app.request('/api/workout-types')).json()).toEqual(['cardio']);
   });
 
-  test('/api/cardio gives the Cardio page: the three ranges, a line per type with enough counted workouts', async () => {
+  test('/api/cardio gives the Cardio page: every range, a line per type with enough counted workouts', async () => {
     const db = openDb(tempDir());
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
     for (const [i, output] of [200, 220, 240].entries()) {
@@ -692,7 +692,7 @@ describe('workout types', () => {
     }
     const app = createApp(ctxFor(db));
     const page = (await (await app.request('/api/cardio')).json()) as CardioPage;
-    expect(page.ranges.map((r) => r.id)).toEqual(['30d', '90d', '1y']);
+    expect(page.ranges.map((r) => r.id)).toEqual(['30d', '90d', '1y', 'all']);
     expect(page.types).toEqual([{ key: 'walking', label: 'Walking' }]);
     expect(page.lines['30d'].perBeat.map((l) => [l.key, l.workouts])).toEqual([['walking', 3]]);
     expect(page.lines['30d'].pace).toEqual([]);

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useRef, useState } from 'react';
-import { DEFAULT_MOVEMENT_RANGE } from '../server/analytics/movements';
+import type { RangeId } from '../server/analytics/ranges';
 import type { WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
 import type { CardioFamily } from '../server/workout-types';
@@ -8,7 +8,6 @@ import {
   chooseByHand,
   fetchWorkout,
   type HistoryQuery,
-  type MovementQuery,
   queries,
   refreshData,
   shownMovement,
@@ -24,7 +23,7 @@ import { Loaded } from './Loaded';
 import { MovementsRow } from './Movements';
 import { MuscleMapCard } from './MuscleMap';
 import { ActivityCard, KeyFigures, NothingConnected, OverviewLayout } from './Overview';
-import type { PageId } from './pages';
+import type { PageId, View } from './pages';
 import { Strength } from './Strength';
 import { WorkoutHistoryCard } from './WorkoutHistory';
 import { pagerFor, type SheetPage, WorkoutSheet } from './WorkoutSheet';
@@ -36,19 +35,43 @@ export type PageError = { title: string; message: string };
 export type Report = (error: PageError | null) => void;
 
 /**
- * The view for each page. Each card reads only what it shows, so a page asks only for its own
- * data, and its reads run together. A page added to PAGES fails the type check here until it has one.
+ * Whether a view has a chart of dated values, so shows the date filter. The Overview's only one is
+ * the cardio effort, and Body's are its measures: once their data says there is none, neither has
+ * one. Until then it is taken to have one, so the filter does not come and go. It asks only for the
+ * view's own data.
  */
-export function PageView({ id, report }: { id: PageId; report: Report }) {
+export function useDatedCharts(view: View): boolean {
+  const effort = useQuery({ ...queries.cardioEffort, enabled: view === 'overview' });
+  const body = useQuery({ ...queries.body, enabled: view === 'body' });
+  switch (view) {
+    case 'overview':
+      return effort.data === undefined || (effort.data?.weeks.length ?? 0) > 0;
+    case 'body':
+      return body.data === undefined || body.data.measures.length > 0;
+    case 'strength':
+    case 'cardio':
+      return true;
+    case 'workouts':
+    case 'settings':
+      return false;
+  }
+}
+
+/**
+ * The view for each page, its dated charts over `range`. Each card reads only what it shows, so a
+ * page asks only for its own data, and its reads run together. A page added to PAGES fails the type
+ * check here until it has one.
+ */
+export function PageView({ id, range, report }: { id: PageId; range: RangeId; report: Report }) {
   switch (id) {
     case 'overview':
-      return <OverviewView report={report} />;
+      return <OverviewView range={range} report={report} />;
     case 'body':
-      return <BodyView />;
+      return <BodyView range={range} />;
     case 'strength':
-      return <StrengthPageView />;
+      return <StrengthPageView range={range} />;
     case 'cardio':
-      return <CardioView report={report} />;
+      return <CardioView range={range} report={report} />;
     case 'workouts':
       return <WorkoutsView report={report} />;
     default: {
@@ -58,7 +81,7 @@ export function PageView({ id, report }: { id: PageId; report: Report }) {
   }
 }
 
-function OverviewView({ report }: { report: Report }) {
+function OverviewView({ range, report }: { range: RangeId; report: Report }) {
   const settings = useQuery(queries.settings);
   const kpis = useQuery(queries.kpis);
   const activity = useQuery(queries.activity);
@@ -110,7 +133,7 @@ function OverviewView({ report }: { report: Report }) {
       cardio={
         effort.data !== null && (
           <Loaded label="Cardio effort" results={[effort]}>
-            {(e) => e && <CardioEffortCard data={e} />}
+            {(e) => e && <CardioEffortCard data={e} range={range} />}
           </Loaded>
         )
       }
@@ -118,12 +141,12 @@ function OverviewView({ report }: { report: Report }) {
   );
 }
 
-function BodyView() {
+function BodyView({ range }: { range: RangeId }) {
   const body = useQuery(queries.body);
   const settings = useQuery(queries.settings);
   return (
     <Loaded label="Body" results={[body, settings]}>
-      {(b, s) => <Body data={b} units={s.units} />}
+      {(b, s) => <Body data={b} units={s.units} range={range} />}
     </Loaded>
   );
 }
@@ -133,19 +156,20 @@ function BodyView() {
  * scores beside the muscles, then the movements with the chosen one's progression, whose own read
  * loads and fails in its place. Without a movement (no Tonal, or no sets yet) there is no second row.
  */
-function StrengthPageView() {
-  const [query, setQuery] = useState<MovementQuery>({ id: null, range: DEFAULT_MOVEMENT_RANGE });
+function StrengthPageView({ range }: { range: RangeId }) {
+  // The movement the person chose; null until they do.
+  const [chosen, setChosen] = useState<string | null>(null);
   const strength = useQuery(queries.strength);
   const movements = useQuery(queries.movements);
   const effort = useQuery(queries.effortByMovement);
   const settings = useQuery(queries.settings);
   // The chosen movement's progression; with none chosen, the most recently trained one's.
-  const selected = shownMovement(query.id, movements.data ?? []);
-  const progress = useQuery(queries.movement(selected, query.range));
+  const selected = shownMovement(chosen, movements.data ?? []);
+  const progress = useQuery(queries.movement(selected, range));
   return (
     <div className="strength-page fill-height">
       <Loaded label="Strength" results={[strength, settings]}>
-        {(st, s) => <Strength data={st} units={s.units} />}
+        {(st, s) => <Strength data={st} units={s.units} range={range} />}
       </Loaded>
       {!(movements.data?.length === 0 && effort.data === null) && (
         <Loaded label="Movements" results={[movements, effort, settings]}>
@@ -155,9 +179,7 @@ function StrengthPageView() {
               progress={progress}
               effort={e}
               selected={selected}
-              range={query.range}
-              onSelect={(id) => setQuery((q) => ({ ...q, id }))}
-              onRange={(range) => setQuery((q) => ({ ...q, range }))}
+              onSelect={setChosen}
               units={s.units}
             />
           )}
@@ -175,7 +197,7 @@ function StrengthPageView() {
  * signals are never narrowed. The heart rate zones card is always there (it says when it has
  * nothing to show); the others are absent when they have nothing to show.
  */
-function CardioView({ report }: { report: Report }) {
+function CardioView({ range, report }: { range: RangeId; report: Report }) {
   const [type, setType] = useState<CardioFamily | null>(null);
   const cardio = useQuery(queries.cardio(type));
   const signals = useQuery(queries.cardioSignals);
@@ -190,11 +212,11 @@ function CardioView({ report }: { report: Report }) {
       </Loaded>
       <div className="cardio-row cardio-middle">
         <Loaded label="Fitness trend" results={[cardio]}>
-          {(c) => <Cardio data={c} />}
+          {(c) => <Cardio data={c} range={range} />}
         </Loaded>
         {cardio.data?.effort !== null && (
           <Loaded label="Cardio effort" results={[cardio]}>
-            {(c) => c.effort && <CardioEffortCard data={c.effort} />}
+            {(c) => c.effort && <CardioEffortCard data={c.effort} range={range} />}
           </Loaded>
         )}
       </div>
@@ -203,7 +225,7 @@ function CardioView({ report }: { report: Report }) {
           <Loaded label="Your workouts" results={[cardio, settings]}>
             {(c, s) => (
               <>
-                <YourWorkoutsCard workouts={c.workouts} units={s.units} onOpen={workout.open} />
+                <YourWorkoutsCard workouts={c.workouts} ranges={c.ranges} range={range} units={s.units} onOpen={workout.open} />
                 {workout.sheet(s.units)}
               </>
             )}
@@ -214,7 +236,7 @@ function CardioView({ report }: { report: Report }) {
         </Loaded>
         {signals.data !== null && (
           <Loaded label="Body signals" results={[signals]}>
-            {(s) => s && <CardioSignalsCard data={s} unfiltered={narrowed} />}
+            {(s) => s && <CardioSignalsCard data={s} range={range} unfiltered={narrowed} />}
           </Loaded>
         )}
       </div>

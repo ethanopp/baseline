@@ -141,10 +141,8 @@ export function Heatmap({
   };
   return (
     <section className="card heatmap" aria-label="Activity">
-      <div className="heatmap-head">
-        <h2 className="label">Activity</h2>
-      </div>
       <div className="heatmap-body" ref={body}>
+        <h2 className="label">Activity</h2>
         <div className="heatmap-scroll" ref={scrollerRef}>
           <div className="heatmap-grid" onKeyDown={move}>
             <div className="heatmap-week heatmap-labels" aria-hidden="true">

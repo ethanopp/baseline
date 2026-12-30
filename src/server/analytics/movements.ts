@@ -1,10 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
 import type { SourceId } from '../sources';
-import { RANGES, type RangeId, rangeSince } from './ranges';
-
-/** The movement chart's range when none is asked for; the choices are RANGES (ranges.ts). */
-export const DEFAULT_MOVEMENT_RANGE: RangeId = '1y';
+import { DEFAULT_RANGE, RANGES, type RangeId, rangeSince } from './ranges';
 
 /** What a movement's value is: Tonal's own estimated one-rep max, else the heaviest weight lifted. */
 export type ValueBasis = 'tonal-1rm' | 'heaviest';
@@ -162,9 +159,9 @@ export function movementProgress(
 
 export type MovementRangeQuery = { ok: true; range: RangeId } | { ok: false; error: string };
 
-/** The `range` query: one of RANGES' ids, DEFAULT_MOVEMENT_RANGE when absent. */
+/** The `range` query: one of RANGES' ids, DEFAULT_RANGE when absent. */
 export function parseMovementRange(q?: string): MovementRangeQuery {
-  if (!q) return { ok: true, range: DEFAULT_MOVEMENT_RANGE };
+  if (!q) return { ok: true, range: DEFAULT_RANGE };
   const r = RANGES.find((x) => x.id === q);
   return r ? { ok: true, range: r.id } : { ok: false, error: `Unknown range: ${q}` };
 }

@@ -1,22 +1,26 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
-import type { CardioRangeId, CardioSignal, CardioSignals } from '../server/analytics/cardio';
-import { CardioSignalsView } from './CardioSignals';
+import type { CardioSignal, CardioSignals } from '../server/analytics/cardio';
+import type { RangeId } from '../server/analytics/ranges';
+import { CardioSignalsCard } from './CardioSignals';
 
 const ranges: CardioSignals['ranges'] = [
   { id: '30d', label: '30 days', since: '2026-11-28' },
   { id: '90d', label: '90 days', since: '2026-09-29' },
   { id: '1y', label: '1 year', since: '2025-12-28' },
+  { id: 'all', label: 'All time', since: null },
 ];
 
 const signal = (s: Partial<CardioSignal> & Pick<CardioSignal, 'id' | 'label' | 'unit' | 'tone'>): CardioSignal => ({
   source: null,
   latest: 0,
   points: [
+    { day: '2025-02-01', value: 4 },
+    { day: '2026-03-01', value: 3 },
     { day: '2026-11-01', value: 1 },
     { day: '2026-12-27', value: 2 },
   ],
-  change: { '30d': null, '90d': null, '1y': null },
+  change: { '30d': null, '90d': null, '1y': null, all: null },
   ...s,
 });
 
@@ -30,15 +34,14 @@ const data = (vo2Max: CardioSignals['vo2Max']): CardioSignals => ({
       tone: 'inverted',
       latest: 52.4,
       source: { id: 'oura', label: 'Oura' },
-      change: { '30d': -2, '90d': -5, '1y': -8 },
+      change: { '30d': -2, '90d': -5, '1y': -8, all: -9 },
     }),
-    signal({ id: 'hrv', label: 'HRV', unit: 'ms', tone: 'normal', latest: 44.6, change: { '30d': 3, '90d': 6, '1y': 12 } }),
+    signal({ id: 'hrv', label: 'HRV', unit: 'ms', tone: 'normal', latest: 44.6, change: { '30d': 3, '90d': 6, '1y': 12, all: 15 } }),
   ],
   vo2Max,
 });
 
-const render = (d: CardioSignals, range: CardioRangeId = '90d') =>
-  renderToString(<CardioSignalsView data={d} range={range} onRange={() => {}} />);
+const render = (d: CardioSignals, range: RangeId = '90d') => renderToString(<CardioSignalsCard data={d} range={range} />);
 
 describe('the body signals card', () => {
   test('a chart per signal, its smoothed latest value and the source when named', () => {
@@ -60,10 +63,21 @@ describe('the body signals card', () => {
     const html = render(data(null), '1y');
     expect(html).toContain('▼ 8% over 1 year');
     expect(html).not.toContain('over 90 days');
+    expect(render(data(null), 'all')).toContain('▼ 9% since first reading');
+  });
+
+  test('the range chooses the points of both charts, and there is no control here', () => {
+    // A line's curves, one fewer than its points; one point has no line.
+    const points = (range: RangeId) => {
+      const html = render(data(null), range);
+      expect(html).not.toMatch(/<select|<button/);
+      return html.split('class="trend-chart"').slice(1).map((c) => (/class="line" d="([^"]*)"/.exec(c)?.[1]?.match(/C/g)?.length ?? 0) + 1);
+    };
+    expect((['30d', '90d', '1y', 'all'] as const).map(points)).toEqual([[1, 1], [2, 2], [3, 3], [4, 4]]);
   });
 
   test('VO2 max shows with readings, and leaves no trace without them', () => {
-    const vo2 = { latest: { day: '2026-12-20', value: 44.25 }, change: { '30d': null, '90d': 4, '1y': null }, source: null };
+    const vo2 = { latest: { day: '2026-12-20', value: 44.25 }, change: { '30d': null, '90d': 4, '1y': null, all: null }, source: null };
     const html = render(data(vo2));
     expect(html).toContain('aria-label="VO2 max"');
     expect(html).toMatch(/>44\.3<span class="unit"> ml\/kg\/min/);

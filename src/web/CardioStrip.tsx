@@ -24,7 +24,7 @@ export function CardioTypeFilter({ filter, onType }: { filter: CardioPage['filte
 }
 
 /**
- * The Cardio page's top row: the type filter, then the last 30 days' workout figures, each against
+ * The Cardio page's top row: its title, the type filter, then the last 30 days' workout figures, each against
  * the 30 days before and narrowed to the chosen type, then the body figures, which no type narrows
  * (tagged so while one is chosen). Every figure comes from the server.
  */
@@ -33,13 +33,11 @@ export function CardioStrip({ data, units, onType }: { data: CardioPage; units: 
   const chosen = filter.types.find((t) => t.key === filter.type);
   return (
     <section className="card kpis cardio-strip" aria-label="Last 30 days">
+      <h2 className="label">{chosen ? `Last 30 days · ${chosen.label}` : 'Last 30 days'}</h2>
       <CardioTypeFilter filter={filter} onType={onType} />
-      <div className="kpi-section">
-        <h2 className="label">{chosen ? `Last 30 days · ${chosen.label}` : 'Last 30 days'}</h2>
-        <KpiTiles tiles={last30.workouts} units={units} />
-      </div>
+      <KpiTiles tiles={last30.workouts} units={units} />
       {last30.body.length > 0 && (
-        <div className="kpi-section">
+        <div className="cardio-strip-body">
           <div className="cardio-strip-head">
             <h2 className="label">Body</h2>
             {chosen && <p className="tag">{NOT_FILTERED}</p>}
