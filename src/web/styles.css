@@ -719,7 +719,8 @@ button:disabled {
 /* On the Overview the figures are smaller on a phone, letterboxed by their viewBox. On a computer
    they take the card's height that is left, at least 160 px, kept in shape by their viewBox and held
    to the top; their own size never sizes the card (contain), so the card follows its row. The level
-   tags sit beside them on a wide card and below them otherwise. */
+   tags sit beside them in a wide window under 1450 px tall and below them otherwise: in a taller card
+   half its width would stop the figures growing into its height. */
 .overview .muscle-figure {
   max-height: 260px;
 }
@@ -743,14 +744,16 @@ button:disabled {
   }
 }
 
-@media (min-width: 1240px) {
+@media (min-width: 1240px) and (max-height: 1449px) {
   .page.wide .muscle-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
     gap: 16px;
   }
+}
 
+@media (min-width: 1240px) {
   /* Slim tags: however the twelve muscles fall into the levels, all marked estimate but one, the card
      needs at most 393 px at 1440 wide, and its row has 396 px at 1440x900. */
   .page.wide .muscle-tags {

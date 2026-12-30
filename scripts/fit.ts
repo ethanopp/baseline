@@ -6,7 +6,8 @@
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
 // for All or for one type; when the Overview scrolls down at 1440x900 or 2000x1650, or at 2000x1650
-// is narrower than the window or leaves its bottom empty; when Body, Strength or Workout
+// is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
+// their card empty; when Body, Strength or Workout
 // History, at either size, scrolls down or sideways, is narrower than the window less its padding,
 // leaves its bottom empty, or (at 1440x900) has a long list that is not cut by its card, or on a phone
 // has a list that is; when changing what such a list shows leaves it part way down; when, at 390x844, choosing a
@@ -110,7 +111,8 @@ const FILLED = [
 
 /** The frame's padding, both sides. */
 const FRAME_PADDING = 32;
-/** The most a page may leave under its last row, in px: the frame's padding and a little. */
+/** The most a page may leave under its last row, in px: the frame's padding and a little. The
+ * Overview's muscle card may leave no more under its figures or its content. */
 const EMPTY_BOTTOM = 40;
 
 type Measure = {
@@ -465,6 +467,21 @@ async function main(): Promise<number> {
   if (large.mainWidth !== large.width) failures.push(`Overview at ${large.width}x${large.height}: the page is ${large.mainWidth} px wide`);
   if (large.height - large.pairBottom > EMPTY_BOTTOM)
     failures.push(`Overview at ${large.width}x${large.height}: ${large.height - large.pairBottom} px empty under the last row`);
+  // The body as drawn against the height open to the figures: its svg's own box can be taller than the
+  // drawing, which the viewBox keeps in shape, or shorter than the room the card has for it.
+  const figure = await page.evaluate<{ drawn: number; room: number; card: number; under: number }>(`(() => {
+    const card = document.querySelector('.muscles').getBoundingClientRect();
+    const svg = document.querySelector('.muscles .muscle-figure');
+    const room = document.querySelector('.muscles .muscle-figures').getBoundingClientRect();
+    const drawn = svg.viewBox.baseVal.height * svg.getScreenCTM().d;
+    const lowest = Math.max(room.top + drawn, document.querySelector('.muscle-levels').getBoundingClientRect().bottom);
+    return { drawn: Math.round(drawn), room: Math.round(room.height), card: Math.round(card.height), under: Math.round(card.bottom - lowest) };
+  })()`);
+  lines.push(`Overview ${large.width}x${large.height} muscle figures: ${figure.drawn} px drawn of ${figure.room} px open to them, card ${figure.card}, ${figure.under} px under its content`);
+  if (figure.room - figure.drawn > EMPTY_BOTTOM)
+    failures.push(`Overview at ${large.width}x${large.height}: ${figure.room - figure.drawn} px empty under the muscle figures`);
+  if (figure.under > EMPTY_BOTTOM)
+    failures.push(`Overview at ${large.width}x${large.height}: ${figure.under} px empty at the bottom of the muscle card`);
 
   await open('overview', 390, 844, true);
   report('Overview 390x844 phone', await shot('390x844-phone'), 'width');
