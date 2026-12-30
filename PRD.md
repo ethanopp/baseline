@@ -312,7 +312,7 @@ Owner's review, 2026-12-29. Where this differs from an earlier line, this sectio
 
 **Muscle load: match Tonal's readiness levels**
 
-- [x] A Tonal readiness score below 30 is fatigued, 30 to 79 recovering, 80 and up fresh. On the owner's account the app showed 13 as fatigued, 39 and 52 as recovering, 95 and 100 as fresh; the old cut-off of 60 showed 39 and 52 as fatigued. The cut-offs stay a draft in one place.
+- [x] A Tonal readiness score of 30 or less is fatigued, 31 to 60 recovering, above 60 fresh (the cut-offs of the community app phileaton/roni, `MuscleReadinessMap.tsx`; Tonal publishes none). On the owner's account the app showed 13 as fatigued, 39 and 52 as recovering, 95 and 100 as fresh; the old cut-off of 60 showed 39 and 52 as fatigued. The cut-offs stay a draft in one place.
 
 **Tab order, newest workouts first, heart rate zones in the workout window**
 
