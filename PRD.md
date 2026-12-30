@@ -350,6 +350,26 @@ Owner's decision, 2026-12-30. Where this differs from an earlier line, this sect
 - [ ] Muscle time uses each Tonal set's recorded duration; Rest entries are ignored and a set without a duration adds no time.
 - [ ] In the Muscles card the first listed muscle gets a set's full time and volume and each other listed muscle half; percentages are of the summed muscle time.
 
+### Source settings, History date filter, figures that follow the date filter (before Phase 8)
+
+Owner's request, 2026-12-30. Where this differs from an earlier line, this section wins.
+
+**Settings: each source has a settings button that opens its connection dialog**
+
+- [ ] Every row in Settings' Sources card has a settings icon button that opens a dialog for that source, with connect, reconnect and disconnect as that source allows.
+- [ ] Peloton's and Tonal's username and password are entered in that dialog; the always-visible connect and reconnect cards are removed. A row still shows when a source needs reconnecting. The password is handled as it is today.
+- [ ] The dialog works by keyboard and on a phone, and the page behind it does not scroll.
+
+**Workout History: the date filter narrows the list**
+
+- [ ] Workout History has the same date filter buttons as the other pages, in the same place, and lists only workouts in the chosen range.
+
+**Overview and Cardio: figures follow the date filter, and the type buttons sit beside it**
+
+- [ ] The Overview's and Cardio's headline figures and their changes follow the page's date filter, as Strength's do. A score shows its latest value and its change over the range; a total (and the last 30 days figures) covers the range and compares with the previous period of the same length, with no comparison for all time. Each figure's label says which period it is.
+- [ ] The year heatmap and the muscle map still do not follow the filter.
+- [ ] Cardio's All / Run / Walk / Ride buttons sit beside the date filter and narrow every workout figure and chart on the page, including cardio effort and its usual range. Resting heart rate, HRV and body figures are not workouts and do not change.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
