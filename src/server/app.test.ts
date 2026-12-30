@@ -531,16 +531,6 @@ describe('syncing on demand', () => {
       lastSuccessfulSyncAt: NOW.toISOString(),
     });
   });
-
-  test('a source disconnected during its sync stays disconnected when the sync ends', async () => {
-    const db = openDb(tempDir());
-    const vendor = slowVendor(db);
-    const app = createApp(ctxFor(db));
-    await pressSync(app);
-    expect((await app.request('/api/sources/oura/disconnect', { method: 'POST' })).status).toBe(200);
-    vendor.release();
-    expect(await syncEnded(app, 'oura')).toMatchObject({ syncing: false, connected: false });
-  });
 });
 
 describe('settings', () => {

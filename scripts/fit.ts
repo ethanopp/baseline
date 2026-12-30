@@ -30,7 +30,8 @@
 // Tab, Tab past its last control or Shift+Tab as its first key leaves it, or Escape then does not close
 // it; or when, on Settings at 1440x900, 2000x1650 or 390x844, a source has no settings button, or its
 // dialog leaves the window, scrolls sideways, lets Tab out, does not close by Escape with focus back on
-// the button, hides a refused sign-in's error or keeps its password, or Disconnect does not close it
+// the button, hides a refused sign-in's error (in it, or on the page once the person has gone Back from
+// Settings) or keeps its password, or Disconnect does not close it
 // and leave the row "Not connected"; or when, on any page or Settings at
 // 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the heatmap's
 // Last 30 days is not level with its title, a trend or line chart has no dates under it, or dates that
@@ -195,11 +196,11 @@ async function main(): Promise<number> {
   }) as unknown as typeof fetch;
   // One scratch database and server per fixture: the Cardio page's, the Overview's with every source's
   // data, and the charts neither draws.
-  const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void) => {
+  const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void, vendor = refuse) => {
     const db = openDb(join(scratch, name));
     cleanups.push(() => db.close());
     seed(db);
-    const app = createApp({ db, env: {}, fetch: refuse, now: () => NOW, sleep: async () => {} }, { staticDir: outDir });
+    const app = createApp({ db, env: {}, fetch: vendor, now: () => NOW, sleep: async () => {} }, { staticDir: outDir });
     const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
     cleanups.push(() => server.stop(true));
     return server.url;
@@ -921,6 +922,23 @@ async function main(): Promise<number> {
   lines.push(`${'Paged sheet'.padEnd(30)} closed on its second workout, focus ${pagedBack ? 'back on' : 'not on'} the day`);
   if (!pagedBack) failures.push('Paged sheet: closing it after paging does not give focus back to the day that opened it');
 
+  const tonalSettings = '[aria-label="Tonal settings"]';
+  const openTonal = async (name: string) => {
+    await focus(tonalSettings);
+    await press('Enter', 13);
+    await until(page, `the ${name}`, `!!document.querySelector('.sheet')`);
+  };
+  /** Types a made-up sign-in into Tonal's open dialog and sends it with Enter; gives the password as typed. */
+  const signIn = async () => {
+    for (const [field, value] of [['username', 'person@example.com'], ['password', 'made-up']] as const) {
+      await focus(`#connect-tonal-${field}`);
+      await page.send('Input.insertText', { text: value });
+    }
+    const typed = await page.evaluate<string>(`document.querySelector('#connect-tonal-password').value`);
+    await press('Enter', 13);
+    return typed;
+  };
+
   // A source's dialog, by keyboard alone, on a scratch server of its own, as it ends disconnected.
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
     const size = `${width}x${height}`;
@@ -928,13 +946,7 @@ async function main(): Promise<number> {
     await open('settings', width, height, mobile, serve(`source-${size}`, seedOverview));
     const buttons = await page.evaluate<string[]>(`[...document.querySelectorAll('.sources li')].map((li) => li.querySelector('button.icon-button')?.getAttribute('aria-label') ?? '')`);
     if (buttons.length < 4 || buttons.some((b) => !b.endsWith(' settings'))) failures.push(`${name}: not every source has a settings button (${buttons.join(', ')})`);
-    const opener = '[aria-label="Tonal settings"]';
-    const openDialog = async () => {
-      await focus(opener);
-      await press('Enter', 13);
-      await until(page, `the ${name}`, `!!document.querySelector('.sheet')`);
-    };
-    await openDialog();
+    await openTonal(name);
     await windowShot(`settings-${size}-source`);
     const r = await page.evaluate<{ box: [number, number, number, number]; over: number; page: number }>(`(() => {
       const el = document.querySelector('.sheet');
@@ -947,16 +959,11 @@ async function main(): Promise<number> {
     if (r.page > width) failures.push(`${name}: the page behind is ${r.page} px wide`);
     if (r.over > 0) failures.push(`${name}: scrolls sideways by ${r.over} px`);
     await keysStayInside(name);
-    if (!(await page.evaluate<boolean>(`document.activeElement === document.querySelector('${opener}')`))) failures.push(`${name}: Escape does not give focus back to the settings button`);
+    if (!(await page.evaluate<boolean>(`document.activeElement === document.querySelector('${tonalSettings}')`))) failures.push(`${name}: Escape does not give focus back to the settings button`);
 
     // A sign-in that fails (vendor calls are refused here) says why inside the dialog.
-    await openDialog();
-    for (const [field, value] of [['username', 'person@example.com'], ['password', 'made-up']] as const) {
-      await focus(`#connect-tonal-${field}`);
-      await page.send('Input.insertText', { text: value });
-    }
-    const typed = await page.evaluate<string>(`document.querySelector('#connect-tonal-password').value`);
-    await press('Enter', 13);
+    await openTonal(name);
+    const typed = await signIn();
     await until(page, `the ${name}'s refused sign-in`, `!!document.querySelector('.sheet [role="alert"]') && document.querySelector('#connect-tonal-password').value === ''`);
     const refused = await page.evaluate<string>(`document.querySelector('.sheet [role="alert"]').textContent`);
     await windowShot(`settings-${size}-source-refused`);
@@ -965,14 +972,35 @@ async function main(): Promise<number> {
     await press('Escape', 27);
     if (await page.evaluate<boolean>(`!!document.querySelector('.sheet')`)) failures.push(`${name}: Escape does not close it after a refused sign-in`);
 
-    await openDialog();
+    await openTonal(name);
     await focus('.sheet-disconnect button');
     await press('Enter', 13);
     await until(page, `the ${name} to close once disconnected`, `!document.querySelector('.sheet')`);
-    const row = await page.evaluate<string>(`document.querySelector('${opener}').closest('li').textContent`);
+    const row = await page.evaluate<string>(`document.querySelector('${tonalSettings}').closest('li').textContent`);
     lines.push(`${''.padEnd(30)} refused sign-in "${refused}"; disconnected, its row reads "${row}"`);
     if (row !== 'TonalNot connected') failures.push(`${name}: once disconnected its row reads "${row}"`);
   }
+
+  // Going Back, a phone's way out of a full-screen dialog, while the vendor has yet to answer: a sign-in
+  // that then fails says so on the page.
+  const left = 'Source dialog left by Back';
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  const slowly = (() => answered.then(() => refuse(''))) as unknown as typeof fetch;
+  await open('overview', 390, 844, true, serve('source-left', seedOverview, slowly));
+  await page.evaluate(`location.hash = 'settings'`);
+  await until(page, 'Settings from the Overview', `!!document.querySelector('${tonalSettings}') && ${NOT_BUSY}`);
+  await openTonal(left);
+  await signIn();
+  await until(page, `the ${left} to be connecting`, `document.querySelector('.credentials button').textContent === 'Connecting…'`);
+  await page.evaluate('history.back()');
+  await until(page, 'the Overview after Back', `${LOADED.overview} && !document.querySelector('.sheet')`);
+  answer();
+  // Time for the refusal to come back.
+  await Bun.sleep(500);
+  const pageError = await page.evaluate<string>(`document.querySelector('.card.error')?.textContent ?? ''`);
+  lines.push(`${left.padEnd(30)} the page then says "${pageError}"`);
+  if (!pageError.includes('could not be reached')) failures.push(`${left}: a sign-in that fails after it shows ${pageError ? `"${pageError}"` : 'no error'}`);
 
   // A sheet taller than its window opens at its top, its title in view, with focus in it. A blank page
   // first, as the address alone does not load the page again and would keep an open sheet.

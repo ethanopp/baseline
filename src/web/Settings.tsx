@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MeasureId } from '../server/analytics/measures';
 import type { MuscleNames } from '../server/muscles';
 import { type MaxHeartRate, type Settings, UNITS, type Units } from '../server/settings';
@@ -36,9 +36,16 @@ export function SettingsView({ report }: { report: Report }) {
   const muscleNames = useQuery(queries.muscleNames);
   const measureSources = useQuery(queries.measureSources);
   const [saving, setSaving] = useState(false);
-  // The source whose dialog is open; the ref is for an answer that arrives after it was closed or changed.
+  // The source whose dialog is open; the ref is for an answer that arrives after it was closed or
+  // changed, or after the person left Settings, which closes it too.
   const [open, setOpen] = useState<SourceId | null>(null);
   const openNow = useRef<SourceId | null>(null);
+  useEffect(
+    () => () => {
+      openNow.current = null;
+    },
+    [],
+  );
   const [underWay, setUnderWay] = useState<UnderWay | null>(null);
   // Why the dialog's last action failed, shown inside it (the page's error is behind it).
   const [dialogError, setDialogError] = useState<string | null>(null);
