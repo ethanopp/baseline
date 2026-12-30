@@ -20,7 +20,9 @@
 // its newest week or a day moved to with the arrow keys with them, at 390 px or 800 px; or when, on
 // the Overview, Cardio or Workout History, the wheel scrolls the page behind an open workout sheet,
 // closing the sheet leaves the page anywhere but where it was, or the page then no longer scrolls; or
-// when Workout History's own list moves behind an open sheet.
+// when Workout History's own list moves behind an open sheet; or when a sheet taller than its window,
+// at 390x844 or 1280x720, opens scrolled down, with its title out of view or without focus in it, or
+// Tab from there leaves it, or Escape then does not close it.
 // `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -580,6 +582,36 @@ async function main(): Promise<number> {
   await lockedBehindSheet('Cardio 1280x600', `document.querySelector('.your-workouts-open .text-button')`);
   await open('workouts', 1280, 450, false);
   await lockedBehindSheet('Workout History 1280x450', `document.querySelectorAll('.workout-open')[8]`);
+
+  // A sheet taller than its window opens at its top, its title in view, with focus in it. A blank page
+  // first, as the address alone does not load the page again and would keep an open sheet.
+  for (const [width, height, mobile] of [[390, 844, true], [1280, 720, false]] as const) {
+    const name = `Tall sheet ${width}x${height}`;
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await open('workouts', width, height, mobile);
+    await page.evaluate(`[...document.querySelectorAll('.workout-open')].find((b) => b.textContent === 'Full Body Strength').click()`);
+    await until(page, `the ${name}`, `!!document.querySelector('.sheet')`);
+    // A moment for focus to move, and any scroll it causes.
+    await Bun.sleep(100);
+    const inSheet = () => page.evaluate<boolean>(`!!document.activeElement.closest('[role="dialog"]')`);
+    const r = await page.evaluate<{ top: number; over: number; title: number; bottom: number }>(`(() => {
+      const el = document.querySelector('.sheet-backdrop');
+      const title = document.querySelector('.sheet-title').getBoundingClientRect();
+      return { top: Math.round(el.scrollTop), over: el.scrollHeight - el.clientHeight, title: Math.round(title.top), bottom: Math.round(title.bottom) };
+    })()`);
+    const opened = await inSheet();
+    await press('Tab', 9);
+    const tabbed = await inSheet();
+    await press('Escape', 27);
+    const closed = await page.evaluate<boolean>(`!document.querySelector('.sheet')`);
+    lines.push(`${name.padEnd(30)} scrolled ${r.top} of ${r.over}, title at ${r.title}, focus ${opened ? 'in' : 'out of'} it, after Tab ${tabbed ? 'in' : 'out of'} it, Escape ${closed ? 'closes' : 'does not close'} it`);
+    if (r.over <= 0) failures.push(`${name}: the sheet fits the window, so how a taller one opens is not checked`);
+    if (r.top !== 0) failures.push(`${name}: opens scrolled down by ${r.top} px`);
+    if (r.title < 0 || r.bottom > height) failures.push(`${name}: its title is out of view`);
+    if (!opened) failures.push(`${name}: focus does not move into it`);
+    if (!tabbed) failures.push(`${name}: Tab leaves it instead of reaching its controls`);
+    if (!closed) failures.push(`${name}: Escape after Tab does not close it`);
+  }
 
   // The charts the other fixtures never draw: a movement's progression and a ride's performance.
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [390, 844, true]] as const) {
