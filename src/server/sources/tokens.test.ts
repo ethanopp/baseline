@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../db';
 import type { SourceContext } from './index';
-import { SignInRefused, TokenKeeper, saveConnection } from './tokens';
+import { removeConnection, SignInRefused, saveConnection, TokenKeeper } from './tokens';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -49,4 +49,20 @@ describe('TokenKeeper', () => {
     await expect(new TokenKeeper(ctx, 'oura', 'Oura', refuse).get(true)).rejects.toThrow('Oura has no saved token; connect again');
     expect(refreshes).toBe(1);
   });
+
+  test('a refresh that ends after a disconnect does not connect the source again', async () => {
+    const ctx = connected(60);
+    await new TokenKeeper(ctx, 'oura', 'Oura', async () => {
+      removeConnection(ctx.db, 'oura');
+      return { accessToken: 'a2', refreshToken: 'r2', expiresInS: 60 };
+    }).get(true);
+    expect(saved(ctx)).toBeNull();
+  });
+});
+
+test("removing one source's connection leaves another's", () => {
+  const { db } = connected(60);
+  saveConnection(db, 'withings', { accessToken: 'a2', refreshToken: 'r2', expiresInS: 60 }, NOW);
+  removeConnection(db, 'oura');
+  expect(db.query('SELECT source, access_token FROM connections').all()).toEqual([{ source: 'withings', access_token: 'a2' }]);
 });

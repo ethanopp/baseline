@@ -5,16 +5,19 @@ type Props = {
   source: SourceStatus;
   /** The notice the source's adapter gives; an unofficial source says so here. */
   notice: string;
+  /** Its sign-in is under way. */
   connecting: boolean;
+  /** An action is under way, this one or another, so it cannot be sent. */
+  disabled: boolean;
   /** Resolves once the server has answered, whatever it said. */
   onConnect: (creds: Credentials) => Promise<unknown>;
 };
 
 /**
- * Connect a source that signs in with a password. The password lives only in this form's state
- * and is cleared once the request is answered, whatever the outcome.
+ * The sign-in of a source that connects with a password, in its dialog. The password lives only in
+ * this form's state and is cleared once the request is answered, whatever the outcome.
  */
-export function ConnectForm({ source, notice, connecting, onConnect }: Props) {
+export function ConnectForm({ source, notice, connecting, disabled, onConnect }: Props) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const id = `connect-${source.id}`;
@@ -29,10 +32,7 @@ export function ConnectForm({ source, notice, connecting, onConnect }: Props) {
   };
 
   return (
-    <section className="card">
-      <h2 className="label">
-        {source.connected ? 'Reconnect' : 'Connect'} {source.label}
-      </h2>
+    <>
       <p className="note">{notice}</p>
       <form className="credentials" onSubmit={submit}>
         <label htmlFor={`${id}-username`}>Email</label>
@@ -53,10 +53,10 @@ export function ConnectForm({ source, notice, connecting, onConnect }: Props) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <button type="submit" disabled={connecting}>
+        <button type="submit" disabled={disabled}>
           {connecting ? 'Connecting…' : source.connected ? 'Reconnect' : 'Connect'}
         </button>
       </form>
-    </section>
+    </>
   );
 }

@@ -25,10 +25,16 @@
 // after a reload, or after the window narrows from 1440 px), or hides its weekday labels, or covers
 // its newest week or a day moved to with the arrow keys with them, at 390 px or 800 px; or when, on
 // the Overview or Workout History, the wheel scrolls the page behind an open workout sheet,
-// closing the sheet leaves the page anywhere but where it was, or the page then no longer scrolls; or
+// closing the sheet leaves the page anywhere but where it was or the focus off what opened it (after
+// paging in it too), or the page then no longer scrolls, all of it for a source's dialog on Settings as well; or
 // when Workout History's own list moves behind an open sheet; or when a sheet taller than its window,
 // at 390x844 or 1280x720, opens scrolled down, with its title out of view or without focus in it, or
-// Tab from there leaves it, or Escape then does not close it; or when, on any page or Settings at
+// Tab, Tab past its last control or Shift+Tab as its first key leaves it, or Escape then does not close
+// it; or when, on Settings at 1440x900, 2000x1650 or 390x844, a source has no settings button, or its
+// dialog leaves the window, scrolls sideways, lets Tab out, does not close by Escape with focus back on
+// the button, hides a refused sign-in's error (in it, or on the page once the person has gone Back from
+// Settings) or keeps its password, or Disconnect does not close it
+// and leave the row "Not connected"; or when, on any page or Settings at
 // 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the label of
 // the totals beside the heatmap is not level with its title, a trend or line chart has no dates under it, or dates that
 // overlap or leave it (at the default range or All time), or the date filter is not at the right of the
@@ -42,6 +48,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NOW, seedCardio } from '../src/server/analytics/cardio.fixture';
 import { RIDE, seedCharts } from '../src/server/analytics/charts.fixture';
+import { SESSION_DAY, seedMergeSessions } from '../src/server/analytics/merge.fixture';
 import { seedOverview } from '../src/server/analytics/overview.fixture';
 import { createApp } from '../src/server/app';
 import { openDb } from '../src/server/db';
@@ -194,11 +201,11 @@ async function main(): Promise<number> {
   }) as unknown as typeof fetch;
   // One scratch database and server per fixture: the Cardio page's, the Overview's with every source's
   // data, and the charts neither draws.
-  const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void) => {
+  const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void, vendor = refuse) => {
     const db = openDb(join(scratch, name));
     cleanups.push(() => db.close());
     seed(db);
-    const app = createApp({ db, env: {}, fetch: refuse, now: () => NOW, sleep: async () => {} }, { staticDir: outDir });
+    const app = createApp({ db, env: {}, fetch: vendor, now: () => NOW, sleep: async () => {} }, { staticDir: outDir });
     const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
     cleanups.push(() => server.stop(true));
     return server.url;
@@ -206,6 +213,11 @@ async function main(): Promise<number> {
   const cardioUrl = serve('data', seedCardio);
   const fullUrl = serve('full', seedOverview);
   const chartsUrl = serve('charts', seedCharts);
+  // A day of several workouts, whose sheet pages.
+  const pagedUrl = serve('paged', (db) => {
+    seedOverview(db);
+    seedMergeSessions(db);
+  });
 
   const browser = Bun.spawn(
     [
@@ -261,11 +273,43 @@ async function main(): Promise<number> {
     await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
     await Bun.sleep(100);
   };
-  const press = async (key: string, code: number) => {
-    for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code });
+  const SHIFT = 8;
+  const press = async (key: string, code: number, modifiers = 0) => {
+    // Enter acts on a button or form only with its text.
+    const text = key === 'Enter' ? '\r' : undefined;
+    for (const type of ['keyDown', 'keyUp'])
+      await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, modifiers, ...(type === 'keyDown' && text ? { text } : {}) });
     await Bun.sleep(100);
   };
+  /** What has focus: a name for it, and whether it is in the open dialog (the dialog itself or a control in it). */
+  const focused = () =>
+    page.evaluate<{ name: string; inside: boolean }>(`(() => {
+      const el = document.activeElement;
+      return { name: el.getAttribute('aria-label') || el.id || el.textContent.slice(0, 30) || el.tagName, inside: !!el.closest('[role="dialog"]') };
+    })()`);
+  /**
+   * Fails unless, in a dialog just opened, Shift+Tab as the first key goes to its last control (Close),
+   * Tab from there to its first, and Escape closes it.
+   */
+  const keysStayInside = async (name: string) => {
+    await press('Tab', 9, SHIFT);
+    const last = await focused();
+    await press('Tab', 9);
+    const first = await focused();
+    await press('Escape', 27);
+    const closed = await page.evaluate<boolean>(`!document.querySelector('.sheet')`);
+    lines.push(`${`${name} keys`.padEnd(30)} Shift+Tab to "${last.name}", Tab past it to "${first.name}", Escape ${closed ? 'closes' : 'does not close'} it`);
+    if (!last.inside || last.name !== 'Close') failures.push(`${name}: Shift+Tab as the first key goes to "${last.name}", not the dialog's last control`);
+    if (!first.inside || first.name === last.name) failures.push(`${name}: Tab past the last control goes to "${first.name}", not the dialog's first control`);
+    if (!closed) failures.push(`${name}: Escape does not close it`);
+  };
   const shot = (name: string) => measure(page, `${current}-${name}`, ROWS[current], asked);
+  /** Saves what the window shows; a whole-page capture would draw the page past an open dialog's backdrop. */
+  const windowShot = async (name: string) => {
+    if (!shots) return;
+    const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
+  };
   /** Fails unless the heatmap shows its newest week: scrolled to its right end, or not scrolling at all. */
   const newestWeek = async (name: string) => {
     // A moment for a resize to reach the heatmap's scroller.
@@ -394,8 +438,9 @@ async function main(): Promise<number> {
   };
 
   /**
-   * Fails unless the page, scrolled part way, stays exactly there while the sheet `opener` (an
-   * expression for a button) opens is wheeled over, and once it closes, and then scrolls again.
+   * Fails unless the page, scrolled part way, stays exactly there while the dialog `opener` (an
+   * expression for a button) opens is wheeled over, and once it closes, with focus back on that
+   * button, and then scrolls again.
    */
   const lockedBehindSheet = async (name: string, opener: string) => {
     const scrollY = () => page.evaluate<number>('scrollY');
@@ -412,14 +457,16 @@ async function main(): Promise<number> {
     const seen = await wheelOverSheet(scrollY);
     await closeSheet(name);
     const closed = await scrollY();
+    const back = await page.evaluate<boolean>(`document.activeElement === ${opener}`);
     // In the page's margin, clear of any list that scrolls by itself.
     await wheel(4, -300);
     const after = await scrollY();
     lines.push(`${`${name} sheet`.padEnd(30)} page at ${start}, wheeled behind it ${[...new Set(seen)].join('/')}, closed ${closed}, then wheeled to ${after}`);
-    if (start <= 0) failures.push(`${name}: the page does not scroll, so its lock behind the sheet is not checked`);
-    if (seen.some((y) => y !== start)) failures.push(`${name}: the page scrolls behind the workout sheet`);
-    if (closed !== start) failures.push(`${name}: closing the workout sheet moves the page from ${start} to ${closed}`);
-    if (after === closed) failures.push(`${name}: the page no longer scrolls once the workout sheet closes`);
+    if (start <= 0) failures.push(`${name}: the page does not scroll, so its lock behind the dialog is not checked`);
+    if (seen.some((y) => y !== start)) failures.push(`${name}: the page scrolls behind the open dialog`);
+    if (closed !== start) failures.push(`${name}: closing the dialog moves the page from ${start} to ${closed}`);
+    if (!back) failures.push(`${name}: closing the dialog does not give focus back to what opened it`);
+    if (after === closed) failures.push(`${name}: the page no longer scrolls once the dialog closes`);
   };
 
   /**
@@ -892,6 +939,103 @@ async function main(): Promise<number> {
   await lockedBehindSheet('Overview 1280x600', `document.querySelector('button.day[tabindex="0"]')`);
   await open('workouts', 1280, 450, false);
   await lockedBehindSheet('Workout History 1280x450', `document.querySelectorAll('.workout-open')[8]`);
+  await open('settings', 1280, 450, false);
+  await lockedBehindSheet('Settings 1280x450', `document.querySelector('[aria-label="Tonal settings"]')`);
+
+  // Paging replaces the sheet; closing it still gives focus back to the day that opened the first one.
+  await open('overview', 1280, 720, false, pagedUrl);
+  const pagedDay = `[...document.querySelectorAll('button.day')].find((b) => b.getAttribute('aria-label').startsWith(${JSON.stringify(
+    new Date(`${SESSION_DAY}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
+  )}))`;
+  await page.evaluate(`(() => { const el = ${pagedDay}; el.focus({ preventScroll: true }); el.click(); })()`);
+  const place = (n: number) => `document.querySelector('.sheet-pager .chip')?.textContent.startsWith('${n} of ')`;
+  await until(page, 'the first of a day of workouts', place(1));
+  await press('ArrowRight', 39);
+  await until(page, 'the next of a day of workouts', place(2));
+  await press('Escape', 27);
+  const pagedBack = await page.evaluate<boolean>(`!document.querySelector('.sheet') && document.activeElement === ${pagedDay}`);
+  lines.push(`${'Paged sheet'.padEnd(30)} closed on its second workout, focus ${pagedBack ? 'back on' : 'not on'} the day`);
+  if (!pagedBack) failures.push('Paged sheet: closing it after paging does not give focus back to the day that opened it');
+
+  const tonalSettings = '[aria-label="Tonal settings"]';
+  const openTonal = async (name: string) => {
+    await focus(tonalSettings);
+    await press('Enter', 13);
+    await until(page, `the ${name}`, `!!document.querySelector('.sheet')`);
+  };
+  /** Types a made-up sign-in into Tonal's open dialog and sends it with Enter; gives the password as typed. */
+  const signIn = async () => {
+    for (const [field, value] of [['username', 'person@example.com'], ['password', 'made-up']] as const) {
+      await focus(`#connect-tonal-${field}`);
+      await page.send('Input.insertText', { text: value });
+    }
+    const typed = await page.evaluate<string>(`document.querySelector('#connect-tonal-password').value`);
+    await press('Enter', 13);
+    return typed;
+  };
+
+  // A source's dialog, by keyboard alone, on a scratch server of its own, as it ends disconnected.
+  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
+    const size = `${width}x${height}`;
+    const name = `Source dialog ${size}`;
+    await open('settings', width, height, mobile, serve(`source-${size}`, seedOverview));
+    const buttons = await page.evaluate<string[]>(`[...document.querySelectorAll('.sources li')].map((li) => li.querySelector('button.icon-button')?.getAttribute('aria-label') ?? '')`);
+    if (buttons.length < 4 || buttons.some((b) => !b.endsWith(' settings'))) failures.push(`${name}: not every source has a settings button (${buttons.join(', ')})`);
+    await openTonal(name);
+    await windowShot(`settings-${size}-source`);
+    const r = await page.evaluate<{ box: [number, number, number, number]; over: number; page: number }>(`(() => {
+      const el = document.querySelector('.sheet');
+      const backdrop = document.querySelector('.sheet-backdrop');
+      const b = el.getBoundingClientRect();
+      return { box: [b.left, b.top, b.right, b.bottom].map(Math.round), over: Math.max(el.scrollWidth - el.clientWidth, backdrop.scrollWidth - backdrop.clientWidth), page: document.documentElement.scrollWidth };
+    })()`);
+    lines.push(`${name.padEnd(30)} at ${r.box.join(',')}, ${r.over} px wider than its window; buttons: ${buttons.join(', ')}`);
+    if (r.box[0] < 0 || r.box[1] < 0 || r.box[2] > width || r.box[3] > height) failures.push(`${name}: leaves the window (${r.box.join(',')})`);
+    if (r.page > width) failures.push(`${name}: the page behind is ${r.page} px wide`);
+    if (r.over > 0) failures.push(`${name}: scrolls sideways by ${r.over} px`);
+    await keysStayInside(name);
+    if (!(await page.evaluate<boolean>(`document.activeElement === document.querySelector('${tonalSettings}')`))) failures.push(`${name}: Escape does not give focus back to the settings button`);
+
+    // A sign-in that fails (vendor calls are refused here) says why inside the dialog.
+    await openTonal(name);
+    const typed = await signIn();
+    await until(page, `the ${name}'s refused sign-in`, `!!document.querySelector('.sheet [role="alert"]') && document.querySelector('#connect-tonal-password').value === ''`);
+    const refused = await page.evaluate<string>(`document.querySelector('.sheet [role="alert"]').textContent`);
+    await windowShot(`settings-${size}-source-refused`);
+    if (typed !== 'made-up') failures.push(`${name}: its password field cannot be typed in, so its clearing is not checked`);
+    if (!refused.includes('could not be reached')) failures.push(`${name}: a refused sign-in shows "${refused}"`);
+    await press('Escape', 27);
+    if (await page.evaluate<boolean>(`!!document.querySelector('.sheet')`)) failures.push(`${name}: Escape does not close it after a refused sign-in`);
+
+    await openTonal(name);
+    await focus('.sheet-disconnect button');
+    await press('Enter', 13);
+    await until(page, `the ${name} to close once disconnected`, `!document.querySelector('.sheet')`);
+    const row = await page.evaluate<string>(`document.querySelector('${tonalSettings}').closest('li').textContent`);
+    lines.push(`${''.padEnd(30)} refused sign-in "${refused}"; disconnected, its row reads "${row}"`);
+    if (row !== 'TonalNot connected') failures.push(`${name}: once disconnected its row reads "${row}"`);
+  }
+
+  // Going Back, a phone's way out of a full-screen dialog, while the vendor has yet to answer: a sign-in
+  // that then fails says so on the page.
+  const left = 'Source dialog left by Back';
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  const slowly = (() => answered.then(() => refuse(''))) as unknown as typeof fetch;
+  await open('overview', 390, 844, true, serve('source-left', seedOverview, slowly));
+  await page.evaluate(`location.hash = 'settings'`);
+  await until(page, 'Settings from the Overview', `!!document.querySelector('${tonalSettings}') && ${NOT_BUSY}`);
+  await openTonal(left);
+  await signIn();
+  await until(page, `the ${left} to be connecting`, `document.querySelector('.credentials button').textContent === 'Connecting…'`);
+  await page.evaluate('history.back()');
+  await until(page, 'the Overview after Back', `${LOADED.overview} && !document.querySelector('.sheet')`);
+  answer();
+  // Time for the refusal to come back.
+  await Bun.sleep(500);
+  const pageError = await page.evaluate<string>(`document.querySelector('.card.error')?.textContent ?? ''`);
+  lines.push(`${left.padEnd(30)} the page then says "${pageError}"`);
+  if (!pageError.includes('could not be reached')) failures.push(`${left}: a sign-in that fails after it shows ${pageError ? `"${pageError}"` : 'no error'}`);
 
   // A sheet taller than its window opens at its top, its title in view, with focus in it. A blank page
   // first, as the address alone does not load the page again and would keep an open sheet.
@@ -903,24 +1047,23 @@ async function main(): Promise<number> {
     await until(page, `the ${name}`, `!!document.querySelector('.sheet')`);
     // A moment for focus to move, and any scroll it causes.
     await Bun.sleep(100);
-    const inSheet = () => page.evaluate<boolean>(`!!document.activeElement.closest('[role="dialog"]')`);
     const r = await page.evaluate<{ top: number; over: number; title: number; bottom: number }>(`(() => {
       const el = document.querySelector('.sheet-backdrop');
       const title = document.querySelector('.sheet-title').getBoundingClientRect();
       return { top: Math.round(el.scrollTop), over: el.scrollHeight - el.clientHeight, title: Math.round(title.top), bottom: Math.round(title.bottom) };
     })()`);
-    const opened = await inSheet();
+    const opened = (await focused()).inside;
     await press('Tab', 9);
-    const tabbed = await inSheet();
-    await press('Escape', 27);
-    const closed = await page.evaluate<boolean>(`!document.querySelector('.sheet')`);
-    lines.push(`${name.padEnd(30)} scrolled ${r.top} of ${r.over}, title at ${r.title}, focus ${opened ? 'in' : 'out of'} it, after Tab ${tabbed ? 'in' : 'out of'} it, Escape ${closed ? 'closes' : 'does not close'} it`);
+    const tabbed = (await focused()).inside;
+    lines.push(`${name.padEnd(30)} scrolled ${r.top} of ${r.over}, title at ${r.title}, focus ${opened ? 'in' : 'out of'} it, after Tab ${tabbed ? 'in' : 'out of'} it`);
     if (r.over <= 0) failures.push(`${name}: the sheet fits the window, so how a taller one opens is not checked`);
     if (r.top !== 0) failures.push(`${name}: opens scrolled down by ${r.top} px`);
     if (r.title < 0 || r.bottom > height) failures.push(`${name}: its title is out of view`);
     if (!opened) failures.push(`${name}: focus does not move into it`);
     if (!tabbed) failures.push(`${name}: Tab leaves it instead of reaching its controls`);
-    if (!closed) failures.push(`${name}: Escape after Tab does not close it`);
+    // From the sheet itself, as it opened.
+    await focus('.sheet');
+    await keysStayInside(name);
   }
 
   // The charts the other fixtures never draw: a movement's progression, and a ride's performance and heart rate zones.

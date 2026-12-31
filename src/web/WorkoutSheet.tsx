@@ -5,6 +5,7 @@ import type { MergeDetail, WorkoutDetail, WorkoutSection } from '../server/analy
 import type { Units } from '../server/settings';
 import { TYPE_LABELS } from '../server/workout-types';
 import { ZoneTimes } from './CardioZones';
+import { Modal } from './Modal';
 import { PelotonPerformance } from './PelotonPerformance';
 import { TonalWorkout } from './TonalWorkout';
 import { formatDay, formatDistance, formatMinutes } from './units';
@@ -164,31 +165,12 @@ export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
   return dx < 0 ? 1 : -1;
 }
 
-/** What `lockPage` needs of the page's root element. */
-type PageRoot = { clientWidth: number; style: { overflow: string; scrollbarGutter: string } };
-
-/**
- * Stops the page scrolling and returns what lets it scroll again; the browser keeps its place
- * meanwhile. Where a scrollbar takes width (the window is wider than the root), its room stays
- * reserved, so nothing behind the sheet shifts.
- */
-export function lockPage({ clientWidth, style }: PageRoot, windowWidth: number): () => void {
-  const { overflow, scrollbarGutter } = style;
-  // `clientWidth` is read above, before the scrollbar goes.
-  if (windowWidth > clientWidth) style.scrollbarGutter = 'stable';
-  style.overflow = 'hidden';
-  return () => {
-    style.overflow = overflow;
-    style.scrollbarGutter = scrollbarGutter;
-  };
-}
-
 /**
  * A workout's sheet (design.md: a modal sheet, full screen on a phone): its name, date and type,
  * the merge details when two or more sources record workouts, a cardio workout's heart rate zones,
  * then each source's own part. Only the server's answer is shown; the buttons wait while a request is under way. With a `pager` it
  * pages through several workouts: arrows named after the neighbours and "n of N", Left and Right,
- * and a sideways swipe. The page behind it does not scroll while it is open.
+ * and a sideways swipe.
  */
 export function WorkoutSheet({
   detail,
@@ -220,113 +202,104 @@ export function WorkoutSheet({
   /** The arrow this workout was reached by, which takes focus (the other one at an end); else the sheet itself. */
   focusOn?: 'prev' | 'next' | null;
 }) {
-  const sheet = useRef<HTMLElement>(null);
   const prev = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
-  useEffect(() => lockPage(document.documentElement, window.innerWidth), []);
+  // Runs after the Modal's own effect, so an arrow takes focus from the sheet.
   useEffect(() => {
     const arrows = focusOn === 'prev' ? [prev, next] : focusOn === 'next' ? [next, prev] : [];
-    // The dialog itself, not a control in it: a long sheet opens at its top, and Tab goes to its first control.
-    (arrows.map((a) => a.current).find(Boolean) ?? sheet.current)?.focus({ preventScroll: true });
+    arrows.map((a) => a.current).find(Boolean)?.focus({ preventScroll: true });
   }, []);
   const page = (step: -1 | 0 | 1) => {
     const to = step === -1 ? pager?.prev : step === 1 ? pager?.next : null;
     if (to) onPage?.(to.id, step === -1 ? 'prev' : 'next');
   };
   return (
-    <div className="sheet-backdrop">
-      <section
-        ref={sheet}
-        className="card sheet"
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={detail.name}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') onClose();
-          // A chart's own tip keeps the arrows (it prevents their default), and so does a text field.
-          const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key] as -1 | 1 | undefined;
-          if (!pager || !step || e.defaultPrevented || e.target instanceof HTMLInputElement) return;
-          e.preventDefault();
-          page(step);
-        }}
-        // A sideways finger swipe pages; a chart keeps its own touches.
-        onPointerDown={(e) => {
-          const onChart = e.target instanceof Element && e.target.closest('svg');
-          touch.current = e.pointerType === 'touch' && !onChart ? { x: e.clientX, y: e.clientY } : null;
-        }}
-        onPointerUp={(e) => {
-          const from = touch.current;
-          touch.current = null;
-          if (pager && from) page(swipeStep(e.clientX - from.x, e.clientY - from.y));
-        }}
-      >
-        <h2 className="sheet-title">{detail.name}</h2>
-        {pager && (
-          <div className="sheet-pager">
-            {pager.prev && (
-              <button
-                type="button"
-                ref={prev}
-                className="text-button"
-                aria-label={`Previous: ${pager.prev.name}`}
-                onClick={() => page(-1)}
-              >
-                <span aria-hidden="true">‹</span>
-                <span className="sheet-page-name">{pager.prev.name}</span>
-              </button>
-            )}
-            <span className="chip">{`${pager.at + 1} of ${pager.total}`}</span>
-            {pager.next && (
-              <button
-                type="button"
-                ref={next}
-                className="text-button"
-                aria-label={`Next: ${pager.next.name}`}
-                onClick={() => page(1)}
-              >
-                <span className="sheet-page-name">{pager.next.name}</span>
-                <span aria-hidden="true">›</span>
-              </button>
-            )}
-          </div>
-        )}
-        <p className="sheet-facts">
-          <span>{formatDay(detail.day)}</span>
-          <span className="chip">{TYPE_LABELS[detail.workoutType]}</span>
-        </p>
-        {detail.effort && (
-          <ul className="sheet-figures">
-            <li className="sheet-figure">
-              <span className="label">Effort</span>
-              <span className="sheet-used">
-                <span className="reading">
-                  <EffortFigure effort={detail.effort} />
-                </span>
+    <Modal
+      label={detail.name}
+      onClose={onClose}
+      onKeyDown={(e) => {
+        // A chart's own tip keeps the arrows (it prevents their default), and so does a text field.
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key] as -1 | 1 | undefined;
+        if (!pager || !step || e.defaultPrevented || e.target instanceof HTMLInputElement) return;
+        e.preventDefault();
+        page(step);
+      }}
+      // A sideways finger swipe pages; a chart keeps its own touches.
+      onPointerDown={(e) => {
+        const onChart = e.target instanceof Element && e.target.closest('svg');
+        touch.current = e.pointerType === 'touch' && !onChart ? { x: e.clientX, y: e.clientY } : null;
+      }}
+      onPointerUp={(e) => {
+        const from = touch.current;
+        touch.current = null;
+        if (pager && from) page(swipeStep(e.clientX - from.x, e.clientY - from.y));
+      }}
+    >
+      <h2 className="sheet-title">{detail.name}</h2>
+      {pager && (
+        <div className="sheet-pager">
+          {pager.prev && (
+            <button
+              type="button"
+              ref={prev}
+              className="text-button"
+              aria-label={`Previous: ${pager.prev.name}`}
+              onClick={() => page(-1)}
+            >
+              <span aria-hidden="true">‹</span>
+              <span className="sheet-page-name">{pager.prev.name}</span>
+            </button>
+          )}
+          <span className="chip">{`${pager.at + 1} of ${pager.total}`}</span>
+          {pager.next && (
+            <button
+              type="button"
+              ref={next}
+              className="text-button"
+              aria-label={`Next: ${pager.next.name}`}
+              onClick={() => page(1)}
+            >
+              <span className="sheet-page-name">{pager.next.name}</span>
+              <span aria-hidden="true">›</span>
+            </button>
+          )}
+        </div>
+      )}
+      <p className="sheet-facts">
+        <span>{formatDay(detail.day)}</span>
+        <span className="chip">{TYPE_LABELS[detail.workoutType]}</span>
+      </p>
+      {detail.effort && (
+        <ul className="sheet-figures">
+          <li className="sheet-figure">
+            <span className="label">Effort</span>
+            <span className="sheet-used">
+              <span className="reading">
+                <EffortFigure effort={detail.effort} />
               </span>
-            </li>
-          </ul>
-        )}
-        {detail.merge && <Merge merge={detail.merge} units={units} busy={busy} onSplit={onSplit} onMerge={onMerge} />}
-        {detail.zones && (
-          <section className="sheet-zones" aria-label="Heart rate zones">
-            <h3 className="label">Heart rate zones</h3>
-            <ZoneTimes data={detail.zones} />
-          </section>
-        )}
-        {detail.sections.map((section) => (
-          <Section key={section.kind} section={section} units={units} onOpenWorkout={onOpenWorkout} />
-        ))}
-        {error && (
-          <p className="note failed" role="alert">
-            {error}
-          </p>
-        )}
-        <button type="button" className="sheet-close" onClick={onClose}>
-          Close
-        </button>
-      </section>
-    </div>
+            </span>
+          </li>
+        </ul>
+      )}
+      {detail.merge && <Merge merge={detail.merge} units={units} busy={busy} onSplit={onSplit} onMerge={onMerge} />}
+      {detail.zones && (
+        <section className="sheet-zones" aria-label="Heart rate zones">
+          <h3 className="label">Heart rate zones</h3>
+          <ZoneTimes data={detail.zones} />
+        </section>
+      )}
+      {detail.sections.map((section) => (
+        <Section key={section.kind} section={section} units={units} onOpenWorkout={onOpenWorkout} />
+      ))}
+      {error && (
+        <p className="note failed" role="alert">
+          {error}
+        </p>
+      )}
+      <button type="button" className="sheet-close" onClick={onClose}>
+        Close
+      </button>
+    </Modal>
   );
 }

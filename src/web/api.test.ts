@@ -14,6 +14,7 @@ import {
   refreshMs,
   saveMeasureOrder,
   saveSettings,
+  showStatuses,
   syncEnded,
 } from './api';
 
@@ -177,6 +178,17 @@ test('a save aborts the settings read under way, so its older answer never repla
   held[0]?.answer(stale);
   expect(await reading).toBe('cancelled');
   expect(client.getQueryData(queries.settings.queryKey)).toEqual(saved);
+});
+
+test('the statuses an action returned are not replaced by a read that began before it', async () => {
+  const held = heldFetch();
+  const client = createQueryClient();
+  const reading = client.fetchQuery(queries.sources).catch(() => 'cancelled');
+  const disconnected = statuses([]).map((s) => ({ ...s, connected: false }));
+  await showStatuses(client, disconnected);
+  held[0]?.answer(statuses([]));
+  expect(await reading).toBe('cancelled');
+  expect(client.getQueryData(queries.sources.queryKey)).toEqual(disconnected);
 });
 
 test('a slow answer for an earlier filter is dropped in favour of the latest one', async () => {
