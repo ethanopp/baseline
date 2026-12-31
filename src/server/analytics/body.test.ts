@@ -23,6 +23,10 @@ const NOW = new Date('2026-06-15T12:00:00Z');
 const at = (n: number, hour = 12) => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - n, hour);
 const day = (n: number) => localDate(at(n));
 
+/** A change against the last reading before the range, or against the first reading. */
+const start = (change: number | null) => ({ change, against: 'start' as const });
+const first = (change: number | null) => ({ change, against: 'first' as const });
+
 /** One body_measures row of a Withings type, value × 10^unit as received. */
 function measure(db: Database, source: string, type: number, when: Date, value: number, unit = -1) {
   db.query('INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES (?, ?, ?, ?, ?, ?)').run(
@@ -63,7 +67,7 @@ describe('body page', () => {
         unit: 'kg',
         source: null,
         points: [{ day: day(0), value: 80 }],
-        change: { '30d': null, '90d': null, '1y': null, all: null },
+        change: { '30d': first(null), '90d': first(null), '1y': first(null), all: first(null) },
         changeUnit: 'percent',
         tone: 'neutral',
       },
@@ -77,7 +81,7 @@ describe('body page', () => {
           { day: day(0), value: 20.5 },
         ],
         // 20.5 against 21 in every range, in percentage points; a decrease is good.
-        change: { '30d': -0.5, '90d': -0.5, '1y': -0.5, all: -0.5 },
+        change: { '30d': start(-0.5), '90d': first(-0.5), '1y': first(-0.5), all: first(-0.5) },
         changeUnit: 'points',
         tone: 'inverted',
       },
@@ -90,7 +94,7 @@ describe('body page', () => {
           { day: day(40), value: 35 },
           { day: day(0), value: 35.2 },
         ],
-        change: { '30d': 1, '90d': 1, '1y': 1, all: 1 },
+        change: { '30d': start(1), '90d': first(1), '1y': first(1), all: first(1) },
         changeUnit: 'percent',
         tone: 'normal',
       },
@@ -100,7 +104,7 @@ describe('body page', () => {
         unit: 'kg',
         source: null,
         points: [{ day: day(0), value: 3.1 }],
-        change: { '30d': null, '90d': null, '1y': null, all: null },
+        change: { '30d': first(null), '90d': first(null), '1y': first(null), all: first(null) },
         changeUnit: 'percent',
         tone: 'normal',
       },
@@ -125,7 +129,7 @@ describe('body page', () => {
         ],
         // 80 against the last reading before the range: 82 for 30 days, 84 for 90 days and a year;
         // against the first, 84, for all time.
-        change: { '30d': -2, '90d': -5, '1y': -5, all: -5 },
+        change: { '30d': start(-2), '90d': start(-5), '1y': start(-5), all: first(-5) },
         changeUnit: 'percent',
         tone: 'neutral',
       },

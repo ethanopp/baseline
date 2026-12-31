@@ -10,7 +10,7 @@ import {
   resolvedBodyReadings,
   toneOf,
 } from './measures';
-import { changeOver, type ChangeUnit, changeUnitOf } from './overview';
+import { changeOver, type ChangeUnit, changeUnitOf, type ScoreChange } from './overview';
 import { type CardRange, cardRanges, perRange, type RangeId } from './ranges';
 
 /** The body measures the Body page charts, in display order, with their unit. */
@@ -29,8 +29,8 @@ export type BodyMeasure = {
   source: { id: SourceId; label: string } | null;
   /** One reading per server-local day, that day's newest from the day's winning source, oldest first. */
   points: { day: string; value: number }[];
-  /** Whole percent, or percentage points when changeUnit is 'points', per range (see changeOver); null when there is nothing to compare. */
-  change: Record<RangeId, number | null>;
+  /** Whole percent, or percentage points when changeUnit is 'points', per range, and what it is against (see changeOver). */
+  change: Record<RangeId, ScoreChange>;
   changeUnit: ChangeUnit;
   tone: ChangeTone;
 };

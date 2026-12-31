@@ -223,7 +223,7 @@ test('on the Overview the range changes the key figures, the totals and the effo
   client.setQueryData(queries.kpis.queryKey, {
     ranges,
     sections: perRange(ranges, ({ id }) => [
-      { id: 'latest' as const, tiles: [{ ...RESTING, against: 'start' as const, change: values[id] }] },
+      { id: 'latest' as const, tiles: [{ ...RESTING, against: id === 'all' ? ('first' as const) : ('start' as const), change: values[id] }] },
       { id: 'totals' as const, tiles: [{ ...RESTING, id: 'workouts', label: 'Workouts', unit: 'count' as const, value: values[id] }] },
     ]),
   });

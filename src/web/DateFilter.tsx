@@ -1,3 +1,4 @@
+import type { ScoreChange } from '../server/analytics/overview';
 import { type CardRange, RANGES, type RangeId } from '../server/analytics/ranges';
 
 /**
@@ -20,8 +21,12 @@ export function DateFilter({ range, onRange }: { range: RangeId; onRange: (id: R
 /** The period a figure covers: "Last 90 days", or "All time". */
 export const periodLabel = (r: CardRange) => (r.since === null ? r.label : `Last ${r.label.toLowerCase()}`);
 
-/** What a change is measured over, for the chosen range: "over 90 days", or "since first reading" for all time. */
-export const changeSuffix = (r: CardRange) => (r.since === null ? 'since first reading' : `over ${r.label.toLowerCase()}`);
+/**
+ * What a score's change is measured over: "over 90 days" from a reading before the chosen range, or
+ * "since first reading" when there is none, as for all time (`changeOver` says which).
+ */
+export const changeSuffix = (r: CardRange, against: ScoreChange['against']) =>
+  against === 'first' ? 'since first reading' : `over ${r.label.toLowerCase()}`;
 
 /** What a total is compared with, for the chosen range: "vs prior 90d"; null for all time, which has no period before it. */
 export const previousSuffix = (r: CardRange) => (r.since === null ? null : `vs prior ${r.id}`);

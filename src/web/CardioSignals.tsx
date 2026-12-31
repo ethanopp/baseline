@@ -12,6 +12,7 @@ const whole = (n: number) => String(Math.round(n));
 const shownPoints = (s: CardioSignal, { since }: CardRange) => (since === null ? s.points : s.points.filter((p) => p.day >= since));
 
 function SignalBlock({ s, range }: { s: CardioSignal; range: CardRange }) {
+  const { change, against } = s.change[range.id];
   return (
     <section className="body-card" aria-label={s.label}>
       <div className="card-head">
@@ -23,7 +24,7 @@ function SignalBlock({ s, range }: { s: CardioSignal; range: CardRange }) {
           {Math.round(s.latest)}
           <span className="unit"> {s.unit}</span>
         </p>
-        <p className={changeTone(s.change[range.id], s.tone)}>{formatChange(s.change[range.id], changeSuffix(range))}</p>
+        <p className={changeTone(change, s.tone)}>{formatChange(change, changeSuffix(range, against))}</p>
       </div>
       <TrendChart
         lines={[{ key: s.id, label: s.label, tone: seriesTone(0), points: shownPoints(s, range) }]}
@@ -63,7 +64,9 @@ export function CardioSignalsCard({ data, range: rangeId, unfiltered = false }: 
             {vo2.latest.value.toFixed(1)}
             <span className="unit"> ml/kg/min</span>
           </p>
-          <p className={changeTone(vo2.change[range.id])}>{formatChange(vo2.change[range.id], changeSuffix(range))}</p>
+          <p className={changeTone(vo2.change[range.id].change)}>
+            {formatChange(vo2.change[range.id].change, changeSuffix(range, vo2.change[range.id].against))}
+          </p>
         </div>
       )}
       <div className="cardio-signals">
