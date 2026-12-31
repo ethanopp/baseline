@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
-import type { CardioSignal, CardioSignals } from '../server/analytics/cardio';
+import { type CardioSignal, type CardioSignals, cardioSignalFigures } from '../server/analytics/cardio';
 import type { RangeId } from '../server/analytics/ranges';
+import { addDays } from '../server/db';
 import { CardioSignalsCard } from './CardioSignals';
 
 const ranges: CardioSignals['ranges'] = [
@@ -10,6 +11,14 @@ const ranges: CardioSignals['ranges'] = [
   { id: '1y', label: '1 year', since: '2025-12-28' },
   { id: 'all', label: 'All time', since: null },
 ];
+
+/** Changes as the server sends them for points that start before the year: only all time is against the first reading. */
+const change = (month: number | null, quarter: number | null, year: number | null, all: number | null): CardioSignal['change'] => ({
+  '30d': { change: month, against: 'start' },
+  '90d': { change: quarter, against: 'start' },
+  '1y': { change: year, against: 'start' },
+  all: { change: all, against: 'first' },
+});
 
 const signal = (s: Partial<CardioSignal> & Pick<CardioSignal, 'id' | 'label' | 'unit' | 'tone'>): CardioSignal => ({
   source: null,
@@ -20,7 +29,7 @@ const signal = (s: Partial<CardioSignal> & Pick<CardioSignal, 'id' | 'label' | '
     { day: '2026-11-01', value: 1, range: null },
     { day: '2026-12-27', value: 2, range: null },
   ],
-  change: { '30d': null, '90d': null, '1y': null, all: null },
+  change: change(null, null, null, null),
   ...s,
 });
 
@@ -34,9 +43,9 @@ const data = (vo2Max: CardioSignals['vo2Max']): CardioSignals => ({
       tone: 'inverted',
       latest: 52.4,
       source: { id: 'oura', label: 'Oura' },
-      change: { '30d': -2, '90d': -5, '1y': -8, all: -9 },
+      change: change(-2, -5, -8, -9),
     }),
-    signal({ id: 'hrv', label: 'HRV', unit: 'ms', tone: 'normal', latest: 44.6, change: { '30d': 3, '90d': 6, '1y': 12, all: 15 } }),
+    signal({ id: 'hrv', label: 'HRV', unit: 'ms', tone: 'normal', latest: 44.6, change: change(3, 6, 12, 15) }),
   ],
   vo2Max,
 });
@@ -66,6 +75,25 @@ describe('the body signals card', () => {
     expect(render(data(null), 'all')).toContain('▼ 9% since first reading');
   });
 
+  // Readings 40, 20 and 0 days ago: only the 30 days have one before them.
+  test.each([
+    ['30d', 'over 30 days'],
+    ['90d', 'since first reading'],
+    ['1y', 'since first reading'],
+    ['all', 'since first reading'],
+  ] as const)('%s: a signal and VO2 max each say what their change is measured from, %s', (range, over) => {
+    const today = '2026-12-27';
+    const series = (values: number[]) => ({
+      values: values.map((value, i) => ({ day: addDays(today, 20 * i - 40), source: 'oura' as const, value })),
+      sources: ['oura' as const],
+    });
+    // HRV's 4-week averages are 50, 50 and 55.
+    const figures = cardioSignalFigures({ restingHeartRate: null, hrv: series([50, 50, 60]), vo2Max: series([40, 44, 48]) }, today);
+    const html = render(figures, range);
+    expect(html).toContain(`<p class="change up">▲ 10% ${over}</p>`);
+    expect(html).toContain(`<p class="change up">▲ 20% ${over}</p>`);
+  });
+
   test('the range chooses the points of both charts, and there is no control here', () => {
     // A line's curves, one fewer than its points; one point has no line.
     const points = (range: RangeId) => {
@@ -87,7 +115,7 @@ describe('the body signals card', () => {
   });
 
   test('VO2 max shows with readings, and leaves no trace without them', () => {
-    const vo2 = { latest: { day: '2026-12-20', value: 44.25 }, change: { '30d': null, '90d': 4, '1y': null, all: null }, source: null };
+    const vo2 = { latest: { day: '2026-12-20', value: 44.25 }, change: change(null, 4, null, null), source: null };
     const html = render(data(vo2));
     expect(html).toContain('aria-label="VO2 max"');
     expect(html).toMatch(/>44\.3<span class="unit"> ml\/kg\/min/);

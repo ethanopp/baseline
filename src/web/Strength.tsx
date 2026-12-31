@@ -170,13 +170,16 @@ export function StrengthView({ data, units, range: rangeId, shown, onToggle }: S
         <section className="card strength-card" aria-label="Strength score">
           <h2 className="label">Strength score</h2>
           <ul className="strength-tiles">
-            {scores.tiles.map((t) => (
-              <li key={t.region} className="kpi">
-                <h3 className="label">{t.label}</h3>
-                <Figure value={whole(t.current)} />
-                <p className={changeTone(t.change[range.id])}>{formatChange(t.change[range.id], changeSuffix(range))}</p>
-              </li>
-            ))}
+            {scores.tiles.map((t) => {
+              const { change, against } = t.change[range.id];
+              return (
+                <li key={t.region} className="kpi">
+                  <h3 className="label">{t.label}</h3>
+                  <Figure value={whole(t.current)} />
+                  <p className={changeTone(change)}>{formatChange(change, changeSuffix(range, against))}</p>
+                </li>
+              );
+            })}
           </ul>
           <SeriesPills label="Lines" lines={lines} shown={shown} onToggle={onToggle} />
           <TrendChart
