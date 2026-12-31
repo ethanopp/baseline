@@ -6,6 +6,8 @@ Self-hosted training analytics: one dashboard for your own Oura, Tonal, Peloton 
 
 Today Baseline connects Withings, Oura, Tonal and Peloton (the last two unofficially), stores their full history and shows it on one Overview, with pages for body, strength (with every movement), cardio and workout history.
 
+How every figure is calculated, and where each number comes from, is in [docs/calculations.md](docs/calculations.md).
+
 ## Run it
 
 On any x86_64 Linux machine with Docker:

@@ -1,0 +1,543 @@
+# How every figure is calculated
+
+This page says, in plain language, how Baseline works out each figure it shows and which rules decide it. It describes what the app does today. The names are the ones on the screens.
+
+Baseline's estimates are approximate. They are for comparing your own training with your own past, and they are not medical advice.
+
+Each rule ends with where its numbers come from:
+
+| Origin | What it means |
+| --- | --- |
+| **Vendor** | The figure or the rule comes from Oura, Tonal, Peloton or Withings. |
+| **Published** | A scientific or other published source, linked. |
+| **Community** | Another project's work, linked. Not official. |
+| **Fitted by the owner** | Calibrated by this project's owner. Not checked on anyone else. |
+| **Draft** | A first guess, to tune as more data is compared. |
+| **Baseline's choice** | A deliberate rule or default, with no outside source recorded. |
+
+**Tonal and Peloton are unofficial.** Neither has a public way to read your data. Baseline reads it the way their own apps do, so any figure from them may stop, change or be misread without notice.
+
+On this page:
+
+- [The date filter](#the-date-filter)
+- [Overview](#overview): score and body tiles, workout totals, activity heatmap, muscle load, cardio effort
+- [Strength](#strength): strength scores, muscles, movements and personal bests
+- [Cardio](#cardio): headline figures, fitness trend, distance, heart rate zones, body signals
+- [Body](#body)
+- [Workout History](#workout-history): the workout window, ignored records, duplicates, merging
+- [Settings](#settings): which source wins, workout types, heart rate, muscle names, units
+- [Rules that look alike](#rules-that-look-alike)
+
+## The date filter
+
+Each page has one filter: 30 days, 90 days, 1 year (365 days) or all time. It opens on 90 days. Today is one of the days counted.
+
+- **Days and weeks.** A day starts and ends at midnight in the server's time zone. A week runs from Sunday to Saturday. A workout belongs to the day it started.
+- **Totals and averages** cover the days in the range. Their change compares them with the period of the same length just before. All time has nothing before it, so it shows no change.
+- **Latest readings** (scores, body measures, body signals) are compared with the last reading before the range began. If there is none, they are compared with the first reading in the range. For all time, that is the first reading ever.
+- **How changes are shown.** Changes are in whole percent. Body fat is already a percentage, so its change is in percentage points, to one decimal. A dash means there is nothing to compare with. That includes a comparison with zero.
+- **Colours.** Up is green and down is orange. For body fat and resting heart rate it is the other way round. Weight and average heart rate have no good or bad direction.
+
+These keep a period of their own and ignore the filter: the activity heatmap (52 weeks), muscle load (four days), distance this year, a movement's best (all time) and a movement's sets by effort (30 days).
+
+*Origin: Baseline's choice.*
+
+## Overview
+
+### Score and body tiles
+
+Sleep score, readiness, activity score, weight, body fat, muscle mass, bone mass and strength score each show the newest reading in the range. With no reading in the range the tile shows a dash, never an older value. A day counts once, by its newest reading.
+
+**One source supplies the whole tile**, so two vendors' scales are never mixed. It is the highest source in [Measure sources](#measure-sources) with a reading in the last 30 days, today included. If no source has one, it is the source with the newest reading. When two or more connected sources report the figure, the tile names the one used.
+
+The values are the vendor's own:
+
+- Sleep score: Oura's or Withings'. When Withings has several sleeps on one date, the longest sleep's score is used.
+- Readiness and activity score: Oura's.
+- Weight and body composition: Withings'. Goals set in the Withings app are not readings and are left out.
+- Strength score: Tonal's, the last one of each day.
+
+*Origin: the values are Vendor (Tonal's unofficial). The 30 days are Baseline's choice.*
+
+### Workout totals
+
+**Workouts**, **Training time** and **Volume** add up every counted workout in the range. A session that two sources recorded [counts once](#one-session-two-sources). [Unticked workout types](#workout-types-and-excluded-workouts) are left out.
+
+- Training time adds up the workouts' durations.
+- Volume adds up the weight lifted, as [Tonal reports it](#set-weight-and-volume). Only Tonal reports volume.
+- With workouts from two or more sources, the split under a total credits each workout to the source that names it, even when another source supplied the figure.
+
+*Origin: the figures are Vendor. What is counted is Baseline's choice.*
+
+### Activity heatmap
+
+One square a day for the current week and the 51 before it. The shade is the day's total training time, rounded to whole minutes:
+
+| Training that day | Shade |
+| --- | --- |
+| 0 minutes | none |
+| 1 to 29 minutes | 1 (lightest) |
+| 30 to 59 minutes | 2 |
+| 60 to 89 minutes | 3 |
+| 90 minutes or more | 4 (darkest) |
+
+*Origin: Draft.*
+
+### Muscle load
+
+Each of twelve muscles is **fresh**, **recovering** or **fatigued**. The level comes from Tonal's reading or from Baseline's estimate, never a blend.
+
+**Tonal's reading comes first.** Tonal scores each muscle's readiness from 0 to 100, where 100 is recovered. Baseline uses it while it is no more than 24 hours old:
+
+| Tonal's score | Level |
+| --- | --- |
+| 30 or less | Fatigued |
+| More than 30, up to 60 | Recovering |
+| More than 60 | Fresh |
+
+If two of Tonal's names mean the same muscle, the lower score is used. Tonal only partly accounts for workouts done elsewhere, so a ride on another machine may not change a level.
+
+*Origin: the scores are Vendor, unofficial. Tonal publishes no cut-offs for them. The 30 and 60 are Community, from [the roni app](https://github.com/phileaton/roni/blob/15e5a21c633fba81ca452cc880bdb2a125ebd875/src/features/dashboard/MuscleReadinessMap.tsx), and still a Draft. The 24 hours are a Draft.*
+
+**Otherwise Baseline estimates it from sets.** This is used without Tonal, when its reading is too old, or for a muscle it gave no score. Baseline adds up the sets each muscle did today and in the three days before:
+
+| Sets in four days | Level |
+| --- | --- |
+| Up to 5 | Fresh |
+| More than 5, up to 10 | Recovering |
+| More than 10 | Fatigued |
+
+*Origin: Vendor, [Tonal's article on active recovery](https://tonal.com/blogs/all/active-recovery-features), which gives these as approximate.*
+
+**Counting sets.** A workout with recorded sets counts them as they are, warm-up sets too. Each set counts as one whole set for every muscle its movement works. If none of its movements names a muscle Baseline knows, the workout is estimated like the ones below.
+
+**Turning other workouts into sets.** A run or a class has no sets, so Baseline gives it points, and 10 points make one set. It uses the first of these that it can:
+
+1. **Effort reported by the source.** In practice this is Peloton's Strive Score. A workout equal to your usual one gets 60 points, one with twice the effort gets 120, and so on. "Usual" is the median (the middle value) of that source's workouts in the 180 days before. It needs at least 5 of them.
+2. **Heart rate.** This needs your max heart rate or birthday, and samples recorded with the workout itself. Each sample stands for an equal share of the workout. Each minute earns points by its share of max heart rate:
+
+   | Share of max heart rate | Points a minute |
+   | --- | --- |
+   | Under 50% | 0 |
+   | 50% to under 60% | 1 |
+   | 60% to under 70% | 2 |
+   | 70% to under 80% | 3 |
+   | 80% to under 90% | 4 |
+   | 90% or more | 5 |
+
+3. **Length.** 60 points for every 30 minutes. Oura marks workouts easy, moderate or hard: easy earns half, hard one and a half times. A workout with no mark counts as moderate, and one with no length counts as 30 minutes.
+
+From a birthday, max heart rate here is 220 minus your age, a common but approximate formula.
+
+*Origin: Draft. 220 minus age is Published: it is the older formula that [Tanaka and others (2001)](https://pubmed.ncbi.nlm.nih.gov/11153730/) set out to improve.*
+
+#### Which muscles a workout works
+
+Baseline uses the first of these that applies:
+
+1. **Recorded sets:** the muscles Tonal lists for each movement.
+2. **Shares the source reported:** Peloton says what share of a class each muscle takes. The workout's sets are split by those shares.
+3. **The title, for strength workouts only:** the muscles its words name (below), in equal shares.
+4. **The activity:** the muscles in the [activity table](#activity-table), in equal shares. An activity that is not in the table loads no muscle, whatever its source reports.
+
+| Words in the title | Muscles |
+| --- | --- |
+| Upper body | Chest, shoulders, back, biceps, triceps, forearms |
+| Lower body, leg, legs | Quads, glutes, hamstrings, calves |
+| Push | Chest, shoulders, triceps |
+| Pull | Back, biceps, forearms |
+| Core | Abs, obliques |
+| Arm, arms | Biceps, triceps, forearms |
+| Barre | Quads, glutes, hamstrings, calves, abs |
+| Full body, total body | All twelve |
+| A muscle's own name | That muscle |
+
+Several matches are combined. Two words are read together first, so "Lower Back" means back. A strength title with no such word loads all twelve muscles.
+
+*Origin: the sets and shares are Vendor, unofficial. The word list is Baseline's choice, checked against Peloton's class titles. The activity table is a Draft.*
+
+### Cardio effort
+
+Effort is Baseline's own score for how hard a workout was, from your heart rate and its length. Longer and harder both raise it, and hard minutes count for much more than easy ones. It is an estimate, not a vendor's score. The same score appears here, on the Cardio page and in the workout window.
+
+Only cardio and strength workouts are scored.
+
+**The score, step by step:**
+
+1. For each heart rate sample, find how far it sits between your resting heart rate (0) and your max heart rate (1). Call this *reserve*. It never goes below 0 or above 1.
+2. Take 0.1425 off the reserve, so very light effort counts nothing.
+3. Multiply by a factor that rises steeply with the reserve, and by the minutes the sample lasted.
+4. Add up all samples, then scale the total.
+
+Written out:
+
+> reserve = (heart rate − resting) ÷ (max − resting)
+>
+> effort = 0.9558 × ( sum of: minutes × (reserve − 0.1425, never below 0) × e^(2.1071 × reserve) ) ^ 0.8994
+
+A made-up example: resting 60, max 180, and 30 minutes at a steady 132 with a sample every few seconds. The reserve is 0.6 and the effort is about 31.
+
+*Origin: Fitted by the owner.*
+
+**What goes into it:**
+
+- **How long a sample lasts.** Until the next sample, but at most 60 seconds, and never past the end of the workout. Samples far apart therefore cover only part of a workout, and it scores lower. *Origin: Draft.*
+- **Resting heart rate.** The median of your last 14 daily readings up to the day of the workout, or 60 if there are none. *Origin: part of the formula Fitted by the owner.*
+- **Max heart rate.** The number set in [Settings](#max-heart-rate-or-birthday). With a birthday instead, it is 208 − 0.7 × your age on that day. *Origin: Published, [Tanaka and others, 2001](https://pubmed.ncbi.nlm.nih.gov/11153730/). It is an average across people, so your own maximum can differ.*
+- **Workouts without heart rate of their own.** With Oura connected, they take the samples Oura recorded through the day between the workout's start and end. The average heart rate comes from those samples too, if the workout had none. *Origin: Baseline's choice.*
+
+**Strength without enough heart rate, marked "Est."** If the samples cover less than half of a strength workout, or no heart rate score can be made, its effort is estimated from its length: 0.56 × minutes + 2.7. A made-up 40-minute workout would get about 25. *Origin: Fitted by the owner.*
+
+**Not scored.** Cardio without heart rate gets a dash, never a zero or a guess. So does cardio when no max heart rate or birthday is set, and the card then asks for one. A max heart rate that is not above your resting one cannot give a score either.
+
+**The weekly chart** adds up the week's cardio and strength scores. It starts at the first week with a score, and shows every week with a day in the range.
+
+- **Your usual range** is the middle half (25th to 75th percentile) of the 12 weeks before. Weeks without workouts count as zero. There is no range until 12 weeks have passed.
+- A week is **above** or **below** your usual range only when it is past an end. Exactly on the end is within.
+- **"So far"** marks the current week. It is still adding up, so it is not called above, within or below.
+
+*Origin: the usual range is a Draft. The rest is Baseline's choice.*
+
+## Strength
+
+### Strength scores
+
+Overall, upper body, lower body and core are Tonal's own scores. Each day keeps its last one. The large figure is the latest score ever recorded, even when it is older than the chosen range. The change follows [the date filter's rule](#the-date-filter).
+
+*Origin: Vendor, unofficial.*
+
+### Sessions, training time and volume
+
+These cover every connected source's counted strength workouts in the range, not only Tonal's. Training time adds up their durations. Volume adds up the volume of those that report one. A strength class titled as a warm-up or cool-down is not a strength workout here: it has [a type of its own](#workout-types-and-excluded-workouts).
+
+*Origin: the figures are Vendor. What is counted is Baseline's choice.*
+
+### Set weight and volume
+
+- **A set's weight** is Tonal's average weight on one cable. A two-handed movement is not doubled.
+- **A set's volume** is Tonal's figure for the weight moved on the machine. If that is missing, it is Tonal's other volume figure for the set. It is never worked out as weight × reps, because the weight is for one cable.
+- **A workout's volume** is Tonal's own total for the workout. It can differ from the sets added up.
+- Tonal reports pounds, which Baseline converts to kilograms to store. A weight, volume or one-rep max of zero on a set means "no value".
+
+*Origin: Vendor, unofficial.*
+
+### Muscles
+
+Each muscle's time and volume in the range, from the same workouts as the totals above.
+
+**Workouts with recorded sets.** The first muscle Tonal lists for a movement gets all of a set's time and volume. Every other muscle listed gets **half**. Two names for the same muscle are credited once. A made-up example: a 40-second set that lists chest, then triceps, gives chest 40 seconds and triceps 20.
+
+- Time is the time Tonal recorded for each set, so rest between sets does not count. Tonal's "Rest" entries and sets with no recorded time add none.
+- Warm-up sets count.
+- A movement with no muscle listed adds nothing to any muscle.
+
+**Workouts without recorded sets**, such as a Peloton strength class. The workout's whole length is spread over its muscles, by [the shares, title or activity](#which-muscles-a-workout-works). They add no volume.
+
+**The percent** is a muscle's share of all muscles' time added together. Because of the half credits, that sum is not the same as the training time above it.
+
+**The mark on the volume bar** is the muscle's volume in the period of the same length just before. All time has none.
+
+A muscle name that Baseline does not know, or that you chose to ignore, keeps a row of its own under the source's name here, so no training disappears.
+
+*Origin: time and volume are Vendor, unofficial. The half credit and the rest are Baseline's choice.*
+
+### Movements, personal bests and trends
+
+This list comes from Tonal's sets.
+
+- **Est. 1RM** (estimated one-rep max) is Tonal's estimate of the most you could lift once. It is used if any set of the movement has one. Its unit is unconfirmed; Baseline reads it as pounds.
+- **Heaviest** is used for a movement with no such estimate. It is the highest set weight, [on one cable](#set-weight-and-volume).
+- **The best** is the highest value ever, on the first day it was reached. Matching it later does not move the date.
+- **The chart** has one point per workout, the highest value in that workout. **Range** is the lowest and highest point in the chosen dates. **Change** is the last point minus the first, and needs two workouts.
+
+Warm-up sets count. The list and the bests use **every Tonal set ever stored**, including workouts of an unticked type, workouts shorter than your minimum, and workouts since deleted in Tonal.
+
+*Origin: the values are Vendor, unofficial. How the best and the change are picked is Baseline's choice.*
+
+### Sets by effort and "Room to push"
+
+Tonal estimates how many more reps you could have done in each set (reps in reserve). Over the last 30 days, today included:
+
+| Reps left | Effort |
+| --- | --- |
+| 4 or more | Easy |
+| 1 to less than 4 | Optimal |
+| Less than 1 | Max |
+
+**Room to push** appears when 60% or more of a movement's sets were easy.
+
+Warm-up sets and sets without an estimate are left out here. Workouts deleted in Tonal are left out too, but unticked types and short workouts are not.
+
+*Origin: the reps left are Vendor, unofficial. The effort bands and the 30 days are Baseline's choice. The 60% is a Draft.*
+
+## Cardio
+
+The workout figures on this page count cardio workouts only. The one exception is [cardio effort](#cardio-effort), which includes strength while the type filter is on All.
+
+### Type filter
+
+**Run** is running and treadmill running. **Walk** is walking and hiking. **Ride** is cycling, indoor cycling and mountain biking. Other cardio, such as rowing, shows only under All.
+
+A type narrows every workout figure on the page, including the weekly effort and its usual range. It does not change resting heart rate or the body signals.
+
+*Origin: Baseline's choice.*
+
+### Headline figures
+
+- **Time**, **Distance** and **Output** are totals, and **Workouts** is a count. Output leaves out a workout whose average power would be more than 600 watts, which no person can hold.
+- **Avg heart rate** is the plain average of the workouts' own averages. A long workout counts the same as a short one.
+- **Resting heart rate** is the average of the daily readings in the range, from one source, chosen as for [the tiles](#score-and-body-tiles).
+
+*Origin: the figures are Vendor. The averages are Baseline's choice. The 600 watts are a Draft.*
+
+### Fitness trend
+
+A line for each kind of cardio workout:
+
+- **Per heartbeat:** output divided by average heart rate. More output for the same heart rate suggests better fitness.
+- **Output:** total output in kilojoules.
+- **Pace:** time divided by distance. Lower is faster.
+
+A line needs at least 3 workouts in the range that have what the measure needs. The range is cut into 7-day steps from its first day (for all time, from the first cardio workout). Each point is the average of a step's workouts, and steps without one are skipped. Points show the percent change from the line's first point.
+
+Values that no person can produce are left out: average power over 600 watts, speed over 20 metres a second, or, for "Per heartbeat", an average heart rate under 30 or over 230.
+
+*Origin: Draft.*
+
+### Distance this year
+
+The distance of your cardio workouts added up from January 1 to today, beside last year's up to the same date. Last year's line appears only if it had any distance by then. A February 29 workout last year is counted from March 1.
+
+*Origin: the distances are Vendor. The comparison is Baseline's choice.*
+
+### Heart rate zones
+
+Time spent in five zones, by share of max heart rate:
+
+| Zone | Share of max heart rate |
+| --- | --- |
+| 1 | Under 65% |
+| 2 | 65% to under 75% |
+| 3 | 75% to under 85% |
+| 4 | 85% to under 95% |
+| 5 | 95% or more |
+
+*Origin: Vendor, [Peloton's published zones](https://www.onepeloton.com/blog/strive-score).*
+
+- **Max heart rate** is the number in Settings. With a birthday instead, it is 220 minus your age on the day of the workout. That is approximate, and it is **not** the formula the effort score uses. *Origin: Published, the older formula discussed by [Tanaka and others, 2001](https://pubmed.ncbi.nlm.nih.gov/11153730/).*
+- **Each sample** counts until the next one, at most 60 seconds, as for effort. *Origin: Draft.*
+- **Workouts without heart rate of their own** use Oura's samples from through the day, as for effort.
+- **"Without heart rate"** is the workout time that no sample covers: a whole workout without samples, the time before the first sample, and long gaps between samples.
+- **Percentages** are of the time in zones, not of the whole workout.
+- With no max heart rate or birthday set, the card asks for one.
+
+### Body signals
+
+Resting heart rate and heart rate variability (HRV) come from Oura's long sleep: its lowest heart rate and its average HRV. With several long sleeps on one day, the longest is used. Naps are not.
+
+- **The line and the large figure** are a 28-day average: each day's reading averaged with those of the 27 days before it. Days without a reading are skipped. The large figure is the latest average, even when it is older than the chosen range.
+- **The band is your usual range:** the middle half (25th to 75th percentile) of the single-day readings in the 60 days before that day. It needs at least 30 readings.
+- **VO2 max** is the source's latest value as sent, and appears only once a source has sent one.
+
+Each day uses the highest source in [Measure sources](#measure-sources) that has a reading that day.
+
+*Origin: the readings are Vendor. The 28 days, 60 days, 30 readings and middle half are Drafts.*
+
+## Body
+
+Weight, body fat, muscle mass and bone mass, as your scale sent them.
+
+- **Each day's value** is the newest reading of that day, from the highest source in Measure sources that has one that day.
+- **The large figure** is the latest reading ever, even when it is older than the chosen range.
+- **The line under it** gives the number of days with a reading, the lowest and the highest, all within the range.
+- **The change** follows [the date filter's rule](#the-date-filter).
+
+*Origin: the readings are Vendor. The rest is Baseline's choice.*
+
+## Workout History
+
+The list shows every workout that started in the chosen range, newest first. That includes [unticked types](#workout-types-and-excluded-workouts), marked Excluded. The source filter shows every workout that source recorded, even when another source names it.
+
+A **custom** mark means Tonal's workout type is not one of its catalogue types. The exercise count is the number of different movements Tonal lists.
+
+### Where a workout's own figures come from
+
+- **Duration** is the time from start to end. For a Peloton class it is the time you were in it, not the length of the class. Tonal's stated length is used only when it gives no end time.
+- **Average heart rate** is the source's own. When Oura sends none with a workout, it is the average of Oura's samples during it.
+- **Calories** and **distance** are the source's own. Tonal supplies neither, nor heart rate.
+- **Output** is Peloton's total work, in kilojoules.
+
+*Origin: Vendor (Tonal's and Peloton's unofficial).*
+
+### The workout window
+
+- **Effort** is [Baseline's score](#cardio-effort). It is not the vendor's.
+- **Each figure** names the source it came from, with the other sources' own figures beside it.
+- **Heart rate zones** appear for cardio, by [the Cardio page's rule](#heart-rate-zones).
+- **Tonal workouts:** "#2 of 5" is this session's place among all your sessions of the same Tonal workout. "vs last time" compares its volume with the session before. Both use every such session Tonal still lists, even unticked or short ones. The sets, reps and exercises include warm-ups and any "Rest" Tonal lists. Range of motion, peak power and work are shown as sent, without a unit, because Tonal does not say what it is.
+- **Peloton workouts:** the average and peak above each chart come from the points on that chart. A metric needs at least two points. A heart rate of zero is treated as no reading. For the other metrics, zero is real, such as coasting.
+
+*Origin: the figures are Vendor, unofficial. Effort and zones are as described in their sections.*
+
+### Records that are ignored
+
+These appear nowhere in Workout History, and in no total:
+
+1. **Deleted at the source.** Baseline checks each source's full list about once a day. Deleted readings, such as a sleep or a weight, leave their figures the same way, but one older than about a month in Withings can take longer to go.
+2. **Shorter than the minimum** in [Settings](#minimum-workout-length), 3 minutes unless you change it.
+3. **A class you backed out of and restarted.** It ran for less than half the class's planned length, and the same source started a class of the same name no later than 15 minutes after it ended.
+
+Peloton workouts that Peloton does not mark as complete are not read at all.
+
+The exceptions are Tonal's [movements and bests](#movements-personal-bests-and-trends) and [sets by effort](#sets-by-effort-and-room-to-push).
+
+*Origin: the half and the 15 minutes are Drafts. The rest is Baseline's choice.*
+
+### Duplicate records from one source
+
+Two records from the same source are copies of one session when their starts are within 60 seconds of each other and so are their ends.
+
+Peloton can also hold a copy it imported from another app. A copy with no such match joins the Peloton original it overlaps most, if the overlap is at least half of the shorter one.
+
+One record is kept: an original before an imported copy, then the one with more figures, then the longer, then the earlier. Figures it lacks are filled in from the others.
+
+*Origin: Draft.*
+
+### One session, two sources
+
+When two sources record the same session, Baseline merges them into one workout, so nothing is counted twice. Records from different sources merge when either is true:
+
+- They overlap by at least **half of the shorter one** and are the same type of workout. For the type Other, the activity's name must match too.
+- One is an imported copy, and both the starts and the ends are within **5 seconds**. The type does not matter then.
+
+A merged workout never holds two records from one source. Sessions done back to back do not overlap, so they stay apart.
+
+**Which record supplies what:**
+
+- An original always beats an imported copy, whatever the order in Settings.
+- After that, each figure comes from the highest source in [Measure sources](#measure-sources) that has it. One workout can take its duration from Peloton and its heart rate from Oura.
+- Workout name has its own row in Measure sources. The highest source in it supplies the name, the start time, the type and any muscle shares.
+
+**By hand.** The workout window can merge a workout with one from another source that starts within 12 hours of it, or split a merged one. Your choice always wins over these rules, and later syncs keep it.
+
+No record is ever changed or deleted by merging.
+
+*Origin: the overlap, 5 seconds and 12 hours are Drafts. The rest is Baseline's choice.*
+
+## Settings
+
+### Measure sources
+
+This decides which source wins when two or more report the same thing. A measure is listed only when at least two connected sources have it. You can change any order. These are the defaults:
+
+| Measure | Default order |
+| --- | --- |
+| Weight, body fat, muscle mass, bone mass | Withings |
+| Sleep score | Oura, Withings |
+| Readiness, activity score | Oura (the only source) |
+| Steps | Oura, Withings |
+| Resting heart rate, HRV, VO2 max | Oura (the only source) |
+| Heart rate in a workout | Oura, Peloton |
+| Calories in a workout | Peloton, Oura |
+| Workout duration | Tonal, Peloton, Oura |
+| Distance | Peloton, Oura |
+| Output | Peloton (the only source) |
+| Effort reported by a source (used only for [muscle load](#muscle-load)) | Peloton (the only source) |
+| Volume | Tonal (the only source) |
+| Workout name | Tonal, Peloton, Oura |
+| Strength score | Tonal (the only source) |
+
+The order is used in two ways. The Overview's tiles and the Cardio page's resting heart rate average take [one source for the whole figure](#score-and-body-tiles). Body, Body signals and the resting heart rate behind the effort score choose day by day. In a merged workout, [originals come before imported copies](#one-session-two-sources) whatever the order.
+
+Steps can be ordered, but no screen shows them yet. When Withings has several devices on one day, the highest count is used, never the sum. Withings' workouts are stored but not shown.
+
+A disconnected source's data is hidden, not deleted. It returns when you reconnect.
+
+*Origin: Draft.*
+
+### Workout types and excluded workouts
+
+Unticking a type takes its workouts out of every total and chart, except Tonal's [movements and bests](#movements-personal-bests-and-trends) and [sets by effort](#sets-by-effort-and-room-to-push). They stay in Workout History, marked Excluded. Ticking it again brings them back. A merged workout follows the type of the record that names it.
+
+A type seen for the first time counts. The one exception is **Warm-up & cool-down**, which starts unticked. It holds every workout whose title says warm up or cool down, whatever the activity.
+
+*Origin: Baseline's choice.*
+
+#### Activity table
+
+The activity's name decides a workout's type, and the muscles it loads when nothing better is known:
+
+| Activity | Type | Muscles |
+| --- | --- | --- |
+| Strength, strength training, weightlifting, weights, functional training, cross training, CrossFit, bodyweight | Strength | All twelve |
+| Running, treadmill running, walking, hiking, stair climbing, StairMaster, elliptical | Cardio | Quads, hamstrings, glutes, calves |
+| Cycling, indoor cycling, mountain biking | Cardio | Quads, glutes, calves |
+| Rowing, Peloton Row and Row bootcamp | Cardio | Back, quads, glutes, hamstrings, biceps |
+| HIIT, Peloton bike bootcamp, circuit and cardio classes | Cardio | Quads, glutes, hamstrings, calves, abs, shoulders |
+| Swimming | Cardio | Shoulders, back, triceps, abs |
+| Cross-country skiing | Cardio | Quads, glutes, hamstrings, back, triceps, abs |
+| Dancing | Cardio | Quads, glutes, calves |
+| Boxing | Cardio | Shoulders, chest, triceps, abs, obliques, calves |
+| Jumping rope | Cardio | Calves, quads, shoulders, forearms |
+| Anything else | Other | None |
+
+*Origin: Draft.*
+
+### Minimum workout length
+
+Workouts shorter than this, from start to end, are [ignored](#records-that-are-ignored). The default is 3 minutes. You can set 0 to 60, and 0 keeps every workout.
+
+*Origin: Baseline's choice.*
+
+### Max heart rate or birthday
+
+You can enter your max heart rate (100 to 230) or your birthday. A number is used as it is everywhere. A birthday gives your age in whole years on the day of each workout, and then two different formulas apply: [208 − 0.7 × age for effort, and 220 − age for zones and muscle load](#rules-that-look-alike).
+
+With neither, there are no heart rate zones, cardio gets no effort score, and strength effort is estimated from length.
+
+*Origin: the 100 to 230 limits are Baseline's choice. The formulas are Published, as linked in their sections.*
+
+### Muscle names
+
+Each source has its own names for muscles. Baseline reads them all as Tonal's twelve: chest, shoulders, biceps, triceps, forearms, abs, obliques, quads, back, glutes, hamstrings and calves. Spelling, capitals and spaces do not matter. Besides obvious short forms such as "quad" or "pecs":
+
+| Name | Counts as |
+| --- | --- |
+| Delts, deltoids | Shoulders |
+| Core, abdominals | Abs |
+| Traps, trapezius, lats, latissimus dorsi, rhomboids, and upper, mid, lower or low back | Back |
+| Hips, adductors, abductors, inner thighs | Glutes |
+
+You can move any name to another muscle, or ignore it, and past workouts follow. A name that is new to Baseline is not counted in muscle load until you choose a muscle for it. The Strength page [keeps a row for it](#muscles) instead.
+
+"Core" is read differently in a workout's title, where it means abs and obliques.
+
+*Origin: Baseline's choice.*
+
+### Units and rounding
+
+Figures are stored in metric units and converted only for display. Rounding happens at the end. The one figure decided by a rounded number is the heatmap's shade.
+
+- Choosing **lb** shows distances in miles. Choosing **kg** shows kilometres. The default is lb.
+- 1 kg is 2.20462262 lb, and 1 mile is 1,609.344 metres.
+- Weights have one decimal. A headline total from 1,000 up is shortened, such as "145K".
+- Training time is in hours to one decimal. Single workouts, and a muscle's time under an hour, are in whole minutes.
+- Distances have two decimals, and VO2 max has one. Scores, effort, output, calories and heart rate are whole numbers.
+
+*Origin: the conversion factors are standard definitions. The rounding is Baseline's choice.*
+
+## Rules that look alike
+
+Some figures sound the same but follow different rules:
+
+| What | Here | There |
+| --- | --- | --- |
+| Max heart rate from a birthday | Effort score: 208 − 0.7 × age | Heart rate zones and muscle load: 220 − age |
+| Heart rate bands | Heart rate zones: 65, 75, 85 and 95% of max | Muscle load: 50, 60, 70, 80 and 90% of max |
+| Time a heart rate sample stands for | Effort and zones: until the next sample, at most 60 seconds | Muscle load: an equal share of the workout |
+| Heart rate borrowed from Oura's day | Effort and zones: yes | Muscle load: no |
+| Credit for a set's muscles | Strength page: the first muscle in full, the others half | Muscle load: a full set for each muscle |
+| "Effort" | Effort score: Baseline's own | Muscle load: the source's own, compared with your usual |
+| Usual range | Weekly effort: the 12 weeks before | Body signals: the 60 days before |
+| Choosing a source | Overview tiles: one source for the whole figure | Body and Body signals: day by day |
+| No reading in the range | Overview tiles: a dash | Strength scores, Body and Body signals: the last value |
