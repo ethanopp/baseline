@@ -11,6 +11,7 @@ import { movementList, movementProgress } from './movements';
 import { muscleMap } from './muscles';
 import { kpiTiles } from './overview';
 import { CONNECTED, seedOverview } from './overview.fixture';
+import { DEFAULT_RANGE } from './ranges';
 import { strengthPage } from './strength';
 import { HISTORY_PAGE, workoutHistory } from './workouts';
 
@@ -26,7 +27,8 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
   dirs.push(dir);
   const db = openDb(dir);
   seedOverview(db);
-  const [latest, last30] = kpiTiles(db, CONNECTED, NOW);
+  const { sections } = kpiTiles(db, CONNECTED, NOW);
+  const [latest, totals] = sections['30d'];
   expect(latest?.tiles.map((t) => t.id)).toEqual([
     'sleepScore',
     'readiness',
@@ -37,8 +39,8 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
     'boneMass',
     'strengthScore',
   ]);
-  expect(last30?.tiles.map((t) => t.id)).toEqual(['workouts', 'trainingTime', 'volume']);
-  for (const t of [...(latest?.tiles ?? []), ...(last30?.tiles ?? [])]) {
+  expect(totals?.tiles.map((t) => t.id)).toEqual(['workouts', 'trainingTime', 'volume']);
+  for (const t of [...(latest?.tiles ?? []), ...(totals?.tiles ?? [])]) {
     expect([t.id, t.value !== null, t.change !== null]).toEqual([t.id, true, true]);
   }
   expect(muscleMap(db, CONNECTED, NOW)?.reading).toMatchObject({ state: 'used', levels: 'mixed' });
@@ -60,7 +62,7 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
   for (const m of strength.muscles['90d'].rows) expect([m.key, m.scores.length, m.volumeKg !== null]).toEqual([m.key, 1, true]);
   expect(effortByMovement(db, CONNECTED, NOW)?.movements).toHaveLength(40);
 
-  const history = workoutHistory(db, CONNECTED, NOW, { type: null, source: null, limit: HISTORY_PAGE });
+  const history = workoutHistory(db, CONNECTED, NOW, { type: null, source: null, range: DEFAULT_RANGE, limit: HISTORY_PAGE });
   expect([history.workouts.length, history.more]).toEqual([HISTORY_PAGE, true]);
   db.close();
 });

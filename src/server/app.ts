@@ -12,7 +12,8 @@ import { weekly } from './analytics/weekly';
 import { connectedWorkoutTypes, workoutKinds } from './analytics/workout-records';
 import { mergeWorkoutsByHand, parseHistoryQuery, splitWorkout, workoutDetail, workoutHistory } from './analytics/workouts';
 import { effortByMovement } from './analytics/effort-by-movement';
-import { movementList, movementProgress, parseMovementRange } from './analytics/movements';
+import { movementList, movementProgress } from './analytics/movements';
+import { parseRange } from './analytics/ranges';
 import { latestDaily, measureSourcesSection, parseOrder, resolvedWeights } from './analytics/measures';
 import { parseSettingsPatch, readSettings, writeSettings } from './settings';
 import { ADAPTERS, SOURCES, type SourceContext, type SourceId, sourceStatuses } from './sources';
@@ -149,9 +150,14 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   // The Overview's muscle load map, from stored records only; JSON null when no connected source has workouts with muscles.
   app.get('/api/muscles', (c) => c.json(muscleMap(db, connectedIds(), ctx.now())));
 
-  // Workout History: the connected sources' newest workouts, optionally of one type or one source.
+  // Workout History: the connected sources' newest workouts in a range, optionally of one type or one source.
   app.get('/api/workouts', (c) => {
-    const q = parseHistoryQuery({ type: c.req.query('type'), source: c.req.query('source'), pages: c.req.query('pages') });
+    const q = parseHistoryQuery({
+      type: c.req.query('type'),
+      source: c.req.query('source'),
+      range: c.req.query('range'),
+      pages: c.req.query('pages'),
+    });
     if (!q.ok) return c.json({ error: q.error }, 400);
     return c.json(workoutHistory(db, connectedIds(), ctx.now(), q));
   });
@@ -177,7 +183,7 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   // Effort by movement over its window (effort-zones.ts); JSON null when there is nothing to show.
   app.get('/api/effort-by-movement', (c) => c.json(effortByMovement(db, connectedIds(), ctx.now())));
   app.get('/api/movements/:id', (c) => {
-    const q = parseMovementRange(c.req.query('range'));
+    const q = parseRange(c.req.query('range'));
     if (!q.ok) return c.json({ error: q.error }, 400);
     const progress = movementProgress(db, connectedIds(), c.req.param('id'), ctx.now(), q.range);
     return progress ? c.json(progress) : c.notFound();

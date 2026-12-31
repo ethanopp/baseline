@@ -74,7 +74,7 @@ function weeksOf(days: ActivityDay[]): ActivityDay[][] {
 
 /**
  * The trailing 52 weeks of training, one square per day shaded by its minutes, with `figures` (the
- * Overview gives the last 30 days' tiles) beside the grid, or above it when the card is narrow.
+ * Overview gives the workout totals) beside the grid, or above it when the card is narrow.
  * Choosing a day with a workout that has a sheet opens it (`onOpenDay`), paging through that day's
  * workouts (`dayPages`); a day without one opens nothing. On a card narrower than the 52 weeks it
  * scrolls, kept at the newest week (`pinNewest`), and the weekday labels stay at the card's left

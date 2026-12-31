@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { daysBetween, localDate, placeWorkouts } from '../db';
+import { atMidnight, daysBetween, localDate, placeWorkouts } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { type PerformanceMetric, storedPerformance } from '../sources/peloton';
 import { displayName, kindLabel, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
@@ -9,6 +9,7 @@ import { type FigureColumn, type Member, type MergedWorkout, RESOLVED, type Reso
 import { MERGE_RULES } from './merge-rules';
 import { measureLabel } from './measures';
 import { workoutSources } from './overview';
+import { parseRange, type RangeId, rangeSince } from './ranges';
 import { type TonalSection, tonalSection } from './tonal-workout';
 import { mergedWorkoutList, mergedWorkouts } from './workout-records';
 
@@ -116,21 +117,26 @@ type Row = {
 } & { [C in `${ResolvedColumn}_source`]: SourceId | null };
 
 /**
- * The newest `limit` merged workouts of the connected sources, optionally of one type or one that
- * a source recorded, each marked when its kind is excluded (never left out). Reads only the merged
- * common workout records and the type stored with them, so every source appears the same way.
+ * The newest `limit` merged workouts of the connected sources whose server-local day is in `range`,
+ * optionally of one type or one that a source recorded, each marked when its kind is excluded
+ * (never left out). Reads only the merged common workout records and the type stored with them, so
+ * every source appears the same way.
  */
 export function workoutHistory(
   db: Database,
   connected: readonly SourceId[],
   now: Date,
-  opts: { type: WorkoutType | null; source: SourceId | null; limit: number },
+  opts: { type: WorkoutType | null; source: SourceId | null; range: RangeId; limit: number },
 ): WorkoutHistory {
   const w = mergedWorkouts(db, connected);
+  const today = localDate(now);
+  const since = rangeSince(today, opts.range);
   // A source filter keeps every workout that source recorded, whichever member leads.
   const filters = [
     ['workout_type = ?', opts.type],
     [`EXISTS (SELECT 1 FROM json_each(w.members) m WHERE json_extract(m.value, '$.source') = ?)`, opts.source],
+    // Every source stores the start as toISOString writes it, so comparing the text compares the instants.
+    ['started_at >= ?', since === null ? null : atMidnight(since).toISOString()],
   ].filter((f): f is [string, string] => f[1] !== null);
   const where = filters.length ? `WHERE ${filters.map(([condition]) => condition).join(' AND ')}` : '';
   const params: (string | number)[] = [...w.params, ...filters.map(([, value]) => value), opts.limit + 1];
@@ -145,7 +151,6 @@ export function workoutHistory(
        LIMIT ?`,
     )
     .all(...params);
-  const today = localDate(now);
   const sourceIds = workoutSources(db, connected);
   const opens = opensSheet(db, connected);
   const workouts = rows.slice(0, opts.limit).map((r): HistoryWorkout => {
@@ -176,22 +181,25 @@ export function workoutHistory(
 }
 
 export type HistoryQuery =
-  | { ok: true; type: WorkoutType | null; source: SourceId | null; limit: number }
+  | { ok: true; type: WorkoutType | null; source: SourceId | null; range: RangeId; limit: number }
   | { ok: false; error: string };
 
 /**
- * The list's query string: `type` is one of WORKOUT_TYPES or absent (all); `pages` is how many
- * pages of HISTORY_PAGE to show, a positive whole number, 1 when absent; `source` is a source id or absent (all). The page size lives only
- * here, so the browser asks for pages and never needs to know it.
+ * The list's query string: `type` is one of WORKOUT_TYPES or absent (all); `source` is a source id
+ * or absent (all); `range` is as `parseRange` reads it; `pages` is how many pages of HISTORY_PAGE to
+ * show, a positive whole number, 1 when absent. The page size lives only here, so the browser asks
+ * for pages and never needs to know it.
  */
-export function parseHistoryQuery(q: { type?: string; source?: string; pages?: string }): HistoryQuery {
+export function parseHistoryQuery(q: { type?: string; source?: string; range?: string; pages?: string }): HistoryQuery {
   const type = WORKOUT_TYPES.find((t) => t === q.type) ?? null;
   if (q.type && !type) return { ok: false, error: `Unknown workout type: ${q.type}` };
   const source = SOURCES.find((s) => s.id === q.source)?.id ?? null;
   if (q.source && !source) return { ok: false, error: `Unknown source: ${q.source}` };
+  const range = parseRange(q.range);
+  if (!range.ok) return range;
   const pages = q.pages ? Number(q.pages) : 1;
   if (!Number.isInteger(pages) || pages < 1) return { ok: false, error: `Invalid pages: ${q.pages}` };
-  return { ok: true, type, source, limit: Math.min(pages, HISTORY_MAX_PAGES) * HISTORY_PAGE };
+  return { ok: true, type, source, range: range.range, limit: Math.min(pages, HISTORY_MAX_PAGES) * HISTORY_PAGE };
 }
 
 /**
