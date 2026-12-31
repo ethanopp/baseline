@@ -42,7 +42,10 @@
 // tab row (under it on a phone), makes that row taller, or shows on a page where nothing follows it, or Cardio's type
 // filter is not beside it (above it on a phone); or when
 // a ride's sheet, at 1440x900, 2000x1650 or 390 px, does not show its five heart rate zones, or it or
-// the page scrolls sideways.
+// the page scrolls sideways; or when, at 390x844, any page's own tab is not wholly in view in the tab bar
+// once the page has opened (which must not scroll the page or move the focus), Workout History's after a
+// reload or a change of address, the Overview's after going Back, or Body's when tabs before it come
+// late; or when new data moves a tab bar scrolled by hand.
 // `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -54,6 +57,7 @@ import { seedOverview } from '../src/server/analytics/overview.fixture';
 import { createApp } from '../src/server/app';
 import { openDb } from '../src/server/db';
 import { LARGE_SCREEN, ONE_SCREEN } from '../src/web/layout';
+import { PAGES, type PageId } from '../src/web/pages';
 
 const shots = process.argv.find((a) => a.startsWith('--shots='))?.slice('--shots='.length) ?? null;
 const scratch = mkdtempSync(join(tmpdir(), 'baseline-fit-'));
@@ -1105,6 +1109,76 @@ async function main(): Promise<number> {
     if (sheet.zones !== 5) failures.push(`Peloton sheet ${size}: shows ${sheet.zones} heart rate zones, not 5`);
     if (sheet.over > 0) failures.push(`Peloton sheet ${size}: scrolls sideways by ${sheet.over} px`);
   }
+
+  // On a phone the tab bar shows the open page's whole tab, moving nothing but itself.
+  /** Fails unless the bar, once it has every tab, shows the whole of `view`'s, marked as current. */
+  const tabInView = async (name: string, view: PageId) => {
+    // A page can count as loaded before all its tabs exist.
+    await until(page, `the tab of ${name}`, `document.querySelectorAll('.tab').length === ${PAGES.length} && !!document.querySelector('.tab[href="#${view}"][aria-current]')`);
+    const r = await page.evaluate<{ left: number; right: number; bar: number; scrolled: number; page: string; focus: string }>(`(() => {
+      const bar = document.querySelector('.tabs');
+      const b = bar.getBoundingClientRect();
+      const t = bar.querySelector('[aria-current]').getBoundingClientRect();
+      return { left: t.left - b.left, right: t.right - b.left, bar: b.width, scrolled: bar.scrollLeft, page: scrollX + ',' + scrollY, focus: document.activeElement.tagName };
+    })()`);
+    lines.push(`${name.padEnd(30)} tab at ${r.left.toFixed(1)} to ${r.right.toFixed(1)} of the bar's ${r.bar} px, scrolled ${r.scrolled}`);
+    if (r.left < -0.5 || r.right > r.bar + 0.5) failures.push(`${name}: its tab is not wholly in view (${r.left.toFixed(1)} to ${r.right.toFixed(1)} of ${r.bar} px)`);
+    return r;
+  };
+  /** Loads the page afresh: from a blank one, as a new address alone does not load it again. */
+  const openAfresh = async (view: PageId) => {
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await open(view, 390, 844, true, fullUrl);
+  };
+  for (const { id, label } of PAGES) {
+    const name = `${label} 390x844 tab`;
+    await openAfresh(id);
+    const r = await tabInView(name, id);
+    await windowShot(`${id}-390x844-tab`);
+    if (r.page !== '0,0') failures.push(`${name}: loading the page scrolls it to ${r.page}`);
+    if (r.focus !== 'BODY') failures.push(`${name}: loading the page moves the focus to ${r.focus}`);
+  }
+
+  // Still on the last page, Workout History. The mark tells the old document from the reloaded one.
+  await page.evaluate('window.beforeReload = true');
+  await page.send('Page.reload');
+  await until(page, 'Workout History after a reload', `!window.beforeReload && ${LOADED.workouts}`);
+  await tabInView('Workout History reloaded', 'workouts');
+
+  // Scrolled by hand, the bar stays there when the page shows new data.
+  await page.evaluate(`document.querySelector('.tabs').scrollLeft = 0`);
+  await page.evaluate(rangeButton('30 days'));
+  await until(page, 'Workout History in 30 days', NOT_BUSY);
+  await Bun.sleep(200);
+  const byHand = await page.evaluate<number>(`document.querySelector('.tabs').scrollLeft`);
+  lines.push(`${'Tab bar scrolled by hand'.padEnd(30)} to 0, then at ${byHand} with new data`);
+  if (byHand !== 0) failures.push(`Tab bar: scrolled by hand to 0, new data moves it to ${byHand}`);
+
+  await openAfresh('overview');
+  await page.evaluate(`location.hash = 'workouts'`);
+  await tabInView('Overview to Workout History', 'workouts');
+  await page.evaluate('history.back()');
+  await tabInView('Back to Overview', 'overview');
+
+  // The workout types answer late, so Strength's and Cardio's tabs come after Body's and push it along.
+  await page.send('Page.enable');
+  const { identifier } = await page.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+    source: `{
+      const now = window.fetch;
+      window.fetch = async (...args) => {
+        if (String(args[0]?.url ?? args[0]).includes('/api/workout-types')) {
+          await new Promise((ok) => setTimeout(ok, 1500));
+          window.tabsBefore = document.querySelectorAll('.tab').length;
+        }
+        return now(...args);
+      };
+    }`,
+  });
+  await openAfresh('body');
+  await tabInView('Body with late tabs', 'body');
+  const early = await page.evaluate<number | undefined>('window.tabsBefore');
+  if (!early || early >= PAGES.length) failures.push(`Body with late tabs: ${early} tabs before the workout types answered, so late tabs are not checked`);
+  await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
 
   for (const l of lines) console.log(l);
   for (const f of failures) console.log(`FAIL ${f}`);
