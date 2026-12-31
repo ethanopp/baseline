@@ -305,7 +305,7 @@ describe('scores', () => {
   const start = (change: number | null) => ({ change, against: 'start' as const });
   const first = (change: number | null) => ({ change, against: 'first' as const });
 
-  test('a tile per series with readings: the latest and its change over each range', () => {
+  test('a tile per series with readings, with its change over each range', () => {
     const db = tempDb();
     scoreHistory(db);
     const scores = strengthPage(db, ['tonal'], NOW).scores;
@@ -316,8 +316,8 @@ describe('scores', () => {
       [480, 520, null, null],
     ]);
     expect(scores?.tiles).toEqual([
-      { region: 'overall', label: 'Overall', current: 480, change: { '30d': start(9), '90d': start(20), '1y': first(20), all: first(20) } },
-      { region: 'upper', label: 'Upper body', current: 520, change: { '30d': start(4), '90d': first(4), '1y': first(4), all: first(4) } },
+      { region: 'overall', label: 'Overall', change: { '30d': start(9), '90d': start(20), '1y': first(20), all: first(20) } },
+      { region: 'upper', label: 'Upper body', change: { '30d': start(4), '90d': first(4), '1y': first(4), all: first(4) } },
     ]);
   });
 });

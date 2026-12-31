@@ -1,5 +1,5 @@
 import type { CardioSignal, CardioSignals } from '../server/analytics/cardio';
-import type { CardRange, RangeId } from '../server/analytics/ranges';
+import { type CardRange, inRange, type RangeId } from '../server/analytics/ranges';
 import { seriesTone } from './chart';
 import { NOT_FILTERED } from './CardioStrip';
 import { changeSuffix } from './DateFilter';
@@ -8,10 +8,9 @@ import { TrendChart } from './TrendChart';
 
 const whole = (n: number) => String(Math.round(n));
 
-/** A signal's points within the page's range. */
-const shownPoints = (s: CardioSignal, { since }: CardRange) => (since === null ? s.points : s.points.filter((p) => p.day >= since));
-
 function SignalBlock({ s, range }: { s: CardioSignal; range: CardRange }) {
+  const points = inRange(s.points, range.since);
+  const latest = points.at(-1);
   const { change, against } = s.change[range.id];
   return (
     <section className="body-card" aria-label={s.label}>
@@ -21,13 +20,13 @@ function SignalBlock({ s, range }: { s: CardioSignal; range: CardRange }) {
       </div>
       <div className="kpi">
         <p className="kpi-value">
-          {Math.round(s.latest)}
-          <span className="unit"> {s.unit}</span>
+          {latest ? whole(latest.value) : '—'}
+          {latest && <span className="unit"> {s.unit}</span>}
         </p>
         <p className={changeTone(change, s.tone)}>{formatChange(change, changeSuffix(range, against))}</p>
       </div>
       <TrendChart
-        lines={[{ key: s.id, label: s.label, tone: seriesTone(0), points: shownPoints(s, range) }]}
+        lines={[{ key: s.id, label: s.label, tone: seriesTone(0), points }]}
         label={`${s.label} 4-week average over ${range.label.toLowerCase()}`}
         format={whole}
         valueText={(n) => `${whole(n)} ${s.unit}`}
@@ -47,7 +46,8 @@ export function CardioSignalsCard({ data, range: rangeId, unfiltered = false }: 
   const range = data.ranges.find((r) => r.id === rangeId);
   if (!range) return null;
   const vo2 = data.vo2Max;
-  const banded = data.signals.some((s) => shownPoints(s, range).some((p) => p.range));
+  const vo2Latest = vo2 && inRange([vo2.latest], range.since).at(-1);
+  const banded = data.signals.some((s) => inRange(s.points, range.since).some((p) => p.range));
   return (
     <section className="card body-card" aria-label="Body signals">
       <div>
@@ -61,8 +61,8 @@ export function CardioSignalsCard({ data, range: rangeId, unfiltered = false }: 
         <div className="kpi" aria-label="VO2 max">
           <p className="label">VO2 max</p>
           <p className="kpi-value">
-            {vo2.latest.value.toFixed(1)}
-            <span className="unit"> ml/kg/min</span>
+            {vo2Latest ? vo2Latest.value.toFixed(1) : '—'}
+            {vo2Latest && <span className="unit"> ml/kg/min</span>}
           </p>
           <p className={changeTone(vo2.change[range.id].change)}>
             {formatChange(vo2.change[range.id].change, changeSuffix(range, vo2.change[range.id].against))}

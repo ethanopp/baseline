@@ -202,7 +202,7 @@ A made-up example: resting 60, max 180, and 30 minutes at a steady 132 with a sa
 
 ### Strength scores
 
-Overall, upper body, lower body and core are Tonal's own scores. Each day keeps its last one. The large figure is the latest score ever recorded, even when it is older than the chosen range. The change follows [the date filter's rule](#the-date-filter).
+Overall, upper body, lower body and core are Tonal's own scores. Each day keeps its last one. The large figure is the latest score in the chosen range, or a dash when the range has none. The change follows [the date filter's rule](#the-date-filter).
 
 *Origin: Vendor, unofficial.*
 
@@ -335,9 +335,9 @@ Time spent in five zones, by share of max heart rate:
 
 Resting heart rate and heart rate variability (HRV) come from Oura's long sleep: its lowest heart rate and its average HRV. With several long sleeps on one day, the longest is used. Naps are not.
 
-- **The line and the large figure** are a 28-day average: each day's reading averaged with those of the 27 days before it. Days without a reading are skipped. The large figure is the latest average, even when it is older than the chosen range.
+- **The line and the large figure** are a 28-day average: each day's reading averaged with those of the 27 days before it. Days without a reading are skipped. The large figure is the latest average in the chosen range, or a dash when the range has none.
 - **The band is your usual range:** the middle half (25th to 75th percentile) of the single-day readings in the 60 days before that day. It needs at least 30 readings.
-- **VO2 max** is the source's latest value as sent, and appears only once a source has sent one.
+- **VO2 max** is the source's latest value as sent, or a dash when that value is from before the chosen range. It appears only once a source has sent one.
 
 Each day uses the highest source in [Measure sources](#measure-sources) that has a reading that day.
 
@@ -348,7 +348,7 @@ Each day uses the highest source in [Measure sources](#measure-sources) that has
 Weight, body fat, muscle mass and bone mass, as your scale sent them.
 
 - **Each day's value** is the newest reading of that day, from the highest source in Measure sources that has one that day.
-- **The large figure** is the latest reading ever, even when it is older than the chosen range.
+- **The large figure** is the latest reading in the chosen range, or a dash when the range has none.
 - **The line under it** gives the number of days with a reading, the lowest and the highest, all within the range.
 - **The change** follows [the date filter's rule](#the-date-filter).
 
@@ -540,4 +540,3 @@ Some figures sound the same but follow different rules:
 | "Effort" | Effort score: Baseline's own | Muscle load: the source's own, compared with your usual |
 | Usual range | Weekly effort: the 12 weeks before | Body signals: the 60 days before |
 | Choosing a source | Overview tiles: one source for the whole figure | Body and Body signals: day by day |
-| No reading in the range | Overview tiles: a dash | Strength scores, Body and Body signals: the last value |

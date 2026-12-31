@@ -6,7 +6,7 @@ import type { SourceId } from '../sources';
 import { recordKey } from './merge';
 import { estimatedShares, parseShares } from './muscles';
 import { changeOver, type ScoreChange } from './overview';
-import { type CardRange, cardRanges, perRange, previousSince, type RangeId } from './ranges';
+import { type CardRange, cardRanges, inRange, perRange, previousSince, type RangeId } from './ranges';
 import { countedWorkouts } from './workout-records';
 
 /**
@@ -53,8 +53,6 @@ export type ScorePoint = { day: string } & Record<RegionId, number | null>;
 export type ScoreTile = {
   region: RegionId;
   label: string;
-  /** The latest reading. */
-  current: number;
   /** Whole percent per range and what it is against (see changeOver). */
   change: Record<RangeId, ScoreChange>;
 };
@@ -79,10 +77,6 @@ const sumOrNull = (vs: (number | null)[]): number | null => {
   const known = vs.filter((v): v is number => v !== null);
   return known.length ? known.reduce((a, b) => a + b, 0) : null;
 };
-
-/** The rows on or after `since`; every row when it is null. */
-const inRange = <T extends { day: string }>(rows: readonly T[], since: string | null) =>
-  since === null ? rows : rows.filter((r) => r.day >= since);
 
 type StrengthWorkout = {
   day: string;
@@ -260,9 +254,8 @@ function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPa
       const value = p[r.id];
       return value === null ? [] : [{ day: p.day, value }];
     });
-    const latest = readings.at(-1);
-    if (!latest) return [];
-    return [{ region: r.id, label: r.label, current: latest.value, change: perRange(ranges, ({ since }) => changeOver(readings, since)) }];
+    if (readings.length === 0) return [];
+    return [{ region: r.id, label: r.label, change: perRange(ranges, ({ since }) => changeOver(readings, since)) }];
   });
   return { history, tiles };
 }

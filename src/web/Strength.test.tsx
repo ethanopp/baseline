@@ -161,6 +161,17 @@ describe('Strength', () => {
     expect(text(section(render(db, ['tonal'], { range: 'all' }), 'Strength score'))).toContain('Overall 484 ▲ 21% since first reading');
   });
 
+  test('a score with no reading in the range keeps its tile, its value a dash; hiding its line does not change its value', () => {
+    const db = tempDb();
+    upsertDailyScores(db, { source: 'tonal', day: dayAgo(100), strength: 400, strengthUpper: 420, strengthLower: 380, strengthCore: 300 });
+    upsertDailyScores(db, { source: 'tonal', day: dayAgo(40), strength: 440, strengthUpper: 480, strengthLower: 400, strengthCore: 330 });
+    const values = (range: RangeId, shown?: RegionId[]) =>
+      [...section(render(db, ['tonal'], { range, shown }), 'Strength score').matchAll(/<p class="kpi-value">(.*?)<\/p>/g)].map((m) => m[1]);
+    expect(values('30d')).toEqual(['—', '—', '—', '—']);
+    expect(values('90d')).toEqual(['440', '480', '400', '330']);
+    expect(values('90d', ['core'])).toEqual(['440', '480', '400', '330']);
+  });
+
   // Scores 40, 20 and 0 days ago: only the 30 days have one before them.
   test.each([
     ['30d', 'over 30 days'],

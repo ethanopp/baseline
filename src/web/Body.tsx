@@ -1,6 +1,6 @@
 import { type ComponentProps, useState } from 'react';
 import type { BodyMeasure, BodyPage } from '../server/analytics/body';
-import type { CardRange, RangeId } from '../server/analytics/ranges';
+import { type CardRange, inRange, type RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
 import type { ChosenTip } from './ChartTip';
 import { seriesTone } from './chart';
@@ -32,24 +32,22 @@ function summary(m: BodyMeasure, points: { value: number }[], range: CardRange, 
 
 type Points = { day: string; value: number }[];
 
-/** One measure's card. `points` are all its readings, in the person's units; `shown` those in the range. */
+/** One measure's card. `shown` are its readings in the range, in the person's units. */
 function MeasureCard({
   m,
   units,
   range,
-  points,
   shown,
   shared,
 }: {
   m: BodyMeasure;
   units: Units;
   range: CardRange;
-  points: Points;
   shown: Points;
   shared: ComponentProps<typeof TrendChart>['shared'];
 }) {
   const unit = shownUnit(m, units);
-  const latest = points.at(-1);
+  const latest = shown.at(-1);
   return (
     <section className="card body-card" aria-label={m.label}>
       <div className="body-figures">
@@ -60,7 +58,7 @@ function MeasureCard({
         <div className="kpi">
           <p className="kpi-value">
             {latest ? latest.value.toFixed(1) : '—'}
-            <span className="unit"> {unit}</span>
+            {latest && <span className="unit"> {unit}</span>}
           </p>
           <p className={changeTone(m.change[range.id].change, m.tone)}>{changeLine(m, range)}</p>
         </div>
@@ -92,7 +90,7 @@ export function Body({ data, units, range: rangeId }: { data: BodyPage; units: U
   if (!range) return null;
   const cards = data.measures.map((m) => {
     const points = m.points.map((p) => ({ day: p.day, value: shownValue(m, p.value, units) }));
-    return { m, points, shown: points.filter((p) => range.since === null || p.day >= range.since) };
+    return { m, shown: inRange(points, range.since) };
   });
   const shared = { days: daysOf(cards.map((c) => ({ points: c.shown }))), tip };
   return (
