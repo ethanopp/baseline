@@ -7,7 +7,7 @@ import { addDays, openDb, upsertDailyScores, upsertRaw, upsertWorkoutSummary } f
 import { type MaxHeartRate, writeSettings } from '../settings';
 import { EFFORT } from './cardio-effort';
 import { CARDIO_ZONES, HR_SAMPLE_MAX_S } from './cardio-zones';
-import type { RangeId } from './ranges';
+import { cardRanges, RANGES, type RangeId } from './ranges';
 import type { SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
 import {
@@ -22,12 +22,12 @@ import {
   type SignalSeries,
   cardioEffort,
   cardioFigures,
-  cardioLast30Workouts,
   cardioPage,
   heartRateZones,
   metricValue,
   cardioSignalFigures,
   cardioSignals,
+  cardioWorkoutTiles,
   distanceByYear,
   rollingMean,
   statusOf,
@@ -656,7 +656,9 @@ describe('distanceByYear', () => {
 });
 
 describe('heartRateZones', () => {
-  const seconds = (z: ReturnType<typeof heartRateZones>) => z.zones?.map((x) => x.seconds);
+  const zonesOver = (rows: CardioRow[], max: MaxHeartRate | null, range: RangeId = '30d') =>
+    heartRateZones(rows, max, cardRanges(TODAY), TODAY)[range];
+  const seconds = (z: ReturnType<typeof zonesOver>) => z.zones?.map((x) => x.seconds);
 
   test('time split across the five zones; exactly 65% is the second and exactly 95% the fifth', () => {
     const hrSeries: [number, number][] = [
@@ -666,9 +668,9 @@ describe('heartRateZones', () => {
       [180, 170],
       [240, 190],
     ];
-    const z = heartRateZones([row('oura', TODAY, { durationS: 300, hrSeries })], MAX_200, TODAY);
+    const z = zonesOver([row('oura', TODAY, { durationS: 300, hrSeries })], MAX_200);
     expect(z.zones).toEqual(CARDIO_ZONES.map((c) => ({ from: c.from, seconds: 60 })));
-    expect(z).toMatchObject({ since: addDays(TODAY, -29), noHeartRateS: 0, totalS: 300 });
+    expect(z).toMatchObject({ noHeartRateS: 0, totalS: 300 });
   });
 
   test("each workout's zones use the max heart rate of its own day", () => {
@@ -677,8 +679,8 @@ describe('heartRateZones', () => {
       row('oura', '2026-06-01', { durationS: 60, hrSeries: steady(1, 162) }),
       row('oura', '2026-06-12', { durationS: 60, hrSeries: steady(1, 162) }),
     ];
-    expect(seconds(heartRateZones(rows, { kind: 'birthday', date: '1996-06-05' }, TODAY))).toEqual([0, 0, 60, 60, 0]);
-    expect(seconds(heartRateZones(rows, { kind: 'max', bpm: 190 }, TODAY))).toEqual([0, 0, 0, 120, 0]);
+    expect(seconds(zonesOver(rows, { kind: 'birthday', date: '1996-06-05' }))).toEqual([0, 0, 60, 60, 0]);
+    expect(seconds(zonesOver(rows, { kind: 'max', bpm: 190 }))).toEqual([0, 0, 0, 120, 0]);
   });
 
   test('a gap longer than HR_SAMPLE_MAX_S and a sample past the end: the uncovered time is without heart rate', () => {
@@ -687,17 +689,16 @@ describe('heartRateZones', () => {
       [600, 160],
       [700, 190],
     ];
-    const z = heartRateZones([row('oura', TODAY, { durationS: 650, hrSeries })], MAX_200, TODAY);
+    const z = zonesOver([row('oura', TODAY, { durationS: 650, hrSeries })], MAX_200);
     expect(seconds(z)).toEqual([0, 0, HR_SAMPLE_MAX_S + 50, 0, 0]);
     expect(z.noHeartRateS).toBe(650 - HR_SAMPLE_MAX_S - 50);
     expect(z.totalS).toBe(650);
   });
 
   test('a workout without samples is all time without heart rate; one without duration or samples adds nothing', () => {
-    const z = heartRateZones(
+    const z = zonesOver(
       [row('peloton', TODAY, { durationS: 1800 }), row('peloton', TODAY, { durationS: null })],
       MAX_200,
-      TODAY,
     );
     expect(seconds(z)).toEqual([0, 0, 0, 0, 0]);
     expect(z).toMatchObject({ noHeartRateS: 1800, totalS: 1800 });
@@ -705,10 +706,10 @@ describe('heartRateZones', () => {
 
   test('no max heart rate: no zones; sampled workouts are not counted as without heart rate', () => {
     const rows = [row('oura', TODAY, { durationS: 600, hrSeries: steady(10, 150) }), row('peloton', TODAY, { durationS: 1800 })];
-    expect(heartRateZones(rows, null, TODAY)).toEqual({ since: addDays(TODAY, -29), zones: null, noHeartRateS: 1800, totalS: 1800 });
+    expect(zonesOver(rows, null)).toEqual({ zones: null, noHeartRateS: 1800, totalS: 1800 });
   });
 
-  test('only the last 30 days count', () => {
+  test('each range counts its own days, to today', () => {
     const rows = [
       row('oura', TODAY, { durationS: 600, hrSeries: steady(10, 150) }),
       row('oura', TODAY, { kind: 'Walking', durationS: 1200 }),
@@ -716,8 +717,9 @@ describe('heartRateZones', () => {
       row('oura', addDays(TODAY, -30), { durationS: 600, hrSeries: steady(10, 190) }),
       row('oura', addDays(TODAY, 1), { durationS: 600, hrSeries: steady(10, 190) }),
     ];
-    expect(heartRateZones(rows, MAX_200, TODAY)).toMatchObject({ noHeartRateS: 1200, totalS: 1860 });
-    expect(seconds(heartRateZones(rows, MAX_200, TODAY))).toEqual([0, 0, 600, 0, 60]);
+    expect(zonesOver(rows, MAX_200)).toMatchObject({ noHeartRateS: 1200, totalS: 1860 });
+    expect(seconds(zonesOver(rows, MAX_200))).toEqual([0, 0, 600, 0, 60]);
+    for (const range of ['90d', '1y', 'all'] as const) expect(seconds(zonesOver(rows, MAX_200, range))).toEqual([0, 0, 600, 0, 660]);
   });
 });
 
@@ -828,7 +830,7 @@ describe('cardioPage', () => {
 
   test('heart rate zones read the same selection: one merged session once, strength and unticked kinds out', () => {
     const db = fixture();
-    const zones = (connected: SourceId[]) => cardioPage(db, connected, NOW).heartRateZones;
+    const zones = (connected: SourceId[]) => cardioPage(db, connected, NOW).heartRateZones['30d'];
     // No samples in the fixture: every counted minute is without heart rate. Within 30 days: weeks 0..2.
     expect(zones(['oura', 'peloton', 'tonal']).zones).toBeNull();
     expect(zones(['oura', 'peloton', 'tonal']).noHeartRateS).toBe(6 * 1800);
@@ -844,10 +846,11 @@ describe('cardioPage', () => {
   });
 });
 
-describe('cardioLast30Workouts', () => {
+describe('cardioWorkoutTiles', () => {
   // Today and the 29 days before are the current window; the 30 before those, the previous.
-  const tiles = (rows: CardioRow[]) =>
-    Object.fromEntries(cardioLast30Workouts(rows, NOW).map((t) => [t.id, [t.value, t.change]]));
+  const over = (rows: CardioRow[], id: RangeId = '30d') =>
+    cardRanges(TODAY).flatMap((r) => (r.id === id ? cardioWorkoutTiles(rows, r, TODAY) : []));
+  const tiles = (rows: CardioRow[], id?: RangeId) => Object.fromEntries(over(rows, id).map((t) => [t.id, [t.value, t.change]]));
 
   test('each figure over the last 30 days against the 30 before; an impossible output left out; heart rate a mean', () => {
     const rows = [
@@ -865,7 +868,7 @@ describe('cardioLast30Workouts', () => {
       output: [300, -25],
       avgHr: [145, 16],
     });
-    expect(cardioLast30Workouts(rows, NOW).map((t) => [t.id, t.unit, t.tone])).toEqual([
+    expect(over(rows).map((t) => [t.id, t.unit, t.tone])).toEqual([
       ['time', 'seconds', 'normal'],
       ['workouts', 'count', 'normal'],
       ['distance', 'metres', 'normal'],
@@ -873,7 +876,18 @@ describe('cardioLast30Workouts', () => {
       ['avgHr', 'bpm', 'neutral'],
     ]);
     // Two sources in the window: the strip still carries no per-source split.
-    expect(cardioLast30Workouts(rows, NOW).flatMap((t) => t.parts)).toEqual([]);
+    expect(over(rows).flatMap((t) => t.parts)).toEqual([]);
+  });
+
+  test('a longer range adds up more, against as long before; all time everything, against nothing', () => {
+    const rows = [
+      row('peloton', TODAY, { durationS: 600, output: 100, avgHr: 140 }),
+      row('peloton', addDays(TODAY, -89), { durationS: 1200, output: 200, avgHr: 150 }),
+      row('peloton', addDays(TODAY, -90), { durationS: 900, output: 150, avgHr: 130 }),
+      row('peloton', addDays(TODAY, -180), { durationS: 300, output: 50, avgHr: 90 }),
+    ];
+    expect(tiles(rows, '90d')).toEqual({ time: [1800, 100], workouts: [2, 100], distance: [null, null], output: [300, 100], avgHr: [145, 12] });
+    expect(tiles(rows, 'all')).toEqual({ time: [3000, null], workouts: [4, null], distance: [null, null], output: [500, null], avgHr: [127.5, null] });
   });
 
   test('a figure with data only before, or in neither window, is no value and no change; every tile is there', () => {
@@ -885,7 +899,7 @@ describe('cardioLast30Workouts', () => {
   });
 });
 
-describe('cardioPage: the type filter and the last 30 days', () => {
+describe('cardioPage: the type filter and the figures', () => {
   function put(
     db: Database,
     source: SourceId,
@@ -920,7 +934,7 @@ describe('cardioPage: the type filter and the last 30 days', () => {
   }
   /**
    * Three Peloton rides and three Oura walks (with heart rate) in the last three weeks, an Oura
-   * indoor ride (Bike too), a Peloton row and bike bootcamp (in no family) and a Tonal lift;
+   * indoor ride (Ride too), a Peloton row and bike bootcamp (in no family) and a Tonal lift;
    * Oura's and Withings' resting heart rate.
    */
   function fixture(): Database {
@@ -949,28 +963,44 @@ describe('cardioPage: the type filter and the last 30 days', () => {
     const db = fixture();
     const all = cardioPage(db, CONNECTED, NOW);
     const bike = cardioPage(db, CONNECTED, NOW, 'bike');
-    const count = (p: typeof all) => p.last30.workouts.find((t) => t.id === 'workouts')?.value;
-    // Bike is the rides and the indoor ride; the row, the bike bootcamp and the lift are under All only.
-    expect([count(all), count(bike)]).toEqual([9, 4]);
+    const count = (p: typeof all) => RANGES.map((r) => p.figures[r.id].workouts.find((t) => t.id === 'workouts')?.value);
+    // Ride is the rides and the indoor ride; the row, the bike bootcamp and the lift are under All only.
+    expect([count(all), count(bike)]).toEqual([Array(4).fill(9), Array(4).fill(4)]);
     expect([all.types.map((t) => t.key).sort(), bike.types.map((t) => t.key)]).toEqual([['cycling', 'walking'], ['cycling']]);
     const kinds = (p: typeof all) => [...new Set(p.effort?.weeks.flatMap((w) => w.workouts.map((x) => x.kind)))].sort();
     expect(kinds(all)).toEqual(['Strength', 'bike_bootcamp', 'caesar', 'cycling', 'indoorCycling', 'walking']);
     expect(kinds(bike)).toEqual(['cycling', 'indoorCycling']);
     // Only the walks have distance, 3 km each.
     expect([all, bike, cardioPage(db, CONNECTED, NOW, 'walk')].map((p) => p.distance[0]?.points.at(-1)?.value)).toEqual([9000, undefined, 9000]);
-    expect([all.heartRateZones.totalS, bike.heartRateZones.totalS]).toEqual([9 * 1800, 4 * 1800]);
-    expect(bike.last30.body).toEqual(all.last30.body);
-    expect(all.last30.body.map((t) => t.id)).toEqual(['restingHeartRate']);
+    expect([all.heartRateZones['30d'].totalS, bike.heartRateZones['30d'].totalS]).toEqual([9 * 1800, 4 * 1800]);
+    for (const { id } of RANGES) {
+      expect(bike.figures[id].body).toEqual(all.figures[id].body);
+      expect(all.figures[id].body.map((t) => t.id)).toEqual(['restingHeartRate']);
+    }
     expect(bike.filter).toEqual({ types: all.filter.types, type: 'bike' });
   });
 
-  test('only Run, Walk and Bike are offered, each only with data; anything else is every type', () => {
+  test("a family's weekly effort has the usual range of its own weeks", () => {
+    const db = fixture();
+    // Thirteen more weeks of a ride and a walk, so the last weeks have twelve before them.
+    for (let n = 4; n <= 16; n++) {
+      put(db, 'peloton', `ride${n}`, weeksAgo(n), 'cycling', { hrSeries: steady(30, 150) });
+      put(db, 'oura', `walk${n}`, addDays(weeksAgo(n), 2), 'walking', { hrSeries: steady(30, 120) });
+    }
+    const last = (type?: string) => cardioPage(db, CONNECTED, NOW, type).effort?.weeks.at(-2);
+    const [all, bike] = [last(), last('bike')];
+    expect(all?.range).not.toBeNull();
+    expect(bike?.effort).toBeLessThan(all?.effort ?? 0);
+    expect(bike?.range?.high).toBeLessThan(all?.range?.high ?? 0);
+  });
+
+  test('only Run, Walk and Ride are offered, each only with data; anything else is every type', () => {
     const db = fixture();
     // A row and a bike bootcamp are there too, and offer nothing of their own.
     expect(cardioPage(db, CONNECTED, NOW).filter).toEqual({
       types: [
         { key: 'walk', label: 'Walk' },
-        { key: 'bike', label: 'Bike' },
+        { key: 'bike', label: 'Ride' },
       ],
       type: null,
     });
@@ -980,13 +1010,17 @@ describe('cardioPage: the type filter and the last 30 days', () => {
     }
   });
 
-  test("resting heart rate is the 30 days' mean of the source Settings ranks first, against the 30 before", () => {
+  test("resting heart rate is the range's mean of the source Settings ranks first, against the period before", () => {
     const db = fixture();
-    const rhr = () => cardioPage(db, CONNECTED, NOW).last30.body[0];
+    const rhr = () => cardioPage(db, CONNECTED, NOW).figures['30d'].body[0];
     expect(rhr()).toMatchObject({ value: 52, change: -7, source: { id: 'oura' }, unit: 'bpm', tone: 'inverted' });
+    // 90 days hold both readings, with none before them; all time has nothing before it.
+    for (const range of ['90d', 'all'] as const) {
+      expect(cardioPage(db, CONNECTED, NOW).figures[range].body[0]).toMatchObject({ value: 54, change: null });
+    }
     writeSettings(db, { measureSources: { restingHeartRate: ['withings', 'oura'] } });
     expect(rhr()).toMatchObject({ value: 58, change: -3, source: { id: 'withings' } });
-    expect(cardioPage(db, ['peloton'], NOW).last30.body).toEqual([]);
+    expect(cardioPage(db, ['peloton'], NOW).figures['30d'].body).toEqual([]);
   });
 });
 

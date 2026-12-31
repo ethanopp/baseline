@@ -4,8 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localDate, openDb, replaceStrengthSets, upsertMovement } from '../db';
-import { movementList, movementProgress, parseMovementRange } from './movements';
-import { DEFAULT_RANGE } from './ranges';
+import { movementList, movementProgress } from './movements';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -129,10 +128,4 @@ describe('a movement over a range', () => {
     expect(movementProgress(fixtures(), ['tonal'], 'nope', NOW, 'all')).toBeNull();
     expect(movementProgress(fixtures(), ['oura'], 'bench', NOW, 'all')).toBeNull();
   });
-});
-
-test('the range query: a known id, the default when absent, an error otherwise', () => {
-  expect(parseMovementRange(undefined)).toEqual({ ok: true, range: DEFAULT_RANGE });
-  expect(parseMovementRange('90d')).toEqual({ ok: true, range: '90d' });
-  expect(parseMovementRange('2y')).toEqual({ ok: false, error: 'Unknown range: 2y' });
 });

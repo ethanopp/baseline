@@ -36,7 +36,7 @@ export const UNTICKED_BY_DEFAULT: readonly string[] = [WARM_UP_KEY];
 export const CARDIO_FAMILIES = [
   { id: 'run', label: 'Run' },
   { id: 'walk', label: 'Walk' },
-  { id: 'bike', label: 'Bike' },
+  { id: 'bike', label: 'Ride' },
 ] as const;
 export type CardioFamily = (typeof CARDIO_FAMILIES)[number]['id'];
 

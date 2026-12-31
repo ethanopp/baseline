@@ -30,6 +30,8 @@ const statuses = (syncing: string[]): SourceStatus[] =>
     syncing: syncing.includes(id),
   }));
 
+const NO_KPIS = { ranges: [], sections: { '30d': [], '90d': [], '1y': [], all: [] } };
+
 test('the statuses are re-read every 2 s while any source syncs, otherwise every minute', () => {
   expect(refreshMs(statuses(['oura']))).toBe(2_000);
   expect(refreshMs(statuses([]))).toBe(60_000);
@@ -143,18 +145,18 @@ function heldFetch() {
 test('after an action, every read but the statuses is re-read: shown ones now, the rest when next shown', async () => {
   const client = createQueryClient();
   client.setQueryData(queries.sources.queryKey, statuses([]));
-  client.setQueryData(queries.kpis.queryKey, []);
-  client.setQueryData(queries.workouts({ type: null, source: null, pages: 1 }).queryKey, { workouts: [], more: false, sources: [] });
+  client.setQueryData(queries.kpis.queryKey, NO_KPIS);
+  client.setQueryData(queries.workouts({ type: null, source: null, range: '90d', pages: 1 }).queryKey, { workouts: [], more: false, sources: [] });
   await refreshData(client);
   expect(client.getQueryState(queries.sources.queryKey)?.isInvalidated).toBe(false);
   expect(client.getQueryState(queries.kpis.queryKey)?.isInvalidated).toBe(true);
-  expect(client.getQueryState(queries.workouts({ type: null, source: null, pages: 1 }).queryKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(queries.workouts({ type: null, source: null, range: '90d', pages: 1 }).queryKey)?.isInvalidated).toBe(true);
 });
 
 test('statuses saying a sync has ended re-read the figures; statuses saying one is under way do not', () => {
   const client = createQueryClient();
   client.setQueryData(queries.sources.queryKey, statuses([]));
-  client.setQueryData(queries.kpis.queryKey, []);
+  client.setQueryData(queries.kpis.queryKey, NO_KPIS);
   client.setQueryData(queries.sources.queryKey, statuses(['oura']));
   expect(client.getQueryState(queries.kpis.queryKey)?.isInvalidated).toBe(false);
   client.setQueryData(queries.sources.queryKey, statuses([]));
@@ -180,10 +182,10 @@ test('a save aborts the settings read under way, so its older answer never repla
 test('a slow answer for an earlier filter is dropped in favour of the latest one', async () => {
   const held = heldFetch();
   const client = createQueryClient();
-  const observer = new QueryObserver(client, queries.workouts({ type: null, source: null, pages: 1 }));
+  const observer = new QueryObserver(client, queries.workouts({ type: null, source: null, range: '90d', pages: 1 }));
   const unsubscribe = observer.subscribe(() => {});
-  observer.setOptions(queries.workouts({ type: 'cardio', source: null, pages: 1 }));
-  expect(held.map((h) => h.url)).toEqual(['/api/workouts?pages=1', '/api/workouts?pages=1&type=cardio']);
+  observer.setOptions(queries.workouts({ type: 'cardio', source: null, range: '30d', pages: 1 }));
+  expect(held.map((h) => h.url)).toEqual(['/api/workouts?pages=1&range=90d', '/api/workouts?pages=1&range=30d&type=cardio']);
 
   const answer = (name: string) => ({ workouts: [{ id: name }], more: false, sources: [] });
   held[1]?.answer(answer('latest'));

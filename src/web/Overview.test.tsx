@@ -9,7 +9,8 @@ import { renderToString } from 'react-dom/server';
 import { activity } from '../server/analytics/activity';
 import { cardioEffort } from '../server/analytics/cardio';
 import { muscleMap } from '../server/analytics/muscles';
-import { type KpiSection, kpiTiles } from '../server/analytics/overview';
+import { type KpiFigures, kpiTiles } from '../server/analytics/overview';
+import { cardRanges, perRange, RANGES, type RangeId } from '../server/analytics/ranges';
 import { localDate, openDb, replaceWorkoutSets, upsertDailyScores, upsertWorkoutSummary } from '../server/db';
 import { writeSettings } from '../server/settings';
 import { SOURCES, type SourceId } from '../server/sources';
@@ -105,9 +106,9 @@ function fixtures(db: Database) {
     bodyMeasure(db, 6, daysAgo, fat, -2);
     upsertDailyScores(db, { source: 'withings', day: localDate(noon(daysAgo)), sleep });
   }
-  // Oura's newest sleep is above its 30-day average and its newest readiness below.
-  upsertDailyScores(db, { source: 'oura', day: localDate(noon(PREVIOUS)), sleep: 60, readiness: 60, activity: 60 });
-  upsertDailyScores(db, { source: 'oura', day: localDate(noon(CURRENT + 5)), sleep: 70, readiness: 80, activity: 70 });
+  // Oura's sleep rose since the last reading before the range, its readiness fell and its activity stayed.
+  upsertDailyScores(db, { source: 'oura', day: localDate(noon(PREVIOUS)), sleep: 60, readiness: 80, activity: 70 });
+  upsertDailyScores(db, { source: 'oura', day: localDate(noon(CURRENT + 5)), sleep: 70, readiness: 60, activity: 60 });
   upsertDailyScores(db, { source: 'oura', day: localDate(noon(CURRENT)), sleep: 77, readiness: 72, activity: 70 });
   workout(db, 'oura', CURRENT);
   workout(db, 'oura', PREVIOUS);
@@ -150,12 +151,13 @@ const SUBSETS: SourceId[][] = Array.from({ length: 2 ** SOURCES.length }, (_, ma
 
 const render = (
   connected: readonly SourceId[],
-  kpis: KpiSection[],
+  kpis: KpiFigures,
   units: 'lb' | 'kg' = 'kg',
   slots: { activity?: ActivityYear | null; soreness?: ReactNode; cardio?: ReactNode } = {},
+  range: RangeId = '30d',
 ) =>
   renderToString(
-    <Overview kpis={kpis} units={units} anyConnected={connected.length > 0} activity={slots.activity ?? null} {...slots} />,
+    <Overview kpis={kpis} range={range} units={units} anyConnected={connected.length > 0} activity={slots.activity ?? null} {...slots} />,
   );
 
 /** The HTML of the card with this aria-label, or '' when there is none. */
@@ -204,7 +206,7 @@ describe('every combination of sources', () => {
       expect(html).not.toContain('Key figures');
     }
     expect(html).not.toContain('>Sources<');
-    // The last 30 days' tiles sit in the activity card, never in the KPI bar.
+    // The workout totals sit in the activity card, never in the KPI bar.
     for (const label of ['Workouts', 'Training time', 'Volume']) {
       expect([label, keyFigures(html).includes(`>${label}<`)]).toEqual([label, false]);
       if (label in tiles) expect([label, activityCard(html).includes(`>${label}<`)]).toEqual([label, true]);
@@ -226,7 +228,7 @@ describe('every combination of sources', () => {
       expect(tiles['Weight']).toContain('class="change neutral"');
       // Body fat falls 23.0 → 22.4, in percentage points, and a fall is good.
       expect(tiles['Body fat']).toContain('class="change down inverted"');
-      expect(tiles['Body fat']).toContain('▼ 0.6 pts vs prior 30d');
+      expect(tiles['Body fat']).toContain('▼ 0.6 pts over 30 days');
     }
     if (on(['oura', 'tonal', 'peloton'])) {
       const n = connected.filter((id) => id !== 'withings').length;
@@ -253,17 +255,32 @@ describe('the KPI bar', () => {
     expect(text('lb')['Weight']).toMatch(/167\.6.*lb/);
     expect(text('kg')['Body fat']).toMatch(/22\.4.*%/);
     expect(text('kg')['Training time']).toMatch(/0\.5.*h/);
-    expect(text('kg')['Weight']).toContain('▼ 5% vs prior 30d');
+    expect(text('kg')['Weight']).toContain('▼ 5% over 30 days');
   });
 
-  test('a score\'s change is against its 30-day average, and the tile says so', () => {
+  test.each([
+    ['30d', 'Last 30 days', 'over 30 days', 'vs prior 30d'],
+    ['90d', 'Last 90 days', 'over 90 days', 'vs prior 90d'],
+    ['1y', 'Last 1 year', 'over 1 year', 'vs prior 1y'],
+    ['all', 'All time', 'since first reading', null],
+  ] as const)('%s: each figure says its period; a total over all time has no comparison at all', (range, period, over, before) => {
     const db = tempDb();
-    fixtures(db);
-    // Newest readiness 72 against a 30-day mean of 76.
-    expect(tilesIn(render(['oura'], kpiTiles(db, ['oura'], NOW)))['Readiness']).toMatch(/>72<[^]*▼ 5% vs 30-day avg/);
+    for (const [n, sleep] of [[400, 50], [100, 60], [0, 90]] as const) upsertDailyScores(db, { source: 'oura', day: localDate(noon(n)), sleep });
+    workout(db, 'oura', CURRENT);
+    const html = render(['oura'], kpiTiles(db, ['oura'], NOW), 'kg', { activity: activity(db, ['oura'], NOW) }, range);
+    expect(tilesIn(html)['Sleep score']).toMatch(new RegExp(`>90<.*% ${over}<`));
+    const act = activityCard(html);
+    expect(act).toContain(`<h3 class="label">${period}</h3>`);
+    const count = tilesIn(act)['Workouts'] ?? '';
+    // Nothing in the period before: a dash; over all time no line.
+    expect(count.includes('class="change')).toBe(before !== null);
+    // A workout in the period before it too.
+    if (before === null) return;
+    workout(db, 'oura', CURRENT + (RANGES.find((r) => r.id === range)?.days ?? 0));
+    expect(tilesIn(render(['oura'], kpiTiles(db, ['oura'], NOW), 'kg', { activity: activity(db, ['oura'], NOW) }, range))['Workouts']).toContain(`>0% ${before}<`);
   });
 
-  test('the KPI bar holds the newest figures with no title; the last 30 days sit in the activity card in its place of the counts', () => {
+  test('the KPI bar holds the newest figures with no title; the workout totals sit in the activity card', () => {
     const db = tempDb();
     fixtures(db);
     const connected: SourceId[] = ['oura', 'tonal', 'withings'];
@@ -281,7 +298,7 @@ describe('the KPI bar', () => {
     expect(act).toMatch(/<div class="heatmap-body"><h2 class="label">Activity<\/h2><div class="heatmap-scroll"/);
     const side = act.split('<div class="heatmap-side">')[1] ?? '';
     expect(Object.keys(tilesIn(side))).toEqual(['Workouts', 'Training time', 'Volume']);
-    // Scores only: no activity card and no 30-day tiles anywhere.
+    // Scores only: no activity card and no totals anywhere.
     const scores = tempDb();
     upsertDailyScores(scores, { source: 'oura', day: localDate(noon(CURRENT)), sleep: 77 });
     const latest = render(['oura'], kpiTiles(scores, ['oura'], NOW), 'kg', { activity: activity(scores, ['oura'], NOW) });
@@ -355,15 +372,16 @@ describe('layout', () => {
     expect(css.match(/\n\s*(?:\.page\.wide )?\.chart-box\.fill \{/g)).toHaveLength(2);
   });
 
-  const kpis: KpiSection[] = [
+  const ranges = cardRanges('2026-06-15');
+  const sections: KpiFigures['sections'] = perRange(ranges, () => [
     {
       id: 'latest',
-      label: 'Latest',
       tiles: [
-        { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, changeUnit: 'percent', against: 'average', tone: 'normal', parts: [] },
+        { id: 'readiness', label: 'Readiness', unit: 'score', value: 70, source: null, change: null, changeUnit: 'percent', against: 'start', tone: 'normal', parts: [] },
       ],
     },
-  ];
+  ]);
+  const kpis: KpiFigures = { ranges, sections };
   const slot = (name: string) => <section className="card">{`${name}-slot`}</section>;
   const at = (html: string, s: string) => html.indexOf(s);
   const year = (): ActivityYear | null => {
@@ -374,7 +392,7 @@ describe('layout', () => {
 
   test('the KPI bar, the activity card, then the pair of cards; no sources', () => {
     const html = renderToString(
-      <Overview kpis={kpis} units="kg" anyConnected activity={year()} soreness={slot('soreness')} cardio={slot('cardio')} />,
+      <Overview kpis={kpis} range="30d" units="kg" anyConnected activity={year()} soreness={slot('soreness')} cardio={slot('cardio')} />,
     );
     const order = ['Key figures', 'aria-label="Activity"', 'card-pair', 'soreness-slot', 'cardio-slot'].map((s) => at(html, s));
     expect(order.every((i) => i >= 0)).toBe(true);
@@ -383,9 +401,9 @@ describe('layout', () => {
   });
 
   test('no pair row without cards; a lone card is the row\'s only child', () => {
-    const none = renderToString(<Overview kpis={kpis} units="kg" anyConnected activity={null} />);
+    const none = renderToString(<Overview kpis={kpis} range="30d" units="kg" anyConnected activity={null} />);
     expect(none).not.toContain('card-pair');
-    const lone = renderToString(<Overview kpis={kpis} units="kg" anyConnected activity={null} cardio={slot('cardio')} />);
+    const lone = renderToString(<Overview kpis={kpis} range="30d" units="kg" anyConnected activity={null} cardio={slot('cardio')} />);
     expect(lone).toContain('<div class="card-pair fill-height"><section class="card">cardio-slot</section></div>');
   });
 });

@@ -1,6 +1,6 @@
 import { addDays } from '../db';
 
-/** The card range choices (design.md): the last this-many days, today included, or all time. */
+/** The date filter's choices (design.md): the last this-many days, today included, or all time. */
 export const RANGES = [
   { id: '30d', label: '30 days', days: 30 },
   { id: '90d', label: '90 days', days: 90 },
@@ -8,8 +8,7 @@ export const RANGES = [
   { id: 'all', label: 'All time', days: null },
 ] as const;
 
-export type Range = (typeof RANGES)[number];
-export type RangeId = Range['id'];
+export type RangeId = (typeof RANGES)[number]['id'];
 
 /** The range the page's date filter starts at. */
 export const DEFAULT_RANGE: RangeId = '90d';
@@ -18,8 +17,9 @@ export const DEFAULT_RANGE: RangeId = '90d';
 export type CardRange = { id: RangeId; label: string; since: string | null };
 
 /** The server-local first day of a range ending `today`; null for all time. */
-export function rangeSince(today: string, r: Range): string | null {
-  return r.days === null ? null : addDays(today, -(r.days - 1));
+export function rangeSince(today: string, id: RangeId): string | null {
+  const days = RANGES.find((r) => r.id === id)?.days ?? null;
+  return days === null ? null : addDays(today, -(days - 1));
 }
 
 /**
@@ -33,5 +33,18 @@ export function previousSince(today: string, id: RangeId): string | null {
 
 /** Every range choice for a given today, in display order. */
 export function cardRanges(today: string): CardRange[] {
-  return RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r) }));
+  return RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r.id) }));
 }
+
+export type RangeQuery = { ok: true; range: RangeId } | { ok: false; error: string };
+
+/** A request's `range`: one of RANGES' ids, DEFAULT_RANGE when absent. */
+export function parseRange(q?: string): RangeQuery {
+  if (!q) return { ok: true, range: DEFAULT_RANGE };
+  const r = RANGES.find((x) => x.id === q);
+  return r ? { ok: true, range: r.id } : { ok: false, error: `Unknown range: ${q}` };
+}
+
+/** `build` for each range, by its id: how an answer carries a figure for every range at once. */
+export const perRange = <T>(ranges: readonly CardRange[], build: (range: CardRange) => T) =>
+  Object.fromEntries(ranges.map((r) => [r.id, build(r)])) as Record<RangeId, T>;

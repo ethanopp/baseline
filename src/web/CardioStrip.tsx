@@ -1,48 +1,35 @@
 import type { CardioPage } from '../server/analytics/cardio';
+import type { RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
-import type { CardioFamily } from '../server/workout-types';
+import { periodLabel } from './DateFilter';
 import { KpiTiles } from './KpiBar';
 
 /** The tag on what the type filter does not narrow, shown while a type is chosen. */
 export const NOT_FILTERED = 'Not filtered by type';
 
 /**
- * The Cardio page's type filter: All, then each family with data (Run, Walk, Bike), in the server's order. The pressed
- * one is the type the server applied. Absent with fewer than two types, as there is nothing to choose.
+ * The Cardio page's top row: the range's workout figures, each against the period before it and
+ * narrowed to the chosen type, then the body figures, which no type narrows (tagged so while one is
+ * chosen). Its title says the period and the type. Every figure comes from the server.
  */
-export function CardioTypeFilter({ filter, onType }: { filter: CardioPage['filter']; onType: (type: CardioFamily | null) => void }) {
-  if (filter.types.length < 2) return null;
-  return (
-    <div className="segmented cardio-filter" role="group" aria-label="Workout type">
-      {[{ key: null, label: 'All' }, ...filter.types].map((t) => (
-        <button key={t.key ?? 'all'} type="button" aria-pressed={t.key === filter.type} onClick={() => onType(t.key)}>
-          {t.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/**
- * The Cardio page's top row: its title, the type filter, then the last 30 days' workout figures, each against
- * the 30 days before and narrowed to the chosen type, then the body figures, which no type narrows
- * (tagged so while one is chosen). Every figure comes from the server.
- */
-export function CardioStrip({ data, units, onType }: { data: CardioPage; units: Units; onType: (type: CardioFamily | null) => void }) {
-  const { last30, filter } = data;
+export function CardioStrip({ data, range, units }: { data: CardioPage; range: RangeId; units: Units }) {
+  const { filter } = data;
+  const period = data.ranges.find((r) => r.id === range);
+  if (!period) return null;
+  const { workouts, body } = data.figures[range];
   const chosen = filter.types.find((t) => t.key === filter.type);
+  const title = periodLabel(period);
   return (
-    <section className="card kpis cardio-strip" aria-label="Last 30 days">
-      <h2 className="label">{chosen ? `Last 30 days · ${chosen.label}` : 'Last 30 days'}</h2>
-      <CardioTypeFilter filter={filter} onType={onType} />
-      <KpiTiles tiles={last30.workouts} units={units} />
-      {last30.body.length > 0 && (
+    <section className="card kpis cardio-strip" aria-label={title}>
+      <h2 className="label">{chosen ? `${title} · ${chosen.label}` : title}</h2>
+      <KpiTiles tiles={workouts} range={period} units={units} />
+      {body.length > 0 && (
         <div className="cardio-strip-body">
           <div className="cardio-strip-head">
             <h2 className="label">Body</h2>
             {chosen && <p className="tag">{NOT_FILTERED}</p>}
           </div>
-          <KpiTiles tiles={last30.body} units={units} />
+          <KpiTiles tiles={body} range={period} units={units} />
         </div>
       )}
     </section>

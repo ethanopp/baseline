@@ -6,7 +6,7 @@ import type { EffortByMovement } from '../server/analytics/effort-by-movement';
 import type { MeasureId, MeasureSources } from '../server/analytics/measures';
 import type { MovementProgress, MovementRow } from '../server/analytics/movements';
 import type { MuscleMap, MuscleName } from '../server/analytics/muscles';
-import type { KpiSection } from '../server/analytics/overview';
+import type { KpiFigures } from '../server/analytics/overview';
 import type { RangeId } from '../server/analytics/ranges';
 import type { StrengthPage } from '../server/analytics/strength';
 import type { WorkoutKind } from '../server/analytics/workout-records';
@@ -97,12 +97,12 @@ export function startSync(id: SourceId, fetchImpl: typeof fetch = fetch): Promis
   return getJson<SourceStatus[]>(`/api/sources/${id}/sync`, { method: 'POST' }, fetchImpl);
 }
 
-/** What Workout History asks for: one type or all, one source or all, and how many pages of the newest. */
-export type HistoryQuery = { type: WorkoutType | null; source: SourceId | null; pages: number };
+/** What Workout History asks for: one type or all, one source or all, the date filter's range, and how many pages of the newest. */
+export type HistoryQuery = { type: WorkoutType | null; source: SourceId | null; range: RangeId; pages: number };
 
 /** The Workout History request for a query; the server owns the page size. */
-export function historyPath({ type, source, pages }: HistoryQuery): string {
-  const params = new URLSearchParams({ pages: String(pages) });
+export function historyPath({ type, source, range, pages }: HistoryQuery): string {
+  const params = new URLSearchParams({ pages: String(pages), range });
   if (type) params.set('type', type);
   if (source) params.set('source', source);
   return `/api/workouts?${params}`;
@@ -134,7 +134,7 @@ export const queries = {
   workoutKinds: read<WorkoutKind[]>('workoutKinds', '/api/workout-kinds'),
   measureSources: read<MeasureSources[]>('measureSources', '/api/measure-sources'),
   muscleNames: read<MuscleName[]>('muscleNames', '/api/muscle-names'),
-  kpis: read<KpiSection[]>('kpis', '/api/kpis'),
+  kpis: read<KpiFigures>('kpis', '/api/kpis'),
   cardioEffort: read<CardioEffort | null>('cardioEffort', '/api/cardio-effort'),
   cardioSignals: read<CardioSignals | null>('cardioSignals', '/api/cardio-signals'),
   activity: read<ActivityYear | null>('activity', '/api/activity'),

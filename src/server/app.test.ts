@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ActivityYear } from './analytics/activity';
 import type { CardioPage } from './analytics/cardio';
+import type { KpiFigures } from './analytics/overview';
 import type { EffortByMovement } from './analytics/effort-by-movement';
 import type { MovementProgress, MovementRow } from './analytics/movements';
 import { seedMergeSessions } from './analytics/merge.fixture';
@@ -335,10 +336,11 @@ describe('connecting Oura', () => {
     expect(typeof ((await bad.json()) as { error: unknown }).error).toBe('string');
   });
 
-  test('GET /api/workouts shows 20 at first and the rest with ?pages=2', async () => {
+  /** The app with an Oura run on each of these days before NOW. */
+  function runsApp(daysAgo: readonly number[]) {
     const db = openDb(tempDir());
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('oura', NOW.toISOString());
-    for (let n = 0; n < 25; n++) {
+    for (const n of daysAgo) {
       const start = new Date(NOW.getTime() - n * 86_400_000).toISOString();
       upsertWorkoutSummary(db, {
         source: 'oura',
@@ -363,12 +365,27 @@ describe('connecting Oura', () => {
         intensity: null,
       });
     }
-    const app = createApp(ctxFor(db));
+    return createApp(ctxFor(db));
+  }
+
+  test('GET /api/workouts shows 20 at first and the rest with ?pages=2', async () => {
+    const app = runsApp([...Array(25).keys()]);
     const list = async (query = '') => (await app.request(`/api/workouts${query}`)).json() as Promise<WorkoutHistory>;
     const first = await list();
     expect([first.workouts.length, first.more]).toEqual([20, true]);
     const both = await list('?pages=2');
     expect([both.workouts.length, both.more]).toEqual([25, false]);
+  });
+
+  test('GET /api/workouts takes a ?range=, 90 days without one, and refuses an unknown one', async () => {
+    const app = runsApp([1, 45, 200]);
+    const ids = async (query: string) => ((await (await app.request(`/api/workouts${query}`)).json()) as WorkoutHistory).workouts.map((w) => w.id);
+    expect(await ids('?range=30d')).toEqual(['oura:w1']);
+    expect(await ids('')).toEqual(['oura:w1', 'oura:w45']);
+    expect(await ids('?range=all')).toEqual(['oura:w1', 'oura:w45', 'oura:w200']);
+    const bad = await app.request('/api/workouts?range=2y');
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: 'Unknown range: 2y' });
   });
 });
 
@@ -733,7 +750,7 @@ describe('workout types', () => {
     writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 190 } });
     const app = createApp(ctxFor(db));
     const page = async (q: string) => (await (await app.request(`/api/cardio${q}`)).json()) as CardioPage;
-    const count = (p: CardioPage) => p.last30.workouts.find((t) => t.id === 'workouts')?.value;
+    const count = (p: CardioPage) => p.figures['30d'].workouts.find((t) => t.id === 'workouts')?.value;
     expect(count(await page(''))).toBe(2);
     expect((await page('?type=bike')).filter.type).toBe('bike');
     expect(count(await page('?type=bike'))).toBe(1);
@@ -774,10 +791,8 @@ describe('measure sources', () => {
     const app = createApp(ctxFor(db));
     const kpis = async () =>
       (
-        (await (await app.request('/api/kpis')).json()) as {
-          tiles: { id: string; value: number; source: { id: string } | null }[];
-        }[]
-      )
+        (await (await app.request('/api/kpis')).json()) as KpiFigures
+      ).sections['30d']
         .flatMap((s) => s.tiles)
         .map((t) => [t.id, t.value, t.source?.id ?? null]);
     expect(await kpis()).toEqual([]);

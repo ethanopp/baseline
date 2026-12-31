@@ -35,34 +35,44 @@ export type PageError = { title: string; message: string };
 export type Report = (error: PageError | null) => void;
 
 /**
- * Whether a view has a chart of dated values, so shows the date filter. The Overview's only one is
- * the cardio effort, and Body's are its measures: once their data says there is none, neither has
- * one. Until then it is taken to have one, so the filter does not come and go. It asks only for the
- * view's own data.
+ * Whether a view has anything the date filter changes, so shows it: the Overview's key figures and
+ * cardio effort, Body's measures, Workout History's list. Once the Overview's or Body's data says
+ * there is none, neither has one; until then they are taken to have some, so the filter does not
+ * come and go. It asks only for the view's own data.
  */
-export function useDatedCharts(view: View): boolean {
+export function useDateFilter(view: View): boolean {
+  const kpis = useQuery({ ...queries.kpis, enabled: view === 'overview' });
   const effort = useQuery({ ...queries.cardioEffort, enabled: view === 'overview' });
   const body = useQuery({ ...queries.body, enabled: view === 'body' });
   switch (view) {
     case 'overview':
-      return effort.data === undefined || (effort.data?.weeks.length ?? 0) > 0;
+      if (kpis.data === undefined || effort.data === undefined) return true;
+      return (effort.data?.weeks.length ?? 0) > 0 || Object.values(kpis.data.sections).some((s) => s.length > 0);
     case 'body':
       return body.data === undefined || body.data.measures.length > 0;
     case 'strength':
     case 'cardio':
-      return true;
     case 'workouts':
+      return true;
     case 'settings':
       return false;
   }
 }
 
+type Props = {
+  id: PageId;
+  range: RangeId;
+  /** The workout type the Cardio page is asked for; null for every type. */
+  cardioType: CardioFamily | null;
+  report: Report;
+};
+
 /**
- * The view for each page, its dated charts over `range`. Each card reads only what it shows, so a
- * page asks only for its own data, and its reads run together. A page added to PAGES fails the type
- * check here until it has one.
+ * The view for each page, its dated charts, figures and Workout History's list over `range`, Cardio's
+ * for `cardioType`. Each card reads only what it shows, so a page asks only for its own data, and its
+ * reads run together. A page added to PAGES fails the type check here until it has one.
  */
-export function PageView({ id, range, report }: { id: PageId; range: RangeId; report: Report }) {
+export function PageView({ id, range, cardioType, report }: Props) {
   switch (id) {
     case 'overview':
       return <OverviewView range={range} report={report} />;
@@ -71,9 +81,9 @@ export function PageView({ id, range, report }: { id: PageId; range: RangeId; re
     case 'strength':
       return <StrengthPageView range={range} />;
     case 'cardio':
-      return <CardioView range={range} />;
+      return <CardioView range={range} type={cardioType} />;
     case 'workouts':
-      return <WorkoutsView report={report} />;
+      return <WorkoutsView range={range} report={report} />;
     default: {
       const unhandled: never = id;
       return unhandled;
@@ -99,7 +109,7 @@ function OverviewView({ range, report }: { range: RangeId; report: Report }) {
     <OverviewLayout
       kpis={
         <Loaded label="Key figures" results={[kpis, settings]}>
-          {(k, s) => <KeyFigures kpis={k} units={s.units} />}
+          {(k, s) => <KeyFigures kpis={k} range={range} units={s.units} />}
         </Loaded>
       }
       activity={
@@ -109,6 +119,7 @@ function OverviewView({ range, report }: { range: RangeId; report: Report }) {
               <ActivityCard
                 activity={a}
                 kpis={k}
+                range={range}
                 units={s.units}
                 onOpenDay={(d) => {
                   const first = pagesOf(d)[0];
@@ -190,15 +201,14 @@ function StrengthPageView({ range }: { range: RangeId }) {
 }
 
 /**
- * The Cardio page on one screen, narrowed by its type filter: the filter and the last 30 days' strip,
- * then the fitness trend beside the weekly effort, then the distance this year beside the heart rate
+ * The Cardio page on one screen, narrowed to the type chosen beside the date filter: the strip of
+ * headline figures, then the fitness trend beside the weekly effort, then the distance this year beside the heart rate
  * zones and the body signals. One read answers every workout figure for the chosen type; the server
  * decides which type applied, and the body figures and body signals are never narrowed. The distance
  * and heart rate zones cards are always there (each says when it has nothing to show); the effort and
  * the body signals are absent when they have nothing to show.
  */
-function CardioView({ range }: { range: RangeId }) {
-  const [type, setType] = useState<CardioFamily | null>(null);
+function CardioView({ range, type }: { range: RangeId; type: CardioFamily | null }) {
   const cardio = useQuery(queries.cardio(type));
   const signals = useQuery(queries.cardioSignals);
   const settings = useQuery(queries.settings);
@@ -206,8 +216,8 @@ function CardioView({ range }: { range: RangeId }) {
   const narrowed = cardio.data !== undefined && cardio.data.filter.type !== null;
   return (
     <div className="cardio-page">
-      <Loaded label="Last 30 days" results={[cardio, settings]}>
-        {(c, s) => <CardioStrip data={c} units={s.units} onType={setType} />}
+      <Loaded label="Key figures" results={[cardio, settings]}>
+        {(c, s) => <CardioStrip data={c} range={range} units={s.units} />}
       </Loaded>
       <div className="cardio-row cardio-middle">
         <Loaded label="Fitness trend" results={[cardio]}>
@@ -224,7 +234,7 @@ function CardioView({ range }: { range: RangeId }) {
           {(c, s) => <DistanceCard years={c.distance} units={s.units} />}
         </Loaded>
         <Loaded label="Heart rate zones" results={[cardio]}>
-          {(c) => <HeartRateZonesCard data={c.heartRateZones} />}
+          {(c) => <HeartRateZonesCard data={c} range={range} />}
         </Loaded>
         {signals.data !== null && (
           <Loaded label="Body signals" results={[signals]}>
@@ -337,8 +347,11 @@ function useWorkoutSheet(report: Report): {
   };
 }
 
-function WorkoutsView({ report }: { report: Report }) {
-  const [query, setQuery] = useState<HistoryQuery>({ type: null, source: null, pages: 1 });
+/** Workout History, over the page's range: a new range starts at the first page and keeps the chosen type and source. */
+function WorkoutsView({ range, report }: { range: RangeId; report: Report }) {
+  const [query, setQuery] = useState<HistoryQuery>({ type: null, source: null, range, pages: 1 });
+  // While rendering, not in an effect, so the new range is never asked for with the old one's page count.
+  if (query.range !== range) setQuery((q) => ({ ...q, range, pages: 1 }));
   const history = useQuery(queries.workouts(query));
   const settings = useQuery(queries.settings);
   const workout = useWorkoutSheet(report);
@@ -353,6 +366,7 @@ function WorkoutsView({ report }: { report: Report }) {
             onType={(type) => setQuery((q) => ({ ...q, type, pages: 1 }))}
             source={query.source}
             onSource={(source) => setQuery((q) => ({ ...q, source, pages: 1 }))}
+            range={range}
             onMore={() => setQuery((q) => ({ ...q, pages: q.pages + 1 }))}
             loading={history.isFetching}
             units={s.units}

@@ -1,5 +1,7 @@
-import type { HeartRateZones } from '../server/analytics/cardio';
+import type { CardioPage } from '../server/analytics/cardio';
 import type { ZoneTime } from '../server/analytics/cardio-zones';
+import type { RangeId } from '../server/analytics/ranges';
+import { periodLabel } from './DateFilter';
 import { formatMinutes } from './units';
 
 type Zone = NonNullable<ZoneTime['zones']>[number];
@@ -48,15 +50,20 @@ export function ZoneTimes({ data }: { data: ZoneTime }) {
   );
 }
 
-/** The last 30 days' time in each heart-rate zone (`ZoneTimes`). Every number comes from the server. */
-export function HeartRateZonesCard({ data }: { data: HeartRateZones }) {
+/** The range's time in each heart-rate zone (`ZoneTimes`). Every number comes from the server. */
+export function HeartRateZonesCard({ data, range }: { data: Pick<CardioPage, 'ranges' | 'heartRateZones'>; range: RangeId }) {
+  const chosen = data.ranges.find((r) => r.id === range);
+  if (!chosen) return null;
+  const zones = data.heartRateZones[range];
+  const period = periodLabel(chosen);
+  const none = chosen.since === null ? 'No cardio workouts yet' : `No cardio workouts in the ${period.toLowerCase()}`;
   return (
     <section className="card cardio" aria-label="Heart rate zones">
       <div>
         <h2 className="label">Heart rate zones</h2>
-        <p className="note">Last 30 days</p>
+        <p className="note">{period}</p>
       </div>
-      {data.zones && data.totalS === 0 ? <p className="note">No cardio workouts in the last 30 days</p> : <ZoneTimes data={data} />}
+      {zones.zones && zones.totalS === 0 ? <p className="note">{none}</p> : <ZoneTimes data={zones} />}
     </section>
   );
 }

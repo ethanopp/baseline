@@ -572,7 +572,7 @@ export function localDate(d: Date): string {
 }
 
 /** A `YYYY-MM-DD` date as the server-local midnight starting it. */
-const atMidnight = (day: string): Date => {
+export const atMidnight = (day: string): Date => {
   const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
   return new Date(y, m - 1, d);
 };

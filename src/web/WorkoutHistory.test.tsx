@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
+import type { RangeId } from '../server/analytics/ranges';
 import type { HistoryWorkout, WorkoutHistory } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
 import type { SourceId } from '../server/sources';
@@ -84,9 +85,10 @@ function render(
   {
     type = null,
     source = null,
+    range = 'all',
     units = 'kg',
     loading = false,
-  }: { type?: WorkoutType | null; source?: SourceId | null; units?: Units; loading?: boolean } = {},
+  }: { type?: WorkoutType | null; source?: SourceId | null; range?: RangeId; units?: Units; loading?: boolean } = {},
 ): string {
   return renderToString(
     <WorkoutHistoryCard
@@ -95,6 +97,7 @@ function render(
       onType={() => {}}
       source={source}
       onSource={() => {}}
+      range={range}
       onMore={() => {}}
       loading={loading}
       units={units}
@@ -186,11 +189,15 @@ describe('Workout History', () => {
     expect(pressed(render(of([]), { type: 'strength' }))).toEqual(['Strength']);
   });
 
-  test('an empty list says so, naming the filter', () => {
+  test('an empty list says so, naming the filters and the period', () => {
     expect(text(render(of([])))).toContain('No workouts yet');
     expect(text(render(of([]), { type: 'cardio' }))).toContain('No cardio workouts');
     expect(text(render(of([], false, TWO_SOURCES), { source: 'peloton' }))).toContain('No workouts from Peloton');
     expect(text(render(of([], false, TWO_SOURCES), { type: 'cardio', source: 'tonal' }))).toContain('No cardio workouts from Tonal');
+    expect(text(render(of([]), { range: '30d' }))).toContain('No workouts in the last 30 days');
+    expect(text(render(of([], false, TWO_SOURCES), { type: 'cardio', source: 'tonal', range: '90d' }))).toContain(
+      'No cardio workouts from Tonal in the last 90 days',
+    );
   });
 
   test('a source filter appears once two or more sources record workouts, and marks the current choice', () => {

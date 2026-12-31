@@ -3,10 +3,10 @@ import { localDate, type Region } from '../db';
 import { MUSCLES, type MuscleNames, muscleOf, nameKey } from '../muscles';
 import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
-import { type ChangeUnit, changeBetween } from './overview';
 import { recordKey } from './merge';
 import { estimatedShares, parseShares } from './muscles';
-import { type CardRange, cardRanges, previousSince, type RangeId } from './ranges';
+import { changeOver } from './overview';
+import { type CardRange, cardRanges, perRange, previousSince, type RangeId } from './ranges';
 import { countedWorkouts } from './workout-records';
 
 /**
@@ -75,35 +75,10 @@ export type StrengthPage = {
   } | null;
 };
 
-type Reading = { day: string; value: number };
-
-/**
- * A score's change over a range: the latest reading against a baseline, which is the last reading
- * on a day before `since`, else the first reading on or after it (for all time, `since` is null and
- * the baseline is the first reading), in whole percent or percentage points (changeBetween). Null
- * when the baseline is the latest reading itself. `readings` are oldest first.
- */
-export function changeOver(
-  readings: readonly Reading[],
-  since: string | null,
-  changeUnit: ChangeUnit = 'percent',
-): number | null {
-  const latest = readings.length - 1;
-  if (latest < 0) return null;
-  const before = since === null ? -1 : readings.findLastIndex((r) => r.day < since);
-  const baseline = before >= 0 ? before : 0;
-  if (baseline === latest) return null;
-  return changeBetween(readings[latest]?.value ?? null, readings[baseline]?.value ?? null, changeUnit);
-}
-
 const sumOrNull = (vs: (number | null)[]): number | null => {
   const known = vs.filter((v): v is number => v !== null);
   return known.length ? known.reduce((a, b) => a + b, 0) : null;
 };
-
-/** `build` for each range. */
-const perRange = <T>(ranges: StrengthPage['ranges'], build: (range: CardRange) => T) =>
-  Object.fromEntries(ranges.map((r) => [r.id, build(r)])) as Record<RangeId, T>;
 
 /** The rows on or after `since`; every row when it is null. */
 const inRange = <T extends { day: string }>(rows: readonly T[], since: string | null) =>

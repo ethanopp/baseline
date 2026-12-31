@@ -362,13 +362,13 @@ Owner's request, 2026-12-30. Where this differs from an earlier line, this secti
 
 **Workout History: the date filter narrows the list**
 
-- [ ] Workout History has the same date filter buttons as the other pages, in the same place, and lists only workouts in the chosen range.
+- [x] Workout History has the same date filter buttons as the other pages, in the same place, and lists only workouts in the chosen range.
 
 **Overview and Cardio: figures follow the date filter, and the type buttons sit beside it**
 
-- [ ] The Overview's and Cardio's headline figures and their changes follow the page's date filter, as Strength's do. A score shows its latest value and its change over the range; a total (and the last 30 days figures) covers the range and compares with the previous period of the same length, with no comparison for all time. Each figure's label says which period it is.
-- [ ] The year heatmap and the muscle map still do not follow the filter.
-- [ ] Cardio's All / Run / Walk / Ride buttons sit beside the date filter and narrow every workout figure and chart on the page, including cardio effort and its usual range. Resting heart rate, HRV and body figures are not workouts and do not change.
+- [x] The Overview's and Cardio's headline figures and their changes follow the page's date filter, as Strength's do. A score shows its latest value and its change over the range; a total (and the last 30 days figures) covers the range and compares with the previous period of the same length, with no comparison for all time. Each figure's label says which period it is.
+- [x] The year heatmap and the muscle map still do not follow the filter.
+- [x] Cardio's All / Run / Walk / Ride buttons sit beside the date filter and narrow every workout figure and chart on the page, including cardio effort and its usual range. Resting heart rate, HRV and body figures are not workouts and do not change.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
