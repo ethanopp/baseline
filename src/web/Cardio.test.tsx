@@ -127,6 +127,8 @@ describe('Cardio', () => {
     expect(paths(html)).toEqual(['tone-1', 'tone-2']);
     expect(html).toContain('aria-label="Per heartbeat, percent change over 30 days: Running, Cycling"');
     expect(text(html)).toContain('+20%');
+    // As tall as its card has room for, not a height of its own.
+    expect(html).toContain('<div class="chart-box fill">');
   });
 
   test('hiding a type removes its line and keeps its pill, unpressed; hiding every one says so', () => {

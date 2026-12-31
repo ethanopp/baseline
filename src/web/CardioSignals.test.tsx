@@ -48,6 +48,8 @@ describe('the body signals card', () => {
     const html = render(data(null));
     expect(html).toContain('aria-label="Resting heart rate 4-week average over 90 days"');
     expect(html).toContain('aria-label="HRV 4-week average over 90 days"');
+    // Both as tall as the card has room for, not a height of their own.
+    expect(html.match(/<div class="chart-box fill">/g)).toHaveLength(2);
     expect(html).toMatch(/>52<span class="unit"> <!-- -->bpm/);
     expect(html).toMatch(/>45<span class="unit"> <!-- -->ms/);
     expect(html).toContain('from <!-- -->Oura');

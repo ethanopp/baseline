@@ -4,9 +4,6 @@ import { seriesTone } from './chart';
 import { TrendChart } from './TrendChart';
 import { distanceParts, formatDistance, toDistance } from './units';
 
-/** The chart's height in px: what lets the page's bottom row fit one screen (design.md, Layout). */
-const CHART_HEIGHT = 160;
-
 /**
  * The distance covered since January 1, a line for this year and one for last year by the same day,
  * each named with its total so far. Every total comes from the server; only the unit is chosen here.
@@ -46,7 +43,7 @@ export function DistanceCard({ years, units }: { years: readonly DistanceYear[];
           </ul>
           <TrendChart
             lines={lines}
-            height={CHART_HEIGHT}
+            height="fill"
             valueText={valueText}
             label={`Distance since January 1 in ${units === 'lb' ? 'miles' : 'km'}: ${lines.map((l) => l.label).join(' and ')}`}
           />

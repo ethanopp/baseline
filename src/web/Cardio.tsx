@@ -14,9 +14,6 @@ const NEEDS: Record<FitnessMetricId, string> = {
 
 const percent = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n)}%`;
 
-/** The chart's height in px: what lets the page's middle row fit one screen (design.md, Layout). */
-const CHART_HEIGHT = 150;
-
 export type CardioViewProps = {
   data: FitnessTrend;
   range: RangeId;
@@ -62,7 +59,7 @@ export function CardioView({ data, range: rangeId, metric, hidden, onMetric, onT
           <SeriesPills label="Workout types" lines={lines} shown={visible.map((l) => l.key)} onToggle={onToggle} />
           <TrendChart
             lines={visible}
-            height={CHART_HEIGHT}
+            height="fill"
             format={percent}
             label={`${metricLabel}, percent change over ${range.label.toLowerCase()}${metric === 'pace' ? ', lower is faster' : ''}: ${visible.map((l) => l.label).join(', ')}`}
           />
