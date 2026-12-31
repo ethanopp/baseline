@@ -5,7 +5,7 @@ import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { recordKey } from './merge';
 import { estimatedShares, parseShares } from './muscles';
-import { changeOver } from './overview';
+import { changeOver, type ScoreChange } from './overview';
 import { type CardRange, cardRanges, inRange, perRange, previousSince, type RangeId } from './ranges';
 import { countedWorkouts } from './workout-records';
 
@@ -53,8 +53,8 @@ export type ScorePoint = { day: string } & Record<RegionId, number | null>;
 export type ScoreTile = {
   region: RegionId;
   label: string;
-  /** Whole percent per range (see changeOver); null when there is nothing to compare. */
-  change: Record<RangeId, number | null>;
+  /** Whole percent per range and what it is against (see changeOver). */
+  change: Record<RangeId, ScoreChange>;
 };
 
 export type StrengthPage = {

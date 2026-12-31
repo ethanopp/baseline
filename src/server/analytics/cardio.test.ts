@@ -1078,8 +1078,8 @@ describe('cardioSignalFigures', () => {
     const [rhr, h] = f.signals;
     expect(rhr).toMatchObject({ id: 'restingHeartRate', label: 'Resting heart rate', unit: 'bpm', tone: 'inverted', source: null });
     expect(h).toMatchObject({ id: 'hrv', label: 'HRV', unit: 'ms', tone: 'normal' });
-    expect(rhr?.change['90d']).toBeLessThan(0);
-    expect(h?.change['90d']).toBeGreaterThan(0);
+    expect(rhr?.change['90d'].change).toBeLessThan(0);
+    expect(h?.change['90d'].change).toBeGreaterThan(0);
     // The last smoothed value: the mean of the last 28 days' readings (days 172..199).
     expect(rhr?.points.at(-1)?.value).toBeCloseTo(60 - 0.05 * 185.5, 6);
   });
@@ -1107,7 +1107,7 @@ describe('cardioSignalFigures', () => {
     };
     const [rhr] = cardioSignalFigures({ restingHeartRate: long, hrv: null, vo2Max: null }, TODAY).signals;
     expect(rhr?.points).toHaveLength(3);
-    expect(rhr?.change).toMatchObject({ '1y': -14, all: -25 });
+    expect(rhr?.change).toMatchObject({ '1y': { change: -14, against: 'start' }, all: { change: -25, against: 'first' } });
   });
 
   test('VO2 max present: its newest reading as sent and its change; absent: null, the signals still there', () => {
@@ -1121,7 +1121,12 @@ describe('cardioSignalFigures', () => {
     const present = cardioSignalFigures({ restingHeartRate: restingHr, hrv, vo2Max }, TODAY);
     expect(present.vo2Max).toEqual({
       latest: { day: addDays(TODAY, -10), value: 44 },
-      change: { '30d': 10, '90d': 10, '1y': 10, all: 10 },
+      change: {
+        '30d': { change: 10, against: 'start' },
+        '90d': { change: 10, against: 'start' },
+        '1y': { change: 10, against: 'first' },
+        all: { change: 10, against: 'first' },
+      },
       source: null,
     });
     const absent = cardioSignalFigures({ restingHeartRate: restingHr, hrv, vo2Max: null }, TODAY);

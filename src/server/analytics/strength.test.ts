@@ -301,6 +301,10 @@ describe('muscles', () => {
 });
 
 describe('scores', () => {
+  /** A change against the last reading before the range, or against the first reading. */
+  const start = (change: number | null) => ({ change, against: 'start' as const });
+  const first = (change: number | null) => ({ change, against: 'first' as const });
+
   test('a tile per series with readings, with its change over each range', () => {
     const db = tempDb();
     scoreHistory(db);
@@ -312,8 +316,8 @@ describe('scores', () => {
       [480, 520, null, null],
     ]);
     expect(scores?.tiles).toEqual([
-      { region: 'overall', label: 'Overall', change: { '30d': 9, '90d': 20, '1y': 20, all: 20 } },
-      { region: 'upper', label: 'Upper body', change: { '30d': 4, '90d': 4, '1y': 4, all: 4 } },
+      { region: 'overall', label: 'Overall', change: { '30d': start(9), '90d': start(20), '1y': first(20), all: first(20) } },
+      { region: 'upper', label: 'Upper body', change: { '30d': start(4), '90d': first(4), '1y': first(4), all: first(4) } },
     ]);
   });
 });

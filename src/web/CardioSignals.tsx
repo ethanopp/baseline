@@ -8,12 +8,10 @@ import { TrendChart } from './TrendChart';
 
 const whole = (n: number) => String(Math.round(n));
 
-/** Each chart's height in px: two fit one above the other in the page's quarter-width card (design.md, Layout). */
-const CHART_HEIGHT = 68;
-
 function SignalBlock({ s, range }: { s: CardioSignal; range: CardRange }) {
   const points = inRange(s.points, range.since);
   const latest = points.at(-1);
+  const { change, against } = s.change[range.id];
   return (
     <section className="body-card" aria-label={s.label}>
       <div className="card-head">
@@ -25,14 +23,14 @@ function SignalBlock({ s, range }: { s: CardioSignal; range: CardRange }) {
           {latest ? whole(latest.value) : '—'}
           {latest && <span className="unit"> {s.unit}</span>}
         </p>
-        <p className={changeTone(s.change[range.id], s.tone)}>{formatChange(s.change[range.id], changeSuffix(range))}</p>
+        <p className={changeTone(change, s.tone)}>{formatChange(change, changeSuffix(range, against))}</p>
       </div>
       <TrendChart
         lines={[{ key: s.id, label: s.label, tone: seriesTone(0), points }]}
         label={`${s.label} 4-week average over ${range.label.toLowerCase()}`}
         format={whole}
         valueText={(n) => `${whole(n)} ${s.unit}`}
-        height={CHART_HEIGHT}
+        height="fill"
       />
     </section>
   );
@@ -66,7 +64,9 @@ export function CardioSignalsCard({ data, range: rangeId, unfiltered = false }: 
             {vo2Latest ? vo2Latest.value.toFixed(1) : '—'}
             {vo2Latest && <span className="unit"> ml/kg/min</span>}
           </p>
-          <p className={changeTone(vo2.change[range.id])}>{formatChange(vo2.change[range.id], changeSuffix(range))}</p>
+          <p className={changeTone(vo2.change[range.id].change)}>
+            {formatChange(vo2.change[range.id].change, changeSuffix(range, vo2.change[range.id].against))}
+          </p>
         </div>
       )}
       <div className="cardio-signals">

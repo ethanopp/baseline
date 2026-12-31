@@ -391,17 +391,18 @@ test('changeBetween in percentage points is one decimal, never -0, and null with
 describe('changeOver', () => {
   const r = (day: string, value: number) => ({ day, value });
   test('compares the latest reading with the last one before the range', () => {
-    expect(changeOver([r('2026-01-01', 400), r('2026-05-01', 440), r('2026-06-10', 484)], '2026-05-17')).toBe(10);
+    expect(changeOver([r('2026-01-01', 400), r('2026-05-01', 440), r('2026-06-10', 484)], '2026-05-17')).toEqual({ change: 10, against: 'start' });
   });
   test('with no reading before the range, compares with the first one in it', () => {
-    expect(changeOver([r('2026-05-20', 400), r('2026-06-10', 500)], '2026-05-17')).toBe(25);
+    expect(changeOver([r('2026-05-20', 400), r('2026-06-10', 500)], '2026-05-17')).toEqual({ change: 25, against: 'first' });
   });
   test('all time compares with the first reading', () => {
-    expect(changeOver([r('2025-01-01', 400), r('2026-05-20', 420), r('2026-06-10', 500)], null)).toBe(25);
+    expect(changeOver([r('2025-01-01', 400), r('2026-05-20', 420), r('2026-06-10', 500)], null)).toEqual({ change: 25, against: 'first' });
   });
   test('a single reading, or no reading in the range since the baseline, has nothing to compare', () => {
-    expect(changeOver([r('2026-06-10', 500)], '2026-05-17')).toBeNull();
-    expect(changeOver([r('2026-06-10', 500)], null)).toBeNull();
-    expect(changeOver([], null)).toBeNull();
+    expect(changeOver([r('2026-06-10', 500)], '2026-05-17')).toEqual({ change: null, against: 'first' });
+    expect(changeOver([r('2026-05-10', 500)], '2026-05-17')).toEqual({ change: null, against: 'start' });
+    expect(changeOver([r('2026-06-10', 500)], null)).toEqual({ change: null, against: 'first' });
+    expect(changeOver([], null)).toEqual({ change: null, against: 'first' });
   });
 });

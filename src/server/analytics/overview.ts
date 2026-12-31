@@ -27,11 +27,12 @@ export type KpiSectionId = (typeof KPI_SECTIONS)[number];
 export type KpiUnit = 'count' | 'seconds' | 'kg' | 'percent' | 'score' | 'metres' | 'kj' | 'bpm';
 
 /**
- * What a tile's change is measured against: `start` is where the same source's reading stood when
- * the range began (`changeOver`), `previous` is the same figure over the period of the same length
- * before the range, which all time does not have.
+ * What a figure's change is measured against. A score's (`changeOver`): `start` is its last reading
+ * before the range, `first` its first reading of all, used when none is before the range and so always
+ * for all time. A total's or an average's: `previous` is the same figure over the period of the same
+ * length before the range, which all time does not have.
  */
-export type KpiAgainst = 'start' | 'previous';
+export type KpiAgainst = 'start' | 'first' | 'previous';
 
 type Figure =
   /** The connected sources' counted workouts (workout-records.ts), a session two sources recorded once. */
@@ -269,23 +270,31 @@ export function changeBetween(value: number | null, baseline: number | null, cha
   return value === null || baseline === null ? null : Math.round((value - baseline) * 10) / 10 || 0;
 }
 
+/** A score's change over a range and the reading it is against, which the screen words. */
+export type ScoreChange = {
+  /** Null when there is nothing to compare. */
+  change: number | null;
+  against: Exclude<KpiAgainst, 'previous'>;
+};
+
 /**
  * A score's change over a range: the latest reading against a baseline, which is the last reading
- * on a day before `since`, else the first reading on or after it (for all time, `since` is null and
- * the baseline is the first reading), in whole percent or percentage points (changeBetween). Null
- * when the baseline is the latest reading itself. `readings` are oldest first.
+ * on a day before `since` (`start`), else the first reading (`first`; always for all time, whose
+ * `since` is null), in whole percent or percentage points (changeBetween). The change is null when
+ * the baseline is the latest reading itself, or there is no reading. `readings` are oldest first.
  */
 export function changeOver(
   readings: readonly Pick<Reading, 'day' | 'value'>[],
   since: string | null,
   changeUnit: ChangeUnit = 'percent',
-): number | null {
-  const latest = readings.length - 1;
-  if (latest < 0) return null;
-  const before = since === null ? -1 : readings.findLastIndex((r) => r.day < since);
-  const baseline = before >= 0 ? before : 0;
-  if (baseline === latest) return null;
-  return changeBetween(readings[latest]?.value ?? null, readings[baseline]?.value ?? null, changeUnit);
+): ScoreChange {
+  const before = since === null ? undefined : readings.findLast((r) => r.day < since);
+  const baseline = before ?? readings[0];
+  const latest = readings.at(-1);
+  return {
+    change: !latest || !baseline || baseline === latest ? null : changeBetween(latest.value, baseline.value, changeUnit),
+    against: before ? 'start' : 'first',
+  };
 }
 
 const sum = (vs: number[]) => vs.reduce((a, b) => a + b, 0);
@@ -309,7 +318,7 @@ function splitByWindow(readings: readonly Reading[], w: Windows): { current: num
 }
 
 /** A figure and its change over one range, before it becomes a tile. */
-type Figures = Pick<KpiTile, 'value' | 'change'> & Partial<Pick<KpiTile, 'source' | 'parts'>>;
+type Figures = Pick<KpiTile, 'value' | 'change' | 'against'> & Partial<Pick<KpiTile, 'source' | 'parts'>>;
 
 /**
  * A workout figure over the range against the period before it, from readings of every source's
@@ -322,7 +331,12 @@ export function workoutFigure(readings: readonly Reading[], agg: Agg, w: Windows
     const v = aggregate(splitByWindow(readings.filter((r) => r.source === id), w).current, agg);
     return v === null ? [] : [{ source: { id, label }, value: v }];
   });
-  return { value, change: percentChange(value, aggregate(previous, agg)), parts: perSource.length >= 2 ? perSource : [] };
+  return {
+    value,
+    change: percentChange(value, aggregate(previous, agg)),
+    against: 'previous',
+    parts: perSource.length >= 2 ? perSource : [],
+  };
 }
 
 /**
@@ -366,11 +380,14 @@ export function measureFigures(
   return perRange(ranges, (range) => {
     const { current, previous } = splitByWindow(readings, windowsOf(range, today));
     const value = agg === 'latest' ? (current.at(-1) ?? null) : aggregate(current, agg);
-    const change =
-      agg === 'latest' ? changeOver(readings, range.since, changeUnit) : changeBetween(value, aggregate(previous, agg), changeUnit);
+    const { change, against } =
+      agg === 'latest'
+        ? changeOver(readings, range.since, changeUnit)
+        : { change: changeBetween(value, aggregate(previous, agg), changeUnit), against: 'previous' as const };
     return {
       value,
       change: value === null ? null : change,
+      against,
       source: value !== null && supplier && sources.length >= 2 ? { id: supplier, label: sourceLabel(supplier) } : null,
     };
   });
@@ -378,8 +395,8 @@ export function measureFigures(
 
 /** A tile from its figures. */
 export function kpiTile(
-  spec: { id: string; label: string; unit: KpiUnit; against: KpiAgainst; tone: ChangeTone },
-  { value, change, source = null, parts = [] }: Figures,
+  spec: { id: string; label: string; unit: KpiUnit; tone: ChangeTone },
+  { value, change, against, source = null, parts = [] }: Figures,
 ): KpiTile {
   return {
     id: spec.id,
@@ -389,7 +406,7 @@ export function kpiTile(
     source,
     change,
     changeUnit: changeUnitOf(spec.unit),
-    against: spec.against,
+    against,
     tone: spec.tone,
     parts,
   };
@@ -414,7 +431,7 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
       const figures = measureFigures(db, { measure: f.measure, unit, agg: 'latest' }, connected, overrides, ranges, today);
       if (!figures) return [];
       const label = MEASURES.find((m) => m.id === f.measure)?.label ?? id;
-      const tile = { id, label, unit, against: 'start', tone: toneOf(f.measure) } as const;
+      const tile = { id, label, unit, tone: toneOf(f.measure) } as const;
       return [{ section, byRange: perRange(ranges, (r) => kpiTile(tile, figures[r.id])) }];
     }
     const storage = f.agg === 'sum' ? storageOf(f.measure) : null;
@@ -425,7 +442,7 @@ export function kpiTiles(db: Database, connected: readonly SourceId[], now: Date
     if (!reported) return [];
     const span = allTime(today);
     const readings = storage ? measureReadings(db, storage, connected, span) : workoutReadings(db, connected, span);
-    const tile = { id, label: 'label' in spec ? spec.label : id, unit, against: 'previous', tone: 'normal' } as const;
+    const tile = { id, label: 'label' in spec ? spec.label : id, unit, tone: 'normal' } as const;
     return [{ section, byRange: perRange(ranges, (r) => kpiTile(tile, workoutFigure(readings, f.agg, windowsOf(r, today)))) }];
   });
   const sections = perRange(ranges, (r) =>

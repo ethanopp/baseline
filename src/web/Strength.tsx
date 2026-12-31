@@ -173,11 +173,12 @@ export function StrengthView({ data, units, range: rangeId, shown, onToggle }: S
           <ul className="strength-tiles">
             {lines.map((l) => {
               const latest = l.points.at(-1);
+              const { change, against } = l.change;
               return (
                 <li key={l.key} className="kpi">
                   <h3 className="label">{l.label}</h3>
                   <Figure value={latest ? whole(latest.value) : '—'} />
-                  <p className={changeTone(l.change)}>{formatChange(l.change, changeSuffix(range))}</p>
+                  <p className={changeTone(change)}>{formatChange(change, changeSuffix(range, against))}</p>
                 </li>
               );
             })}

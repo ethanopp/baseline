@@ -172,6 +172,19 @@ describe('Strength', () => {
     expect(values('90d', ['core'])).toEqual(['440', '480', '400', '330']);
   });
 
+  // Scores 40, 20 and 0 days ago: only the 30 days have one before them.
+  test.each([
+    ['30d', 'over 30 days'],
+    ['90d', 'since first reading'],
+    ['1y', 'since first reading'],
+    ['all', 'since first reading'],
+  ] as const)('%s: a score says what its change is measured from, %s', (range, over) => {
+    const db = tempDb();
+    workout(db, 'tonal', 3, 2400, 2000);
+    for (const [n, strength] of [[40, 400], [20, 440], [0, 480]] as const) upsertDailyScores(db, { source: 'tonal', day: dayAgo(n), strength });
+    expect(text(section(render(db, ['tonal'], { range }), 'Strength score'))).toContain(`Overall 480 ▲ 20% ${over}`);
+  });
+
   test('one progress chart: a coloured line per shown score, a pill per score, and no region charts', () => {
     const db = tempDb();
     tonal(db);
