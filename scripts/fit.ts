@@ -21,7 +21,8 @@
 // shown at one place on all four, with "No reading" where there is none, or stays once the mouse leaves; when a page scrolls
 // sideways on a 390 px phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
-// chart, or tapping one shows no values (or the wrong ones); or when the heatmap has no January
+// chart, or tapping one shows no values (or the wrong ones); when, at 390x844, a swipe up from a Body
+// chart or the fitness trend does not scroll the page or leaves a tip; or when the heatmap has no January
 // label, or scrolls sideways at 1440x900, or cuts off its newest week at 390 px or 800 px (on load,
 // after a reload, or after the window narrows from 1440 px), or hides its weekday labels, or covers
 // its newest week or a day moved to with the arrow keys with them, at 390 px or 800 px; or when, on
@@ -298,6 +299,23 @@ async function main(): Promise<number> {
     for (const type of ['keyDown', 'keyUp'])
       await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, modifiers, ...(type === 'keyDown' && text ? { text } : {}) });
     await Bun.sleep(100);
+  };
+  /** Swipes a finger up 200 px from `from` (touch emulation on); fails unless the page scrolls and no chart is left showing a tip. */
+  const swipeUp = async (name: string, from: { x: number; y: number }) => {
+    const scrolled = () => page.evaluate<number>('Math.round(scrollY)');
+    const start = await scrolled();
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    for (let step = 1; step <= 10; step++) {
+      await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y: from.y - step * 20 }] });
+      await Bun.sleep(16);
+    }
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await Bun.sleep(400);
+    const moved = (await scrolled()) - start;
+    const tips = await page.evaluate<number>(`document.querySelectorAll('.chart-tip:not([hidden])').length`);
+    lines.push(`${name.padEnd(30)} page scrolled ${moved} px, ${tips} tips left`);
+    if (moved <= 0) failures.push(`${name}: the page does not scroll`);
+    if (tips > 0) failures.push(`${name}: ${tips} chart tips stay after the scroll`);
   };
   /** What has focus: a name for it, and whether it is in the open dialog (the dialog itself or a control in it). */
   const focused = () =>
@@ -584,16 +602,18 @@ async function main(): Promise<number> {
   await open('cardio', 390, 844, true);
   report('Cardio 390x844 phone', await shot('390x844-phone'), 'width');
 
-  // A tap: on a phone, a tap near the start of the fitness trend shows that day, not the newest
-  // (which focus alone would show), and the tip stays once the finger lifts.
+  // On a phone, a swipe from the fitness trend scrolls and leaves no tip; then a tap near the start of it shows that
+  // day, not the newest (which focus alone would show), and the tip stays once the finger lifts.
   await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  const at = await page.evaluate<{ x: number; y: number }>(`(() => {
-    const svg = document.querySelector('svg.trend-chart');
-    svg.scrollIntoView({ block: 'center' });
-    const r = svg.getBoundingClientRect();
-    return { x: r.left + r.width * 0.1, y: r.top + r.height / 2 };
-  })()`);
-  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  const onTrend = () =>
+    page.evaluate<{ x: number; y: number }>(`(() => {
+      const svg = document.querySelector('svg.trend-chart');
+      svg.scrollIntoView({ block: 'center' });
+      const r = svg.getBoundingClientRect();
+      return { x: r.left + r.width * 0.1, y: r.top + r.height / 2 };
+    })()`);
+  await swipeUp('Cardio 390x844 swipe', await onTrend());
+  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await onTrend()] });
   await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await Bun.sleep(300);
   const tapped = await tipBy('svg.trend-chart');
@@ -787,6 +807,7 @@ async function main(): Promise<number> {
   await open('body', 390, 844, true);
   await Bun.sleep(400);
   await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await swipeUp('Body 390x844 swipe', await onChart(0, 0.25));
   const tappedDays: string[] = [];
   for (const [n, part] of [[0, 0.25], [1, 0.6]] as const) {
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await onChart(n, part)] });

@@ -19,10 +19,11 @@ export const tipLabel = (p: Pick<TipPoint, 'title' | 'lines'>) =>
 
 /**
  * Which of a chart's points shows its values: the one nearest the pointer as it moves, a tap on a
- * touch screen (it stays until the next tap or focus leaves), and with `keyboard` the chart takes
- * focus, shows its newest point and moves with the arrow keys, Home and End. Spread `svgProps` on the
- * chart's svg. A chart whose points are already focusable (`keyboard: false`) calls `show` and `hide`
- * from them. Nothing here clicks: a chart's click keeps doing what it did.
+ * touch screen (it stays until the next tap or focus leaves; a touch that scrolls the page is no tap
+ * and leaves none), and with `keyboard` the chart takes focus, shows its newest point and moves with
+ * the arrow keys, Home and End. Spread `svgProps` on the chart's svg. A chart whose points are already
+ * focusable (`keyboard: false`) calls `show` and `hide` from them. Nothing here clicks: a chart's click
+ * keeps doing what it did.
  *
  * Each chart holds its own chosen point, unless the page holds one for several charts and passes it as
  * `shared`: then they all show the point chosen on any of them, so their `points` must be the same days
@@ -59,6 +60,8 @@ export function useChartTip(
   const svgProps = {
     onPointerMove: at,
     onPointerDown: at,
+    // The browser took the touch over to scroll the page, so it was not a tap.
+    onPointerCancel: hide,
     // A finger lifting also leaves; only a mouse leaving hides the tip.
     onPointerLeave: (e: PointerEvent<SVGSVGElement>) => {
       if (e.pointerType === 'mouse') hide();
