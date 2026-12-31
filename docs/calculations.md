@@ -125,7 +125,7 @@ If two of Tonal's names mean the same muscle, the lower score is used. Tonal onl
    | 80% to under 90% | 4 |
    | 90% or more | 5 |
 
-3. **Length.** 60 points for every 30 minutes. Oura marks workouts easy, moderate or hard: easy earns half, hard one and a half times. A workout with no mark counts as moderate, and one with no length counts as 30 minutes.
+3. **Length.** 60 points for every 30 minutes. Oura marks workouts easy, moderate or hard: easy earns half, hard one and a half times. A workout with no mark counts as moderate, and one with no length counts as 30 minutes. A merged workout uses only the mark of [the source that names it](#one-session-two-sources). By default that is Tonal or Peloton, which send no mark, so it counts as moderate even if Oura marked it hard.
 
 From a birthday, max heart rate here is 220 minus your age, a common but approximate formula.
 
@@ -136,7 +136,7 @@ From a birthday, max heart rate here is 220 minus your age, a common but approxi
 Baseline uses the first of these that applies:
 
 1. **Recorded sets:** the muscles Tonal lists for each movement.
-2. **Shares the source reported:** Peloton says what share of a class each muscle takes. The workout's sets are split by those shares.
+2. **Shares the source reported:** Peloton says what share of a class each muscle takes. The workout's sets are split by those shares. Names that Baseline does not know, or that you chose to [ignore](#muscle-names), are left out, and the remaining shares are scaled up to cover the whole workout. If no name is left, the next step applies.
 3. **The title, for strength workouts only:** the muscles its words name (below), in equal shares.
 4. **The activity:** the muscles in the [activity table](#activity-table), in equal shares. An activity that is not in the table loads no muscle, whatever its source reports.
 
@@ -237,7 +237,7 @@ Each muscle's time and volume in the range, from the same workouts as the totals
 
 **The mark on the volume bar** is the muscle's volume in the period of the same length just before. All time has none.
 
-A muscle name that Baseline does not know, or that you chose to ignore, keeps a row of its own under the source's name here, so no training disappears.
+**Names Baseline does not know, or that you chose to ignore.** In recorded sets, such a name keeps a row of its own here, under the source's name. In a class's reported shares it gets no row: it is [left out, and its time goes to the class's other muscles](#which-muscles-a-workout-works).
 
 *Origin: time and volume are Vendor, unofficial. The half credit and the rest are Baseline's choice.*
 
@@ -416,7 +416,7 @@ A merged workout never holds two records from one source. Sessions done back to 
 
 - An original always beats an imported copy, whatever the order in Settings.
 - After that, each figure comes from the highest source in [Measure sources](#measure-sources) that has it. One workout can take its duration from Peloton and its heart rate from Oura.
-- Workout name has its own row in Measure sources. The highest source in it supplies the name, the start time, the type and any muscle shares.
+- Workout name has its own row in Measure sources. The highest source in it supplies the name, the start and end times, the type, any muscle shares, Oura's easy, moderate or hard mark, and Tonal's custom mark, program and exercise count. If another source has one of these, it is not used.
 
 **By hand.** The workout window can merge a workout with one from another source that starts within 12 hours of it, or split a merged one. Your choice always wins over these rules, and later syncs keep it.
 
@@ -508,7 +508,7 @@ Each source has its own names for muscles. Baseline reads them all as Tonal's tw
 | Traps, trapezius, lats, latissimus dorsi, rhomboids, and upper, mid, lower or low back | Back |
 | Hips, adductors, abductors, inner thighs | Glutes |
 
-You can move any name to another muscle, or ignore it, and past workouts follow. A name that is new to Baseline is not counted in muscle load until you choose a muscle for it. The Strength page [keeps a row for it](#muscles) instead.
+You can move any name to another muscle, or ignore it, and past workouts follow. A name that is new to Baseline is not counted in muscle load until you choose a muscle for it. On the Strength page, a name from recorded sets [keeps a row of its own](#muscles) instead. A new or ignored name in a class's reported shares is left out on both, and [the other muscles take its part](#which-muscles-a-workout-works).
 
 "Core" is read differently in a workout's title, where it means abs and obliques.
 
