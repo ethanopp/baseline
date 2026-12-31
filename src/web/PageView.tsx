@@ -206,7 +206,8 @@ function StrengthPageView({ range }: { range: RangeId }) {
  * zones and the body signals. One read answers every workout figure for the chosen type; the server
  * decides which type applied, and the body figures and body signals are never narrowed. The distance
  * and heart rate zones cards are always there (each says when it has nothing to show); the effort and
- * the body signals are absent when they have nothing to show.
+ * the body signals are absent when they have nothing to show. The two rows of cards share the window's
+ * height equally on a computer.
  */
 function CardioView({ range, type }: { range: RangeId; type: CardioFamily | null }) {
   const cardio = useQuery(queries.cardio(type));
@@ -219,7 +220,7 @@ function CardioView({ range, type }: { range: RangeId; type: CardioFamily | null
       <Loaded label="Key figures" results={[cardio, settings]}>
         {(c, s) => <CardioStrip data={c} range={range} units={s.units} />}
       </Loaded>
-      <div className="cardio-row cardio-middle">
+      <div className="cardio-row cardio-middle fill-height">
         <Loaded label="Fitness trend" results={[cardio]}>
           {(c) => <Cardio data={c} range={range} />}
         </Loaded>
@@ -229,7 +230,7 @@ function CardioView({ range, type }: { range: RangeId; type: CardioFamily | null
           </Loaded>
         )}
       </div>
-      <div className="cardio-row cardio-bottom">
+      <div className="cardio-row cardio-bottom fill-height">
         <Loaded label="Distance this year" results={[cardio, settings]}>
           {(c, s) => <DistanceCard years={c.distance} units={s.units} />}
         </Loaded>
