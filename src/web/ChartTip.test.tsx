@@ -108,6 +108,15 @@ describe('a chosen point shared by two charts', () => {
     expect(draw().shown).toEqual([undefined, undefined]);
   });
 
+  test('a touch the browser takes over to scroll the page leaves no point on either', () => {
+    const draw = page();
+    draw().a.svgProps.onPointerDown(pointer(90, 'touch'));
+    const now = draw();
+    expect(now.shown).toEqual(['day 100', 'day 100']);
+    now.a.svgProps.onPointerCancel();
+    expect(draw().shown).toEqual([undefined, undefined]);
+  });
+
   test('a chart that follows is not announced', () => {
     expect(renderToString(<ChartTip point={points[0] ?? null} width={300} />)).toContain('aria-live="polite"');
     expect(renderToString(<ChartTip point={points[0] ?? null} width={300} follows />)).toContain('aria-live="off"');
