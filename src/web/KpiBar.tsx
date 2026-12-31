@@ -55,7 +55,7 @@ export function formatChange(change: number | null, suffix: string, changeUnit: 
 
 /** A tile's change over the range; null, and no line at all, for a total over all time, which nothing comes before. */
 function changeText({ change, changeUnit, against }: KpiTile, range: CardRange): string | null {
-  const suffix = against === 'start' ? changeSuffix(range) : previousSuffix(range);
+  const suffix = against === 'previous' ? previousSuffix(range) : changeSuffix(range, against);
   return suffix === null ? null : formatChange(change, suffix, changeUnit);
 }
 

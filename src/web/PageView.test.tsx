@@ -223,7 +223,7 @@ test('on the Overview the range changes the key figures, the totals and the effo
   client.setQueryData(queries.kpis.queryKey, {
     ranges,
     sections: perRange(ranges, ({ id }) => [
-      { id: 'latest' as const, tiles: [{ ...RESTING, against: 'start' as const, change: values[id] }] },
+      { id: 'latest' as const, tiles: [{ ...RESTING, against: id === 'all' ? ('first' as const) : ('start' as const), change: values[id] }] },
       { id: 'totals' as const, tiles: [{ ...RESTING, id: 'workouts', label: 'Workouts', unit: 'count' as const, value: values[id] }] },
     ]),
   });
@@ -422,7 +422,7 @@ test('the Cardio page is three rows: the strip, the fitness trend beside the eff
   client.setQueryData(queries.cardioSignals.queryKey, SIGNALS);
   const html = render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />);
   expect(html).toMatch(
-    /^<div class="cardio-page"><section class="card kpis cardio-strip" aria-label="Last 90 days">.*<div class="cardio-row cardio-middle"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">.*<div class="cardio-row cardio-bottom"><section class="card cardio" aria-label="Distance this year">.*aria-label="Heart rate zones">.*aria-label="Body signals"/,
+    /^<div class="cardio-page"><section class="card kpis cardio-strip" aria-label="Last 90 days">.*<div class="cardio-row cardio-middle fill-height"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">.*<div class="cardio-row cardio-bottom fill-height"><section class="card cardio" aria-label="Distance this year">.*aria-label="Heart rate zones">.*aria-label="Body signals"/,
   );
   // Every figure of the strip is there, even with no data: a dash.
   for (const label of ['Time', 'Workouts', 'Distance', 'Output', 'Avg heart rate']) expect(html).toContain(`<h3 class="label">${label}</h3>`);

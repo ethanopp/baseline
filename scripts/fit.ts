@@ -5,12 +5,13 @@
 // charts.fixture.ts for the movement chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
-// for All or for one type, or at 2000x1650; when the Overview scrolls down at 1440x900 or 2000x1650
+// for All or for one type; when the Overview scrolls down at 1440x900 or 2000x1650
 // (either page, and Body and Strength, at All time too), or at 2000x1650
 // is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
-// their card empty; when Body, Strength or Workout
-// History, at either size, scrolls down or sideways, is narrower than the window less its padding,
-// leaves its bottom empty, or (at 1440x900) has a long list that is not cut by its card, or on a phone
+// their card empty; when Body, Strength, Workout
+// History or Cardio (also without its effort and body signals cards), at either size, scrolls down or
+// sideways, is narrower than the window less its padding, leaves its bottom empty under any card of its
+// last row or under a card's chart, or (at 1440x900) has a long list that is not cut by its card, or on a phone
 // has a list that is; when changing what such a list shows leaves it part way down; when pressing
 // 30 days leaves Workout History's older workouts listed; when, at 390x844, choosing a
 // movement by press or by Enter does not bring its row, name and whole chart on screen, chart under
@@ -134,17 +135,24 @@ const TITLE_AT = 17;
 /** The tallest the tab row may be on a computer, in px: the tabs' own height, so the filter costs the page nothing. */
 const TABS_ROW = 41;
 
-/** The pages that fill the window with one part (`fills`), and the long lists in it that scroll in their cards. */
-const FILLED = [
-  { view: 'body', label: 'Body', fills: '.body-grid', lists: [] },
-  { view: 'strength', label: 'Strength', fills: '.strength-page', lists: ['.muscle-list', '.movement-rows'] },
-  { view: 'workouts', label: 'Workout History', fills: '.workouts', lists: ['.workout-list'] },
-] as const;
+/**
+ * The pages that fill the window with one part (`fills`), the cards of its last row (`last`), each of
+ * which must reach the bottom, and the long lists in it that scroll in their cards. `bare`: on the
+ * database whose Cardio page has no effort and no body signals card.
+ */
+const FILLED: readonly { view: keyof typeof LOADED; label: string; fills: string; last: string; lists: readonly string[]; bare?: true }[] = [
+  { view: 'body', label: 'Body', fills: '.body-grid', last: '.body-grid > :last-child', lists: [] },
+  { view: 'strength', label: 'Strength', fills: '.strength-page', last: '.strength-page > :last-child > *', lists: ['.muscle-list', '.movement-rows'] },
+  { view: 'workouts', label: 'Workout History', fills: '.workouts', last: '.workouts', lists: ['.workout-list'] },
+  { view: 'cardio', label: 'Cardio', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [] },
+  { view: 'cardio', label: 'Cardio, no effort or signals', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], bare: true },
+];
 
 /** The frame's padding, both sides. */
 const FRAME_PADDING = 32;
 /** The most a page may leave under its last row, in px: the frame's padding and a little. The
- * Overview's muscle card may leave no more under its figures or its content. */
+ * Overview's muscle card may leave no more under its figures or its content, and on a page in FILLED
+ * no card may leave more under its chart. */
 const EMPTY_BOTTOM = 40;
 
 type Measure = {
@@ -200,8 +208,9 @@ async function main(): Promise<number> {
   const refuse = (async () => {
     throw new Error('the fit check makes no network calls');
   }) as unknown as typeof fetch;
-  // One scratch database and server per fixture: the Cardio page's, the Overview's with every source's
-  // data, and the charts neither draws.
+  // One scratch database and server per fixture: the Cardio page's, the same without heart rate or
+  // daily scores (so no effort and no body signals), the Overview's with every source's data, and the
+  // charts neither draws.
   const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void, vendor = refuse) => {
     const db = openDb(join(scratch, name));
     cleanups.push(() => db.close());
@@ -212,6 +221,11 @@ async function main(): Promise<number> {
     return server.url;
   };
   const cardioUrl = serve('data', seedCardio);
+  const bareUrl = serve('bare', (db) => {
+    seedCardio(db);
+    db.run('DELETE FROM daily_scores');
+    db.run('UPDATE workout_summaries SET avg_hr = NULL, hr_series = NULL');
+  });
   const fullUrl = serve('full', seedOverview);
   const chartsUrl = serve('charts', seedCharts);
   // A day of several workouts, whose sheet pages.
@@ -581,9 +595,6 @@ async function main(): Promise<number> {
 
   // A blank page first, as the address alone does not load the page again and would keep the type.
   await page.send('Page.navigate', { url: 'about:blank' });
-  await open('cardio', LARGE_SCREEN.width, LARGE_SCREEN.height, false);
-  report(`Cardio ${LARGE_SCREEN.width}x${LARGE_SCREEN.height}`, await shot(`${LARGE_SCREEN.width}x${LARGE_SCREEN.height}`), 'height');
-
   await open('cardio', 390, 844, true);
   report('Cardio 390x844 phone', await shot('390x844-phone'), 'width');
 
@@ -689,24 +700,28 @@ async function main(): Promise<number> {
 
   // The pages one part fills: the whole window on a computer, their long list cut by its card and
   // scrolling there; everything at full length on a phone.
-  for (const { view, label, fills, lists } of FILLED) {
+  for (const { view, label, fills, last, lists, bare } of FILLED) {
     for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
       const size = `${width}x${height}`;
       const name = `${label} ${size}`;
-      await open(view, width, height, mobile);
-      const m = await shot(`${size}-full`);
+      await open(view, width, height, mobile, bare && bareUrl);
+      const m = await shot(`${size}-${bare ? 'bare' : 'full'}`);
       report(name, m, mobile ? 'width' : 'height');
-      const r = await page.evaluate<{ width: number; bottom: number; cut: number[]; inner: number }>(`(() => {
+      const r = await page.evaluate<{ width: number; bottom: number; under: number; cut: number[]; inner: number; optional: number }>(`(() => {
         const part = document.querySelector(${JSON.stringify(fills)}).getBoundingClientRect();
         const over = (el) => el.scrollHeight - el.clientHeight;
         return {
           width: Math.round(part.width),
-          bottom: Math.round(part.bottom + scrollY),
+          bottom: Math.round(Math.min(...[...document.querySelectorAll(${JSON.stringify(last)})].map((el) => el.getBoundingClientRect().bottom)) + scrollY),
+          under: Math.round(Math.max(0, ...[...document.querySelectorAll('main .card')].filter((card) => card.querySelector('.chart-box')).map((card) =>
+            card.getBoundingClientRect().bottom - Math.max(...[...card.querySelectorAll('.chart-box')].map((box) => box.getBoundingClientRect().bottom))))),
           cut: ${JSON.stringify(lists)}.map((sel) => over(document.querySelector(sel))),
           inner: [...document.querySelectorAll('.fill-scroll')].filter((el) => over(el) > 1).length,
+          optional: document.querySelectorAll('[aria-label="Cardio effort"], [aria-label="Body signals"]').length,
         };
       })()`);
-      lines.push(`${''.padEnd(30)} content ${r.width} wide, ends at ${r.bottom}, lists hide ${r.cut.join('/') || '-'} px, ${r.inner} scrolling inside`);
+      lines.push(`${''.padEnd(30)} content ${r.width} wide, ends at ${r.bottom}, ${r.under} px under a chart at most, lists hide ${r.cut.join('/') || '-'} px, ${r.inner} scrolling inside`);
+      if (bare && r.optional > 0) failures.push(`${name}: has the effort or the body signals card, so the page without them is not checked`);
       if (mobile) {
         if (r.inner > 0) failures.push(`${name}: ${r.inner} lists scroll inside their card on a phone`);
         continue;
@@ -714,6 +729,7 @@ async function main(): Promise<number> {
       if (m.mainWidth !== m.width) failures.push(`${name}: the page is ${m.mainWidth} px wide`);
       if (r.width !== m.width - FRAME_PADDING) failures.push(`${name}: the content is ${r.width} px wide`);
       if (m.height - r.bottom > EMPTY_BOTTOM) failures.push(`${name}: ${m.height - r.bottom} px empty under the last row`);
+      if (r.under > EMPTY_BOTTOM) failures.push(`${name}: ${r.under} px empty under a card's chart`);
       if (height === ONE_SCREEN.height)
         for (const [i, list] of lists.entries()) if (!r.cut[i]) failures.push(`${name}: ${list} does not scroll inside its card`);
     }

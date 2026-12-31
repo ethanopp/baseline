@@ -25,6 +25,7 @@ import {
   measureFigures,
   percentChange,
   type Reading,
+  type ScoreChange,
   windowsOf,
   workoutFigure,
 } from './overview';
@@ -375,8 +376,8 @@ export function cardioWorkoutTiles(rows: readonly CardioRow[], range: CardRange,
       const value = spec.read(r);
       return value === null ? [] : [{ source: r.source, day: dayOf(r), at: r.startedAt, value }];
     });
-    const { value, change } = workoutFigure(readings, spec.agg, windowsOf(range, today));
-    return kpiTile({ ...spec, against: 'previous' }, { value, change });
+    const { value, change, against } = workoutFigure(readings, spec.agg, windowsOf(range, today));
+    return kpiTile(spec, { value, change, against });
   });
 }
 
@@ -393,7 +394,7 @@ function cardioBodyTiles(
 ): Record<RangeId, KpiTile[]> {
   const measure = 'restingHeartRate';
   const figures = measureFigures(db, { measure, unit: 'bpm', agg: 'mean' }, connected, overridesIn(db), ranges, today);
-  const spec = { id: measure, label: 'Resting heart rate', unit: 'bpm', against: 'previous', tone: toneOf(measure) } as const;
+  const spec = { id: measure, label: 'Resting heart rate', unit: 'bpm', tone: toneOf(measure) } as const;
   return perRange(ranges, (r) => (figures ? [kpiTile(spec, figures[r.id])] : []));
 }
 
@@ -594,16 +595,16 @@ export type CardioSignal = {
    * which is of the readings themselves (`usualDailyRanges`).
    */
   points: (DayValue & { range: ValueRange | null })[];
-  /** Whole percent of the smoothed line per range (see changeOver); null when there is nothing to compare. */
-  change: Record<RangeId, number | null>;
+  /** Whole percent of the smoothed line per range and what it is against (see changeOver). */
+  change: Record<RangeId, ScoreChange>;
   tone: ChangeTone;
 };
 
 export type Vo2Figure = {
   /** The newest reading, as sent. */
   latest: DayValue;
-  /** Whole percent of the readings per range (see changeOver). */
-  change: Record<RangeId, number | null>;
+  /** Whole percent of the readings per range and what it is against (see changeOver). */
+  change: Record<RangeId, ScoreChange>;
   source: SignalSource;
 };
 

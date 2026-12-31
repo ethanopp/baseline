@@ -17,6 +17,8 @@ test("a line per year, each named with its total, in the person's unit on the ax
   const km = render(years);
   expect(km).toMatch(/2026<\/span><span>160\.93 km<.*2025<\/span><span>80\.47 km</);
   expect(lines(km)).toBe(2);
+  // As tall as its card has room for, not a height of its own.
+  expect(km).toContain('<div class="chart-box fill">');
   expect(Math.max(...ticks(km))).toBeGreaterThanOrEqual(160);
   const mi = render(years, 'lb');
   expect(mi).toMatch(/2026<\/span><span>100\.00 mi<.*2025<\/span><span>50\.00 mi</);
