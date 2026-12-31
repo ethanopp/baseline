@@ -370,6 +370,35 @@ Owner's request, 2026-12-30. Where this differs from an earlier line, this secti
 - [x] The year heatmap and the muscle map still do not follow the filter.
 - [x] Cardio's All / Run / Walk / Ride buttons sit beside the date filter and narrow every workout figure and chart on the page, including cardio effort and its usual range. Resting heart rate, HRV and body figures are not workouts and do not change.
 
+### Oura heart rate zones, Strength region filter and card fixes (before Phase 8)
+
+Owner's request, 2026-12-31. Where this differs from an earlier line, this section wins.
+
+**Heart rate zones: match Oura's six zones**
+
+- [ ] The Cardio page and the workout window show six zones, 0 to 5, replacing the five Peloton zones.
+- [ ] With a birthday set, max heart rate for zones is floor(208 - 0.7 x age in whole years on the workout's date). Zones 1 to 5 start at floor(max x 0.5, 0.6, 0.7, 0.8, 0.9); anything lower is zone 0. A max heart rate typed in Settings uses the same percentages.
+- [ ] Each zone shows its bpm range for the current age. Past workouts use the age on their day.
+- [ ] The cardio effort score and the muscle map's scale do not change. Checked against Oura's app for four ages: at 35 the zones start at 91, 109, 128, 146, 164; at 20 at 97, 116, 135, 155, 174; at 50 at 86, 103, 121, 138, 155; at 70 at 79, 95, 111, 127, 143.
+
+**Multi-line charts: a dot on every line and a colour key in the tooltip**
+
+- [ ] Hovering or tapping a chart with several lines shows a circle on every line with a value that day, not only one.
+- [ ] Each row of its tooltip carries the colour of its line.
+
+**Strength Muscles card: fill its height, show changes, mark previous time and explain the marks**
+
+- [ ] The muscle rows use the card's full height.
+- [ ] Sessions, training time and volume each show their percent change against the previous period of the same length, as other figures do; none for all time.
+- [ ] Time bars carry a previous-period mark like the volume bars; none for all time.
+- [ ] The written "Mark: ..." text is replaced by a tooltip on each bar (hover, tap or focus) giving the current value, the previous period's value and what the mark means.
+
+**Strength: an All / Upper / Lower / Core filter for the whole page**
+
+- [ ] Beside the date filter, All / Upper / Lower / Core buttons, as on Cardio, narrow every figure on the Strength page: sessions, training time, volume, muscle rows and percentages, the movements list and the selected movement.
+- [ ] Upper is chest, back, shoulders, biceps, triceps and forearms; lower is glutes, quads, hamstrings and calves; core is abs and obliques. A movement belongs to the region of its first listed muscle.
+- [ ] The strength score card keeps all four lines and figures whatever is chosen; its line pills are removed.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
