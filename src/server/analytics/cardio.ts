@@ -587,8 +587,6 @@ export type CardioSignal = {
   unit: (typeof SIGNALS)[number]['unit'];
   /** The newest value's source, named only when two or more connected sources report it. */
   source: SignalSource;
-  /** The last smoothed value. */
-  latest: number;
   /**
    * Oldest first, one per reading: the SIGNAL_SMOOTHING_DAYS trailing mean, and the day's usual range,
    * which is of the readings themselves (`usualDailyRanges`).
@@ -600,7 +598,7 @@ export type CardioSignal = {
 };
 
 export type Vo2Figure = {
-  /** The newest reading, as sent. */
+  /** The newest reading, as sent, however old: the screen shows it only when its day is in the range. */
   latest: DayValue;
   /** Whole percent of the readings per range (see changeOver). */
   change: Record<RangeId, number | null>;
@@ -633,8 +631,7 @@ export function cardioSignalFigures(
   const signals = SIGNALS.flatMap(({ measure, unit }): CardioSignal[] => {
     const s = series[measure];
     const smoothed = s ? rollingMean(s.values, SIGNAL_SMOOTHING_DAYS) : [];
-    const latest = smoothed.at(-1);
-    if (!s || !latest) return [];
+    if (!s || smoothed.length === 0) return [];
     const usual = usualDailyRanges(s.values);
     return [
       {
@@ -642,7 +639,6 @@ export function cardioSignalFigures(
         label: MEASURES.find((m) => m.id === measure)?.label ?? measure,
         unit,
         source: signalSource(s),
-        latest: latest.value,
         points: smoothed.map((p, i) => ({ ...p, range: usual[i] ?? null })),
         change: changes(smoothed),
         tone: toneOf(measure),

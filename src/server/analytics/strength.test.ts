@@ -301,7 +301,7 @@ describe('muscles', () => {
 });
 
 describe('scores', () => {
-  test('a tile per series with readings: the latest and its change over each range', () => {
+  test('a tile per series with readings, with its change over each range', () => {
     const db = tempDb();
     scoreHistory(db);
     const scores = strengthPage(db, ['tonal'], NOW).scores;
@@ -312,8 +312,8 @@ describe('scores', () => {
       [480, 520, null, null],
     ]);
     expect(scores?.tiles).toEqual([
-      { region: 'overall', label: 'Overall', current: 480, change: { '30d': 9, '90d': 20, '1y': 20, all: 20 } },
-      { region: 'upper', label: 'Upper body', current: 520, change: { '30d': 4, '90d': 4, '1y': 4, all: 4 } },
+      { region: 'overall', label: 'Overall', change: { '30d': 9, '90d': 20, '1y': 20, all: 20 } },
+      { region: 'upper', label: 'Upper body', change: { '30d': 4, '90d': 4, '1y': 4, all: 4 } },
     ]);
   });
 });

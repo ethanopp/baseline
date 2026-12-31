@@ -110,12 +110,29 @@ describe('body page', () => {
     expect(card(text, 'Body fat', 'Muscle mass')).toContain('20.5 %');
   });
 
-  test('a reading before the range is left out of the chart, not of the latest value', () => {
-    const { text } = render(COMPOSITION, 'kg');
+  test('a reading before the range is left out of the chart; the newest one in it is the value', () => {
     // 2026-05-06 is inside 90 days but before 30: the 30-day chart has only the newest reading.
-    const html = render(COMPOSITION, 'kg', '30d').html;
-    expect(html.replace(/<!-- -->/g, '')).toContain('1 reading · 35.2–35.2 kg');
-    expect(text).toContain('2 readings · 35.0–35.2 kg');
+    const month = card(render(COMPOSITION, 'kg', '30d').text, 'Muscle mass', 'Bone mass');
+    expect(month).toContain(' 35.2 kg ');
+    expect(month).toContain('1 reading · 35.2–35.2 kg');
+    expect(render(COMPOSITION, 'kg').text).toContain('2 readings · 35.0–35.2 kg');
+  });
+
+  test.each([
+    ['weight', '58.0 kg'],
+    ['bodyFat', '58.0 %'],
+    ['muscleMass', '58.0 kg'],
+    ['boneMass', '58.0 kg'],
+  ] as const)('%s with readings only before the range keeps its card, its value a dash with no unit', (id, value) => {
+    const m = [WEIGHT, ...COMPOSITION.measures].find((x) => x.id === id);
+    if (!m) throw new Error(`no measure ${id}`);
+    const old = { ...m, points: [{ day: '2026-04-01', value: 60 }, { day: '2026-05-06', value: 58 }] };
+    const figures = (range: RangeId) =>
+      [...render({ ranges: RANGES, measures: [old] }, 'kg', range).html.matchAll(/<p class="kpi-value">(.*?)<\/p>/g)].map((k) =>
+        k[1]?.replace(/<[^>]+>/g, ''),
+      );
+    expect(figures('30d')).toEqual(['—']);
+    expect(figures('90d')).toEqual([value]);
   });
 
   test("the page's range drives every card's chart; there is no control here", () => {

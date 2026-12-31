@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
-import type { CardioSignal, CardioSignals } from '../server/analytics/cardio';
+import { type CardioSignal, cardioSignalFigures, type CardioSignals } from '../server/analytics/cardio';
 import type { RangeId } from '../server/analytics/ranges';
 import { CardioSignalsCard } from './CardioSignals';
 
@@ -11,14 +11,13 @@ const ranges: CardioSignals['ranges'] = [
   { id: 'all', label: 'All time', since: null },
 ];
 
-const signal = (s: Partial<CardioSignal> & Pick<CardioSignal, 'id' | 'label' | 'unit' | 'tone'>): CardioSignal => ({
+const signal = ({ latest, ...s }: Partial<CardioSignal> & Pick<CardioSignal, 'id' | 'label' | 'unit' | 'tone'> & { latest: number }): CardioSignal => ({
   source: null,
-  latest: 0,
   points: [
     { day: '2025-02-01', value: 4, range: null },
     { day: '2026-03-01', value: 3, range: { low: 1, high: 5 } },
     { day: '2026-11-01', value: 1, range: null },
-    { day: '2026-12-27', value: 2, range: null },
+    { day: '2026-12-27', value: latest, range: null },
   ],
   change: { '30d': null, '90d': null, '1y': null, all: null },
   ...s,
@@ -84,6 +83,24 @@ describe('the body signals card', () => {
     expect(month).not.toContain('class="band"');
     expect(month).toContain('4-week average');
     expect(month).not.toContain('usual range');
+  });
+
+  test('with readings only before the range every figure stays, a dash with no unit', () => {
+    const old = (value: number) => ({
+      values: [
+        { day: '2026-10-15', source: 'oura' as const, value },
+        { day: '2026-11-10', source: 'oura' as const, value },
+      ],
+      sources: ['oura' as const],
+    });
+    const d = cardioSignalFigures({ restingHeartRate: old(58), hrv: old(41), vo2Max: old(44) }, '2026-12-27');
+    const figures = (range: RangeId) =>
+      [...render(d, range).matchAll(/aria-label="(VO2 max|Resting heart rate|HRV)">.*?<p class="kpi-value">(.*?)<\/p>/g)].map((m) => [
+        m[1],
+        m[2]?.replace(/<[^>]+>/g, ''),
+      ]);
+    expect(figures('30d')).toEqual([['VO2 max', '—'], ['Resting heart rate', '—'], ['HRV', '—']]);
+    expect(figures('90d')).toEqual([['VO2 max', '44.0 ml/kg/min'], ['Resting heart rate', '58 bpm'], ['HRV', '41 ms']]);
   });
 
   test('VO2 max shows with readings, and leaves no trace without them', () => {

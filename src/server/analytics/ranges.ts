@@ -36,6 +36,10 @@ export function cardRanges(today: string): CardRange[] {
   return RANGES.map((r) => ({ id: r.id, label: r.label, since: rangeSince(today, r.id) }));
 }
 
+/** The rows on or after a range's first day, in their order; every row when it is null (all time). */
+export const inRange = <T extends { day: string }>(rows: readonly T[], since: string | null): T[] =>
+  rows.filter((r) => since === null || r.day >= since);
+
 export type RangeQuery = { ok: true; range: RangeId } | { ok: false; error: string };
 
 /** A request's `range`: one of RANGES' ids, DEFAULT_RANGE when absent. */

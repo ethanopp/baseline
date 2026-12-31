@@ -1081,7 +1081,7 @@ describe('cardioSignalFigures', () => {
     expect(rhr?.change['90d']).toBeLessThan(0);
     expect(h?.change['90d']).toBeGreaterThan(0);
     // The last smoothed value: the mean of the last 28 days' readings (days 172..199).
-    expect(rhr?.latest).toBeCloseTo(60 - 0.05 * 185.5, 6);
+    expect(rhr?.points.at(-1)?.value).toBeCloseTo(60 - 0.05 * 185.5, 6);
   });
 
   test("a range's first point already averages the 27 days before the range", () => {
@@ -1143,7 +1143,7 @@ describe('cardioSignals', () => {
     const s = cardioSignals(db, connected, NOW);
     expect(s !== null).toBe(present);
     if (s) {
-      expect(s.signals.map((x) => [x.id, x.latest])).toEqual([
+      expect(s.signals.map((x) => [x.id, x.points.at(-1)?.value])).toEqual([
         ['restingHeartRate', 53],
         ['hrv', 43],
       ]);
@@ -1156,8 +1156,8 @@ describe('cardioSignals', () => {
     upsertDailyScores(db, { source: 'oura', day: TODAY, restingHr: 52 });
     upsertDailyScores(db, { source: 'withings', day: TODAY, restingHr: 58 });
     const connected: SourceId[] = ['oura', 'withings'];
-    expect(cardioSignals(db, connected, NOW)?.signals[0]).toMatchObject({ latest: 52, source: { id: 'oura' } });
+    expect(cardioSignals(db, connected, NOW)?.signals[0]).toMatchObject({ points: [{ value: 52 }], source: { id: 'oura' } });
     writeSettings(db, { measureSources: { restingHeartRate: ['withings', 'oura'] } });
-    expect(cardioSignals(db, connected, NOW)?.signals[0]).toMatchObject({ latest: 58, source: { id: 'withings', label: 'Withings' } });
+    expect(cardioSignals(db, connected, NOW)?.signals[0]).toMatchObject({ points: [{ value: 58 }], source: { id: 'withings', label: 'Withings' } });
   });
 });

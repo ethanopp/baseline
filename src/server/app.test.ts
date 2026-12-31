@@ -140,7 +140,7 @@ describe('app', () => {
     expect(before.training).toBeNull();
     expect(before.scores).toBeNull();
     db.query('INSERT INTO connections (source, connected_at) VALUES (?, ?)').run('tonal', NOW.toISOString());
-    expect((await get()).scores).toMatchObject({ tiles: [{ region: 'overall', current: 487.4 }] });
+    expect((await get()).scores).toMatchObject({ history: [{ overall: 487.4 }], tiles: [{ region: 'overall' }] });
   });
 
   test('GET /api/body reads the connected sources only', async () => {

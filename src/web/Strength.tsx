@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import type { CardRange, RangeId } from '../server/analytics/ranges';
+import { type CardRange, inRange, type RangeId } from '../server/analytics/ranges';
 import type { MuscleRow, RegionId, ScorePoint, StrengthPage, TrainingFigures } from '../server/analytics/strength';
 import type { Units } from '../server/settings';
 import { changeSuffix } from './DateFilter';
@@ -131,9 +131,9 @@ function MusclesCard({ figures, muscles, units, range }: {
 
 /** A series' readings within the range, oldest first. */
 function readings(history: ScorePoint[], series: RegionId, range: CardRange) {
-  return history.flatMap((p) => {
+  return inRange(history, range.since).flatMap((p) => {
     const value = p[series];
-    return value === null || (range.since !== null && p.day < range.since) ? [] : [{ day: p.day, value }];
+    return value === null ? [] : [{ day: p.day, value }];
   });
 }
 
@@ -155,13 +155,14 @@ export function StrengthView({ data, units, range: rangeId, shown, onToggle }: S
   const range = data.ranges.find((r) => r.id === rangeId);
   if (!range) return null;
   const scores = data.scores;
-  // The one list that gives each score its line and colour; the pills and the chart both read it.
+  // The one list that gives each score its line, colour and value; the tiles, the pills and the chart all read it.
   const lines =
     scores?.tiles.map((t, i) => ({
       key: t.region,
       label: t.label,
       tone: seriesTone(i),
       points: readings(scores.history, t.region, range),
+      change: t.change[range.id],
     })) ?? [];
   const visible = lines.filter((l) => shown.includes(l.key));
   return (
@@ -170,13 +171,16 @@ export function StrengthView({ data, units, range: rangeId, shown, onToggle }: S
         <section className="card strength-card" aria-label="Strength score">
           <h2 className="label">Strength score</h2>
           <ul className="strength-tiles">
-            {scores.tiles.map((t) => (
-              <li key={t.region} className="kpi">
-                <h3 className="label">{t.label}</h3>
-                <Figure value={whole(t.current)} />
-                <p className={changeTone(t.change[range.id])}>{formatChange(t.change[range.id], changeSuffix(range))}</p>
-              </li>
-            ))}
+            {lines.map((l) => {
+              const latest = l.points.at(-1);
+              return (
+                <li key={l.key} className="kpi">
+                  <h3 className="label">{l.label}</h3>
+                  <Figure value={latest ? whole(latest.value) : '—'} />
+                  <p className={changeTone(l.change)}>{formatChange(l.change, changeSuffix(range))}</p>
+                </li>
+              );
+            })}
           </ul>
           <SeriesPills label="Lines" lines={lines} shown={shown} onToggle={onToggle} />
           <TrendChart
