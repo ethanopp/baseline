@@ -36,6 +36,13 @@ export function formatMinutes(seconds: number | null): string {
   return seconds === null ? '—' : `${Math.round(seconds / 60)} min`;
 }
 
+/** A time from seconds to many hours: whole minutes under an hour ("42 min"), else hours ("12.5 h"). */
+export function formatTrainingTime(seconds: number): string {
+  if (Math.round(seconds / 60) < 60) return formatMinutes(seconds);
+  const { value, unit } = formatHours(seconds);
+  return `${value} ${unit}`;
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** `YYYY-MM-DD` as "Jun 8", read as a calendar date (never shifted by the browser's zone). */

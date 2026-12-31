@@ -44,6 +44,7 @@ export function seedCharts(db: Database): void {
         volumeKg: (m.startKg + w * 0.5) * 16,
         reps: 8,
         oneRepMaxKg: (m.startKg + w * 0.5) * 1.25,
+        durationS: 30,
       })),
     );
   }

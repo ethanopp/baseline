@@ -271,8 +271,7 @@ test('with no source connected the Overview points to Settings', () => {
 
 /** The day the Strength page's answers are for. */
 const FIXTURE_NOW = new Date(2026, 11, 27, 12);
-const NOTHING = { rows: [], noMuscle: [] };
-const NO_MUSCLES: StrengthPage['muscles'] = { '30d': NOTHING, '90d': NOTHING, '1y': NOTHING, all: NOTHING };
+const NO_MUSCLES: StrengthPage['muscles'] = { '30d': [], '90d': [], '1y': [], all: [] };
 const RANGE_LIST: StrengthPage['ranges'] = RANGES.map((r) => ({ id: r.id, label: r.label, since: null }));
 const COMBOS = SOURCES.reduce<SourceId[][]>((acc, { id }) => [...acc, ...acc.map((c) => [...c, id])], [[]]);
 
@@ -311,7 +310,7 @@ describe('the Strength page', () => {
         upsertDailyScores(db, { source: 'tonal', day: localDate(FIXTURE_NOW), strength: 500 });
         replaceMuscleScores(db, 'tonal', [{ muscle: 'Chest', region: 'upper', score: 520, updatedAt: null }]);
         upsertMovement(db, { source: 'tonal', vendorId: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
-        replaceStrengthSets(db, 'tonal', 'tonal-lift', [{ movementId: 'b', startedAt, weightKg: 40, volumeKg: 100, reps: 5, oneRepMaxKg: 50 }]);
+        replaceStrengthSets(db, 'tonal', 'tonal-lift', [{ movementId: 'b', startedAt, weightKg: 40, volumeKg: 100, reps: 5, oneRepMaxKg: 50, durationS: 30 }]);
       }
     })();
   });

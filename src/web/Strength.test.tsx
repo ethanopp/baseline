@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import type { RangeId } from '../server/analytics/ranges';
 import { type RegionId, strengthPage } from '../server/analytics/strength';
-import { localDate, openDb, replaceMuscleScores, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from '../server/db';
+import { localDate, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from '../server/db';
 import type { Units } from '../server/settings';
 import type { SourceId } from '../server/sources';
 import { StrengthView } from './Strength';
@@ -66,21 +66,11 @@ function twoSources(db: Database) {
   workout(db, 'peloton', 60, 5400, 800);
 }
 
-/** Tonal scores on three days and seven muscles. */
+/** Tonal scores on three days, and one workout: 90 s of bench press and 30 s of squats. */
 function tonal(db: Database) {
   upsertDailyScores(db, { source: 'tonal', day: dayAgo(100), strength: 400, strengthUpper: 420, strengthLower: 380, strengthCore: 300 });
   upsertDailyScores(db, { source: 'tonal', day: dayAgo(40), strength: 440, strengthUpper: 480, strengthLower: 400, strengthCore: 330 });
   upsertDailyScores(db, { source: 'tonal', day: dayAgo(2), strength: 484, strengthUpper: 504, strengthLower: 440, strengthCore: 396 });
-  const m = (muscle: string, region: 'upper' | 'lower' | 'core', score: number) => ({ muscle, region, score, updatedAt: null });
-  replaceMuscleScores(db, 'tonal', [
-    m('Chest', 'upper', 520),
-    m('Back', 'upper', 500),
-    m('Shoulders', 'upper', 480),
-    m('Quads', 'lower', 470),
-    m('Glutes', 'lower', 460),
-    m('Hamstrings', 'lower', 440),
-    m('Abs', 'core', 400),
-  ]);
   const w = workout(db, 'tonal', 3, 2400, 2000);
   upsertMovement(db, { source: 'tonal', vendorId: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
   upsertMovement(db, { source: 'tonal', vendorId: 's', name: 'Squat', muscleGroups: ['Quads'], equipment: null });
@@ -91,6 +81,7 @@ function tonal(db: Database) {
     volumeKg: weightKg * 10,
     reps: 10,
     oneRepMaxKg: null,
+    durationS: 30,
   });
   replaceStrengthSets(db, 'tonal', w, [set('b', 30), set('b', 30), set('b', 30), set('s', 110)]);
 }
@@ -141,8 +132,9 @@ describe('Strength', () => {
     const quarter = render(db, ['oura', 'peloton']);
     expect(text(section(quarter, 'Muscles'))).toContain('Sessions 3 Training time 3.0 h Volume 2K kg');
     expect(text(quarter)).not.toContain('Strength score');
-    // No source reports volume by muscle or a score, so there is no list.
-    expect(quarter).not.toContain('muscle-list');
+    // No sets: the workouts' time is spread over the muscles, with no volume and so no mark.
+    expect(text(quarter)).toContain('Chest Time 15 min · 8% Volume —');
+    expect(text(quarter)).not.toContain('Mark:');
     expect(quarter).not.toContain('<svg class="trend-chart"');
   });
 
@@ -212,42 +204,60 @@ describe('Strength', () => {
     expect((['30d', '90d', '1y', 'all'] as const).map(seen)).toEqual([[], [2, 2, 2, 2], [3, 3, 3, 3], [3, 3, 3, 3]]);
   });
 
-  test('the muscles: totals for the range, then one row per muscle, strongest first, with its rank, score and volume', () => {
+  test('the muscles: totals for the range, then one row per muscle, most time first, with its time, percent and volume', () => {
     const db = tempDb();
     tonal(db);
     const card = section(render(db, ['tonal']), 'Muscles');
     const t = text(card);
     expect(t).toContain('Sessions 1 Training time 0.7 h Volume 2K kg');
-    expect(t).toContain('1 Chest Score 520 Volume 900.0 kg 2 Back Score 500 Volume — 3 Shoulders Score 480 Volume — 4 Quads Score 470 Volume 1.1K kg');
-    expect(t).toContain('7 Abs Score 400 Volume —');
-    // A missing volume has no bar: seven scores and two volumes.
-    expect(card.match(/<svg class="strength-bar"/g)).toHaveLength(9);
-    expect(t).not.toContain('No muscle group');
+    expect(t).toContain('Chest Time 2 min · 75% Volume 900.0 kg Quads Time 1 min · 25% Volume 1.1K kg Abs Time 0 min · 0% Volume — Back Time');
+    // Twelve times and two volumes: a missing volume has no bar.
+    expect(card.match(/<svg class="strength-bar"/g)).toHaveLength(14);
+    expect(t).not.toMatch(/Score|No muscle group|Mark:/);
+    expect(card).not.toContain('strength-rank');
   });
 
-  test('without scores there are no ranks or score column; two scores for one muscle both show; ungrouped volume is by movement', () => {
-    const lift = (db: Database) => {
-      const set = (movementId: string, volumeKg: number) => ({ movementId, startedAt: noon(3).toISOString(), weightKg: 1, volumeKg, reps: 1, oneRepMaxKg: null });
-      upsertMovement(db, { source: 'tonal', vendorId: 'r', name: 'Row', muscleGroups: ['Lats'], equipment: null });
-      upsertMovement(db, { source: 'tonal', vendorId: 'p', name: 'Plank', muscleGroups: [], equipment: null });
-      replaceStrengthSets(db, 'tonal', workout(db, 'tonal', 3, 600, 500), [set('r', 400), set('p', 100)]);
-    };
-    const plain = tempDb();
-    lift(plain);
-    const bare = section(render(plain, ['tonal']), 'Muscles');
-    expect(text(bare)).toContain('Back Volume 400.0 kg No muscle group Plank Volume 100.0 kg');
-    expect(bare).toContain('muscle-list no-scores');
-    expect(bare).not.toContain('strength-rank');
-    expect(text(bare)).not.toContain('Score');
+  test("each volume is marked at the previous period's, in the bar and in words; a period without one, and All time, have no mark", () => {
+    const db = tempDb();
+    upsertMovement(db, { source: 'tonal', vendorId: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
+    upsertMovement(db, { source: 'tonal', vendorId: 'r', name: 'Row', muscleGroups: ['Back'], equipment: null });
+    upsertMovement(db, { source: 'tonal', vendorId: 'c', name: 'Curl', muscleGroups: ['Biceps'], equipment: null });
+    const lift = (daysAgo: number, sets: [string, number][]) =>
+      replaceStrengthSets(
+        db,
+        'tonal',
+        workout(db, 'tonal', daysAgo, 2400, null),
+        sets.map(([movementId, volumeKg]) => ({ movementId, startedAt: noon(daysAgo).toISOString(), weightKg: 1, volumeKg, reps: 1, oneRepMaxKg: null, durationS: 60 })),
+      );
+    lift(3, [['b', 500], ['c', 100]]);
+    lift(40, [['b', 2000], ['r', 1000]]);
+    const row = (html: string, name: string) => html.match(new RegExp(`<li class="muscle-row"><span class="strength-name">${name}</span>.*?</li>`))?.[0] ?? '';
+    const mark = (html: string) => html.match(/class="fill" width="([\d.]+%)"[^>]*><\/rect><rect class="mark" x="([\d.]+%)"/)?.slice(1);
 
-    const scored = tempDb();
-    lift(scored);
-    replaceMuscleScores(scored, 'tonal', [
-      { muscle: 'Traps', region: 'upper', score: 455, updatedAt: null },
-      { muscle: 'Lats', region: 'upper', score: 520, updatedAt: null },
-    ]);
-    // No figure is made up for a movement's score: its cell is blank.
-    expect(text(section(render(scored, ['tonal']), 'Muscles'))).toContain('1 Back Score 520 / 455 Volume 400.0 kg No muscle group Plank Volume 100.0 kg');
+    const month = section(render(db, ['tonal'], { range: '30d' }), 'Muscles');
+    expect(text(month)).toContain('Mark: volume in the 30 days before');
+    // The previous volume is the largest, so it sets the scale.
+    expect(mark(row(month, 'Chest'))).toEqual(['25%', '100%']);
+    expect(text(row(month, 'Chest'))).toContain('Volume 500.0 kg , previous 30 days 2K kg');
+    // Nothing now, but something before: the bar is there, empty, to carry the mark.
+    expect(mark(row(month, 'Back'))).toEqual(['0%', '50%']);
+    expect(text(row(month, 'Back'))).toContain('Volume — , previous 30 days 1K kg');
+    expect(mark(row(month, 'Biceps'))).toBeUndefined();
+    for (const range of ['90d', 'all'] as const) {
+      const html = section(render(db, ['tonal'], { range }), 'Muscles');
+      expect(html).not.toContain('class="mark"');
+      expect(text(html)).not.toMatch(/Mark:|previous/);
+    }
+  });
+
+  test('with no set duration at all every time is a dash with no bar', () => {
+    const db = tempDb();
+    upsertMovement(db, { source: 'tonal', vendorId: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
+    const set = { movementId: 'b', startedAt: noon(3).toISOString(), weightKg: 1, volumeKg: 400, reps: 1, oneRepMaxKg: null, durationS: null };
+    replaceStrengthSets(db, 'tonal', workout(db, 'tonal', 3, 600, 500), [set]);
+    const card = section(render(db, ['tonal']), 'Muscles');
+    expect(text(card)).toContain('Chest Time — Volume 400.0 kg');
+    expect(card.match(/<svg class="strength-bar"/g)).toHaveLength(1);
   });
 
   test('the row fills the height left; the muscles scroll in their card, named and a Tab stop', () => {
@@ -257,7 +267,7 @@ describe('Strength', () => {
     expect(html).toMatch(/^<div class="strength-top fill-height">/);
     const scrollers = [...html.matchAll(/<\w+ class="[^"]*fill-scroll"[^>]*>/g)].map((m) => m[0]);
     expect(scrollers).toHaveLength(1);
-    expect(scrollers[0]).toContain('aria-label="Muscles over 90 days, strongest first" tabindex="0"');
+    expect(scrollers[0]).toContain('aria-label="Muscles over 90 days, most time first" tabindex="0"');
   });
 
   test('bars keep round ends at any width: sized in percent with a pixel radius, never stretched', () => {
@@ -268,7 +278,7 @@ describe('Strength', () => {
     const bars = [...html.matchAll(/<svg class="strength-bar"[^>]*>(.*?)<\/svg>/g)].map((m) => m[1] ?? '');
     expect(bars.length).toBeGreaterThan(0);
     for (const bar of bars) {
-      expect(bar).toMatch(/^<rect class="track" width="100%" height="8" rx="4"><\/rect><rect class="fill" width="[\d.]+%" height="8" rx="4"><\/rect>$/);
+      expect(bar).toMatch(/^<rect class="track" width="100%" height="8" rx="4"><\/rect><rect class="fill" width="[\d.]+%" height="8" rx="4"><\/rect>(<rect class="mark" x="[\d.]+%" y="-3" width="2" height="14"><\/rect>)?$/);
     }
   });
 

@@ -80,6 +80,8 @@ const SOURCE = 'tonal';
 /** Tonal's body region names (compared lower-cased) and the region each is stored as. */
 const REGION_NAMES: Readonly<Record<string, Region>> = { upper: 'upper', lower: 'lower', core: 'core' };
 const LABEL = 'Tonal';
+/** The movement Tonal lists pauses under, as `nameKey` reads it: its sets are no training, so their time is not stored. */
+const REST = 'rest';
 export const NOTICE =
   "Tonal has no public API. Baseline signs in the way Tonal's app does; this is unofficial and may stop working. " +
   'Your password is used once to sign in and is never saved.';
@@ -343,6 +345,8 @@ export const SET_FIELDS = {
   peakPower: 'maxConPower',
   /** 0 means not measured; unit unconfirmed. */
   work: 'totalConcentricWork',
+  /** Seconds the set took; absent on skipped sets. */
+  duration: 'duration',
 } as const satisfies Record<string, string | readonly string[]>;
 
 /** One Tonal set, every measure converted (weights in kg); a measure Tonal did not send is null, never 0. */
@@ -368,6 +372,7 @@ function set(s: Item) {
     rangeOfMotion: measured(num(f('rangeOfMotion'))),
     peakPower: measured(num(f('peakPower'))),
     work: measured(num(f('work'))),
+    durationS: measured(num(f('duration'))),
   };
 }
 
@@ -469,15 +474,17 @@ function normalize(db: Database): void {
       )
       .all(SOURCE, kind);
   const workouts = new Map(raw('workout').map((r) => [r.vendor_id, JSON.parse(r.payload) as Item]));
+  const movements = new Map(raw('movement').map((r) => [r.vendor_id, movement(JSON.parse(r.payload) as Item)]));
   // Each movement's muscle names as Tonal reported them, one per spelling-blind name (the first
   // spelling kept); a movement Tonal did not serve (or no movements at all) gives its sets none.
   const muscles = new Map<string, string[]>(
-    raw('movement').map((r) => {
+    [...movements].map(([id, m]) => {
       const names = new Map<string, string>();
-      for (const g of movement(JSON.parse(r.payload) as Item).muscleGroups) if (!names.has(nameKey(g))) names.set(nameKey(g), g);
-      return [r.vendor_id, [...names.values()]];
+      for (const g of m.muscleGroups) if (!names.has(nameKey(g))) names.set(nameKey(g), g);
+      return [id, [...names.values()]];
     }),
   );
+  const isRest = (movementId: string) => nameKey(movements.get(movementId)?.name ?? '') === REST;
   db.transaction(() => {
     for (const r of raw('workout_activity')) {
       const a = readTonalActivity(JSON.parse(r.payload) as Item);
@@ -491,7 +498,17 @@ function normalize(db: Database): void {
         a.sets.flatMap((s) =>
           s.movementId === null
             ? []
-            : [{ movementId: s.movementId, startedAt, weightKg: s.weightKg, volumeKg: s.volumeKg, reps: s.reps, oneRepMaxKg: s.oneRepMaxKg }],
+            : [
+                {
+                  movementId: s.movementId,
+                  startedAt,
+                  weightKg: s.weightKg,
+                  volumeKg: s.volumeKg,
+                  reps: s.reps,
+                  oneRepMaxKg: s.oneRepMaxKg,
+                  durationS: isRest(s.movementId) ? null : s.durationS,
+                },
+              ],
         ),
       );
       const name = workout(a.workoutId ? workouts.get(a.workoutId) : undefined).title;
@@ -525,9 +542,7 @@ function normalize(db: Database): void {
         a.sets.map((s) => ({ movementId: s.movementId, muscles: (s.movementId && muscles.get(s.movementId)) || [] })),
       );
     }
-    for (const r of raw('movement')) {
-      upsertMovement(db, { source: SOURCE, vendorId: r.vendor_id, ...movement(JSON.parse(r.payload) as Item) });
-    }
+    for (const [vendorId, m] of movements) upsertMovement(db, { source: SOURCE, vendorId, ...m });
     // Oldest first, so a day's last entry is the one kept, for the overall score and every region.
     const entries = raw('strength_score_history')
       .map((r) => historyEntry(JSON.parse(r.payload) as Item))

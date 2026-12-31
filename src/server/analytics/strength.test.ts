@@ -5,18 +5,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   localDate,
-  type MuscleScore,
   openDb,
-  replaceMuscleScores,
   replaceStrengthSets,
   upsertDailyScores,
   upsertMovement,
   upsertWorkoutSummary,
 } from '../db';
+import { MUSCLES, type ReportedMuscles } from '../muscles';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
-import { type MuscleBreakdown, strengthPage } from './strength';
+import { type MuscleRow, strengthPage } from './strength';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -42,6 +41,8 @@ function workout(
     type = 'strength',
     kind = type === 'strength' ? 'Strength training' : 'Running',
     hour = 0,
+    name = null,
+    muscleShares = null,
   }: {
     durationS?: number | null;
     volumeKg?: number | null;
@@ -49,6 +50,8 @@ function workout(
     kind?: string;
     /** Hours after noon it starts. */
     hour?: number;
+    name?: string | null;
+    muscleShares?: ReportedMuscles | null;
   } = {},
 ): string {
   const vendorId = `${source}-${daysAgo}${hour ? `-${hour}` : ''}`;
@@ -60,7 +63,8 @@ function workout(
     endedAt: new Date(start.getTime() + 1_800_000).toISOString(),
     kind,
     workoutType: type,
-    name: null,
+    name,
+    muscleShares,
     durationS,
     calories: null,
     distanceM: null,
@@ -96,16 +100,8 @@ function scoreHistory(db: Database) {
   upsertDailyScores(db, { source: 'tonal', day: dayAgo(2), strength: 480, strengthUpper: 520 });
 }
 
-const m = (muscle: string, region: MuscleScore['region'], score: number): MuscleScore => ({ muscle, region, score, updatedAt: null });
-const SEVEN_MUSCLES: MuscleScore[] = [
-  m('Abs', 'core', 400),
-  m('Back', 'upper', 500),
-  m('Chest', 'upper', 520),
-  m('Glutes', 'lower', 460),
-  m('Hamstrings', 'lower', 440),
-  m('Quads', 'lower', 470),
-  m('Shoulders', 'upper', 480),
-];
+/** The rows with any figure in the range. */
+const worked = (rows: MuscleRow[]) => rows.filter((r) => r.timeS > 0 || r.volumeKg !== null);
 
 const IDS: SourceId[] = SOURCES.map((s) => s.id);
 const COMBOS: SourceId[][] = IDS.reduce<SourceId[][]>((acc, id) => [...acc, ...acc.map((c) => [...c, id])], [[]]);
@@ -116,14 +112,14 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     // Each source's at its own hour, so none is a session another recorded too.
     for (const [i, id] of IDS.entries()) workout(db, id, 5, { durationS: 600, volumeKg: 100, hour: i });
     scoreHistory(db);
-    replaceMuscleScores(db, 'tonal', SEVEN_MUSCLES);
     const page = strengthPage(db, connected, NOW);
     expect(page.training?.all.sessions ?? 0).toBe(connected.length);
     expect(page.training?.all.trainingS ?? null).toBe(connected.length ? 600 * connected.length : null);
     expect(page.scores !== null).toBe(connected.includes('tonal'));
-    for (const { rows, noMuscle } of Object.values(page.muscles)) {
-      expect(rows).toHaveLength(connected.includes('tonal') ? SEVEN_MUSCLES.length : 0);
-      expect(noMuscle).toEqual([]);
+    for (const rows of Object.values(page.muscles)) {
+      expect(rows).toHaveLength(connected.length ? MUSCLES.length : 0);
+      // No sets and no title clue: each workout's time is spread over all twelve.
+      expect(rows.reduce((sum, r) => sum + r.timeS, 0)).toBeCloseTo(600 * connected.length, 6);
     }
     expect(Object.keys(page).sort()).toEqual(['muscles', 'ranges', 'scores', 'training']);
   });
@@ -147,7 +143,6 @@ describe('training', () => {
       ['1y', 4, 9000, 1500],
       ['all', 5, 9600, 1500],
     ]);
-    expect(page.muscles.all).toEqual({ rows: [], noMuscle: [] });
     expect(page.scores).toBeNull();
   });
 
@@ -172,113 +167,136 @@ describe('training', () => {
       volumeKg,
       reps: 10,
       oneRepMaxKg: null,
+      durationS: 40,
     });
     replaceStrengthSets(db, 'tonal', bench, [set('b', 300, 3)]);
     replaceStrengthSets(db, 'tonal', legs, [set('s', 1000, 4)]);
     const month = () => {
       const page = strengthPage(db, ['tonal'], NOW);
-      return { ...page.training?.['30d'], muscles: page.muscles['30d'].rows.map((r) => [r.label, r.volumeKg]) };
+      return { ...page.training?.['30d'], muscles: worked(page.muscles['30d']).map((r) => [r.label, r.timeS, r.volumeKg]) };
     };
     const before = month();
-    expect(before).toEqual({ sessions: 2, trainingS: 3000, volumeKg: 1300, muscles: [['Legs', 1000], ['Chest', 300]] });
+    expect(before).toEqual({ sessions: 2, trainingS: 3000, volumeKg: 1300, muscles: [['Legs', 40, 1000], ['Chest', 40, 300]] });
     writeSettings(db, { excludedKinds: ['legday'] });
-    expect(month()).toEqual({ sessions: 1, trainingS: 1800, volumeKg: 300, muscles: [['Chest', 300]] });
+    expect(month()).toEqual({ sessions: 1, trainingS: 1800, volumeKg: 300, muscles: [['Chest', 40, 300]] });
     writeSettings(db, { excludedKinds: [] });
     expect(month()).toEqual(before);
   });
 });
 
 describe('muscles', () => {
-  /** Tonal lifts: each a day and the volume of each of its sets by movement (null: none reported). */
-  function lifts(db: Database, movements: Record<string, string[]>, done: [daysAgo: number, sets: [string, number | null][]][]) {
-    for (const [name, muscleGroups] of Object.entries(movements)) {
+  type Lift = [movement: string, durationS: number | null, volumeKg: number | null];
+  const movements = (db: Database, groups: Record<string, string[]>) => {
+    for (const [name, muscleGroups] of Object.entries(groups)) {
       upsertMovement(db, { source: 'tonal', vendorId: name, name: `The ${name}`, muscleGroups, equipment: null });
     }
-    for (const [daysAgo, sets] of done) {
-      replaceStrengthSets(
-        db,
-        'tonal',
-        workout(db, 'tonal', daysAgo),
-        // Weight × reps never adds up to the stored volume, which is the one that counts.
-        sets.map(([movementId, volumeKg]) => ({
-          movementId,
-          startedAt: noon(daysAgo).toISOString(),
-          weightKg: 7,
-          volumeKg,
-          reps: 3,
-          oneRepMaxKg: null,
-        })),
-      );
-    }
-  }
-  const muscles = (db: Database) => strengthPage(db, ['tonal'], NOW).muscles;
-  const rows = (b: MuscleBreakdown) => b.rows.map((r) => [r.label, r.scores, r.volumeKg]);
-  const total = (b: MuscleBreakdown) => [...b.rows, ...b.noMuscle].reduce((sum, r) => sum + (r.volumeKg ?? 0), 0);
+  };
+  /** A Tonal workout with these sets. Weight × reps and the workout's own duration never match the sets', which count. */
+  const lift = (db: Database, daysAgo: number, sets: Lift[]) =>
+    replaceStrengthSets(
+      db,
+      'tonal',
+      workout(db, 'tonal', daysAgo, { durationS: 5000 }),
+      sets.map(([movementId, durationS, volumeKg]) => ({
+        movementId,
+        startedAt: noon(daysAgo).toISOString(),
+        weightKg: 7,
+        volumeKg,
+        reps: 3,
+        oneRepMaxKg: null,
+        durationS,
+      })),
+    );
+  const muscles = (db: Database, connected: SourceId[] = ['tonal']) => strengthPage(db, connected, NOW).muscles;
+  const figures = (rows: MuscleRow[]) => worked(rows).map((r) => [r.label, r.timeS, r.timePct, r.volumeKg]);
 
-  test('one row per muscle, joined by what each name means: a score named Core and volume under Abdominals are both Abs', () => {
+  test('the first listed muscle gets a set whole and every other half, time and volume alike; percents are of the summed muscle time', () => {
     const db = tempDb();
-    replaceMuscleScores(db, 'tonal', [m('Core', 'core', 400), m('Chest', 'upper', 520)]);
-    lifts(db, { crunch: ['Abdominals'], press: ['Chest', 'Triceps'], fly: ['pecs'] }, [[10, [['crunch', 50], ['press', 300], ['press', 300], ['fly', 100], ['fly', null]]]]);
-    // A movement's volume counts once, toward its first group, so Triceps has none.
-    expect(muscles(db)['30d']).toEqual({
-      rows: [
-        { key: 'chest', label: 'Chest', scores: [520], volumeKg: 700 },
-        { key: 'abs', label: 'Abs', scores: [400], volumeKg: 50 },
-      ],
-      noMuscle: [],
-    });
+    movements(db, { press: ['Chest', 'Triceps', 'Shoulders'], crunch: ['Abdominals'] });
+    lift(db, 10, [['press', 40, 300], ['press', 20, 100], ['crunch', 30, 50]]);
+    lift(db, 60, [['crunch', 90, 10]]);
+    const month = [['Chest', 60, 40, 400], ['Shoulders', 30, 20, 200], ['Triceps', 30, 20, 200], ['Abs', 30, 20, 50]];
+    const quarter = [['Abs', 120, 50, 60], ['Chest', 60, 25, 400], ['Shoulders', 30, 13, 200], ['Triceps', 30, 13, 200]];
+    const by = muscles(db);
+    expect([by['30d'], by['90d'], by['1y'], by.all].map(figures)).toEqual([month, quarter, quarter, quarter]);
   });
 
-  test('strongest to weakest, ties by name; then those with no score by volume, only in the ranges they have some', () => {
+  test('two names for one muscle credit it once, at the first one\'s weight; a movement that names none credits nothing', () => {
     const db = tempDb();
-    replaceMuscleScores(db, 'tonal', [m('Quads', 'lower', 450), m('Biceps', 'upper', 500), m('Back', 'upper', 500), m('Chest', 'upper', 520)]);
-    lifts(db, { curl: ['Biceps'], raise: ['Calves'], bridge: ['Glutes'] }, [
-      [10, [['curl', 20], ['raise', 100]]],
-      [60, [['bridge', 400]]],
-    ]);
-    const scored = (biceps: number) => [['Chest', [520], null], ['Back', [500], null], ['Biceps', [500], biceps], ['Quads', [450], null]];
-    expect(rows(muscles(db)['30d'])).toEqual([...scored(20), ['Calves', [], 100]]);
-    expect(rows(muscles(db)['90d'])).toEqual([...scored(20), ['Glutes', [], 400], ['Calves', [], 100]]);
+    movements(db, { row: ['Lats', 'Traps', 'Biceps'], curl: ['Biceps', 'Lats', 'Back'], plank: [] });
+    lift(db, 10, [['row', 40, 200], ['curl', 20, 100], ['plank', 60, 30], ['mystery', 60, 700]]);
+    expect(figures(muscles(db).all)).toEqual([['Back', 50, 56, 250], ['Biceps', 40, 44, 200]]);
+  });
+
+  test('a timed hold with no volume adds time; a set with no duration adds none, and its workout\'s length never stands in', () => {
+    const db = tempDb();
+    movements(db, { plank: ['Abs'], press: ['Chest'] });
+    lift(db, 10, [['plank', 60, null], ['press', null, 300]]);
+    expect(figures(muscles(db)['30d'])).toEqual([['Abs', 60, 100, null], ['Chest', 0, 0, 300]]);
+
+    const none = tempDb();
+    movements(none, { press: ['Chest'] });
+    lift(none, 10, [['press', null, null]]);
+    expect(muscles(none).all.map((r) => [r.timeS, r.timePct])).toEqual(MUSCLES.map(() => [0, null]));
+  });
+
+  test('a workout without sets spreads its duration by reported shares, else by its title, else evenly, and adds no volume', () => {
+    const time = (options: Parameters<typeof workout>[3]) => {
+      const db = tempDb();
+      workout(db, 'peloton', 10, { durationS: 1200, volumeKg: 500, ...options });
+      return figures(muscles(db, ['peloton'])['30d']);
+    };
+    expect(time({ name: 'Core Strength', muscleShares: { quads: 3, low_back: 1 } })).toEqual([['Quads', 900, 75, null], ['Back', 300, 25, null]]);
+    expect(time({ name: '20 min Core Strength' })).toEqual([['Abs', 600, 50, null], ['Obliques', 600, 50, null]]);
+    expect(time({ name: '20 min Strength' }).map((r) => r[1])).toEqual(MUSCLES.map(() => 100));
+    expect(time({ durationS: null })).toEqual([]);
+  });
+
+  test('a session two sources recorded counts once, by its sets, whichever record leads', () => {
+    const db = tempDb();
+    movements(db, { press: ['Chest'] });
+    lift(db, 10, [['press', 40, 300]]);
+    // Oura's record is the session's first member and, ranked first for the name, its lead; it has no sets.
+    workout(db, 'oura', 10, { durationS: 5000, name: 'Lower Body Strength' });
+    writeSettings(db, { measureSources: { workoutName: ['oura'] } });
+    const page = strengthPage(db, ['tonal', 'oura'], NOW);
+    expect(page.training?.all.sessions).toBe(1);
+    expect(figures(page.muscles.all)).toEqual([['Chest', 40, 100, 300]]);
+  });
+
+  test('all twelve muscles are listed in every range once there is a strength workout, the untrained ones last at 0%', () => {
+    const db = tempDb();
+    movements(db, { press: ['Chest'] });
+    expect(muscles(db).all).toEqual([]);
+    lift(db, 10, [['press', 40, 300]]);
+    const others = MUSCLES.map((m) => m.label as string).filter((l) => l !== 'Chest').sort();
+    for (const rows of Object.values(muscles(db))) {
+      expect(rows.map((r) => [r.label, r.timePct])).toEqual([['Chest', 100], ...others.map((l) => [l, 0])]);
+    }
   });
 
   test("the owner's muscle names decide the row; an unknown or ignored name keeps its own, apart from the muscle it names", () => {
     const db = tempDb();
-    replaceMuscleScores(db, 'tonal', [m('Serratus', 'upper', 300), m('Chest', 'upper', 520)]);
-    lifts(db, { press: ['Chest'], fly: ['Pecs'], punch: ['serratus'] }, [[10, [['press', 300], ['fly', 100], ['punch', 40]]]]);
-    expect(rows(muscles(db).all)).toEqual([['Chest', [520], 400], ['Serratus', [300], 40]]);
+    movements(db, { press: ['Chest'], fly: ['Pecs'], punch: ['serratus'] });
+    lift(db, 10, [['press', 50, 300], ['fly', 30, 100], ['punch', 20, 40]]);
+    expect(figures(muscles(db).all)).toEqual([['Chest', 80, 80, 400], ['serratus', 20, 20, 40]]);
     writeSettings(db, { muscleNames: { serratus: 'shoulders', chest: 'ignore' } });
     const all = muscles(db).all;
-    expect(rows(all)).toEqual([['Chest', [520], 300], ['Shoulders', [300], 40], ['Chest', [], 100]]);
-    expect(new Set(all.rows.map((r) => r.key)).size).toBe(3);
+    expect(figures(all)).toEqual([['Chest', 50, 50, 300], ['Chest', 30, 30, 100], ['Shoulders', 20, 20, 40]]);
+    expect(new Set(all.map((r) => r.key)).size).toBe(MUSCLES.length + 1);
   });
 
-  test('two scores meaning one muscle are both shown, never added or averaged', () => {
+  test('the previous volume is that of the same number of days just before the range, credited alike; all time has none', () => {
     const db = tempDb();
-    replaceMuscleScores(db, 'tonal', [m('Lats', 'upper', 455), m('Traps', 'upper', 520), m('Quads', 'lower', 500)]);
-    expect(rows(muscles(db).all)).toEqual([['Back', [520, 455], null], ['Quads', [500], null]]);
-  });
-
-  test('a movement with no muscle group is listed by name, else id; each range adds up to its sets', () => {
-    const db = tempDb();
-    lifts(db, { press: ['Chest'], plank: [], hold: [] }, [
-      [10, [['press', 300], ['plank', 30], ['hold', 60]]],
-      // A movement Tonal never described.
-      [100, [['mystery', 700]]],
-    ]);
+    movements(db, { press: ['Chest', 'Triceps'], punch: ['Serratus'] });
+    // The first and last day of the 30 days, of the 30 before them, and the day before those.
+    for (const [daysAgo, kg] of [[0, 1], [29, 2], [30, 10], [59, 20], [60, 400]] as const) lift(db, daysAgo, [['press', 30, kg]]);
+    lift(db, 45, [['punch', 30, 8]]);
+    const chest = (rows: MuscleRow[]) => rows.filter((r) => r.previousVolumeKg !== null || r.key === 'chest').map((r) => [r.label, r.volumeKg, r.previousVolumeKg]);
     const by = muscles(db);
-    expect(rows(by['30d'])).toEqual([['Chest', [], 300]]);
-    expect(by['30d'].noMuscle).toEqual([{ name: 'The hold', volumeKg: 60 }, { name: 'The plank', volumeKg: 30 }]);
-    expect(by.all.noMuscle[0]).toEqual({ name: 'mystery', volumeKg: 700 });
-    expect([total(by['30d']), total(by['90d']), total(by['1y']), total(by.all)]).toEqual([390, 390, 1090, 1090]);
-  });
-
-  test("muscle scores show without a score history; another source's page has none of Tonal's", () => {
-    const db = tempDb();
-    replaceMuscleScores(db, 'tonal', SEVEN_MUSCLES);
-    lifts(db, { press: ['Chest'] }, [[10, [['press', 300]]]]);
-    expect(strengthPage(db, ['tonal'], NOW).scores).toBeNull();
-    expect(muscles(db)['30d'].rows.map((r) => r.label)).toEqual(['Chest', 'Back', 'Shoulders', 'Quads', 'Glutes', 'Hamstrings', 'Abs']);
-    expect(strengthPage(db, ['oura'], NOW).muscles['30d']).toEqual({ rows: [], noMuscle: [] });
+    expect(chest(by['30d'])).toEqual([['Chest', 3, 30], ['Triceps', 1.5, 15], ['Serratus', null, 8]]);
+    expect(chest(by['90d'])).toEqual([['Chest', 433, null]]);
+    expect(chest(by.all)).toEqual([['Chest', 433, null]]);
   });
 });
 

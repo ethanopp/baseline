@@ -444,7 +444,7 @@ describe('common records', () => {
     expect(count(ctx, 'SELECT count(*) AS n FROM workout_sets')).toBe(12);
   });
 
-  test("every set is stored with its weight, Tonal's volume and one-rep max in kg, warm-ups too, and every movement with its groups and equipment", async () => {
+  test("every set is stored with its weight, Tonal's volume and one-rep max in kg and its duration, warm-ups too, and every movement with its groups and equipment", async () => {
     const { ctx } = await connected();
     await tonalAdapter.sync(ctx);
     const sets = ctx.db.query("SELECT * FROM strength_sets WHERE activity_id = 'act-0000' ORDER BY position").all();
@@ -453,11 +453,11 @@ describe('common records', () => {
     // value); the third has only `volume`. Volume is Tonal's, twice weight × reps here (two cables).
     expect(sets).toEqual(
       [
-        ['mv-bench', 60, 1200, 80],
-        ['mv-bench', 65, 1300, 85],
-        ['mv-row', 70, 1400, 90],
-        ['mv-squat', null, 1500, 95],
-      ].map(([movementId, weight, volume, oneRepMax], position) => ({
+        ['mv-bench', 60, 1200, 80, 30],
+        ['mv-bench', 65, 1300, 85, 35],
+        ['mv-row', 70, 1400, 90, 40],
+        ['mv-squat', null, 1500, 95, null],
+      ].map(([movementId, weight, volume, oneRepMax, duration], position) => ({
         source: 'tonal',
         activity_id: 'act-0000',
         position,
@@ -467,6 +467,7 @@ describe('common records', () => {
         volume_kg: kg(volume as number),
         reps: 10,
         one_rep_max_kg: expect.closeTo((oneRepMax as number) / 2.20462262, 6),
+        duration_s: duration,
       })),
     );
     expect(count(ctx, 'SELECT count(*) AS n FROM strength_sets')).toBe(12);
@@ -550,13 +551,15 @@ describe('common records', () => {
 });
 
 describe('the activity reader', () => {
-  test("a wrong-typed, absent or null value, and Tonal's 0 for weight, ROM, peak power and work, read as no value, never 0", () => {
-    const [s, measuredSet] = readTonalActivity({
+  test("a wrong-typed, absent or null value, and Tonal's 0 for weight, ROM, peak power, work and duration, read as no value, never 0", () => {
+    const [s, measuredSet, wrongType, absent] = readTonalActivity({
       id: 'a1',
       beginTime: '2026-06-14T17:00:00Z',
       workoutSetActivity: [
-        { movementId: 'mv-row', avgWeight: 0, repCount: '10', warmUp: 'yes', repsInReserve: null, rom: 0, maxConPower: 0, totalConcentricWork: 0 },
-        { movementId: 'mv-row', warmUp: 0, repsInReserve: 1.5, prescribedReps: 10, rom: 40, maxConPower: 180, totalConcentricWork: 250 },
+        { movementId: 'mv-row', avgWeight: 0, repCount: '10', warmUp: 'yes', repsInReserve: null, rom: 0, maxConPower: 0, totalConcentricWork: 0, duration: 0 },
+        { movementId: 'mv-row', warmUp: 0, repsInReserve: 1.5, prescribedReps: 10, rom: 40, maxConPower: 180, totalConcentricWork: 250, duration: 31 },
+        { movementId: 'mv-row', duration: '31' },
+        { movementId: 'mv-row' },
       ],
     }).sets;
     expect(s).toMatchObject({
@@ -569,7 +572,9 @@ describe('the activity reader', () => {
       rangeOfMotion: null,
       peakPower: null,
       work: null,
+      durationS: null,
     });
+    expect([measuredSet?.durationS, wrongType?.durationS, absent?.durationS]).toEqual([31, null, null]);
     expect(measuredSet).toMatchObject({ warmUp: false, repsInReserve: 1.5, targetReps: 10, rangeOfMotion: 40, peakPower: 180, work: 250 });
     // Tonal has no effort percent, and its mode and consistency fields are not read.
     for (const key of ['mode', 'effortPct', 'consistency']) expect(Object.keys(s ?? {})).not.toContain(key);
@@ -623,9 +628,9 @@ describe('the activity reader', () => {
 });
 
 describe('workouts stored before the set fields were corrected', () => {
-  test("are rebuilt at startup from their raw records, in a database from before the volume column, with no sign-in or sync", () => {
+  test("are rebuilt at startup from their raw records, in a database from before the volume and duration columns, with no sign-in or sync", () => {
     const dir = tempDir();
-    // A database as the earlier release left it: `strength_sets` with no `volume_kg`, and a stale
+    // A database as the earlier release left it: `strength_sets` with no `volume_kg` or `duration_s`, and a stale
     // row with no weight for a stored activity.
     const old = new Database(join(dir, 'app.db'), { create: true });
     old.run(`CREATE TABLE strength_sets (
@@ -643,7 +648,7 @@ describe('workouts stored before the set fields were corrected', () => {
       beginTime: '2026-06-01T17:00:00.000Z',
       totalDuration: 2700,
       totalVolume: 1000,
-      workoutSetActivity: [{ movementId: 'mv-bench', avgWeight: 50, repCount: 10, totalOnMachineVolume: 1000, oneRepMax: 80, warmUp: true }],
+      workoutSetActivity: [{ movementId: 'mv-bench', avgWeight: 50, repCount: 10, totalOnMachineVolume: 1000, oneRepMax: 80, duration: 31, warmUp: true }],
     };
     upsertRaw(db, { source: 'tonal', kind: 'workout_activity', vendorId: 'act-old', payload, fetchedAt: NOW });
     let fetched = false;
@@ -659,14 +664,32 @@ describe('workouts stored before the set fields were corrected', () => {
     }
     expect(fetched).toBe(false);
     expect(db.query('SELECT count(*) AS n FROM connections').get()).toEqual({ n: 0 });
-    expect(db.query("SELECT movement_id, weight_kg, volume_kg, reps, one_rep_max_kg FROM strength_sets WHERE activity_id = 'act-old'").all()).toEqual([
+    expect(db.query("SELECT movement_id, weight_kg, volume_kg, reps, one_rep_max_kg, duration_s FROM strength_sets WHERE activity_id = 'act-old'").all()).toEqual([
       {
         movement_id: 'mv-bench',
         weight_kg: expect.closeTo(50 / LB, 6),
         volume_kg: expect.closeTo(1000 / LB, 6),
         reps: 10,
         one_rep_max_kg: expect.closeTo(80 / LB, 6),
+        duration_s: 31,
       },
+    ]);
+  });
+
+  test('a set of the movement named Rest is stored with no duration, whatever Tonal sent', () => {
+    const db = openDb(tempDir());
+    const store = (kind: string, vendorId: string, payload: unknown) => upsertRaw(db, { source: 'tonal', kind, vendorId, payload, fetchedAt: NOW });
+    store('movement', 'mv-pause', { id: 'mv-pause', name: 'Rest' });
+    store('movement', 'mv-bench', { id: 'mv-bench', name: 'Bench Press', muscleGroups: ['Chest'] });
+    store('workout_activity', 'a1', {
+      id: 'a1',
+      beginTime: '2026-06-01T17:00:00.000Z',
+      workoutSetActivity: [{ movementId: 'mv-bench', duration: 31 }, { movementId: 'mv-pause', duration: 60 }],
+    });
+    rebuildFromRaw(db, () => NOW);
+    expect(db.query('SELECT movement_id, duration_s FROM strength_sets ORDER BY position').all()).toEqual([
+      { movement_id: 'mv-bench', duration_s: 31 },
+      { movement_id: 'mv-pause', duration_s: null },
     ]);
   });
 });
