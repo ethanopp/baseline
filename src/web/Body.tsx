@@ -16,12 +16,18 @@ const tick = (n: number) => String(Number(n.toFixed(1)));
 const shownValue = (m: BodyMeasure, v: number, units: Units) => (m.unit === 'kg' ? toUnits(v, units) : v);
 const shownUnit = (m: BodyMeasure, units: Units) => (m.unit === 'kg' ? units : '%');
 
+/** A measure's change over the range, worded. */
+function changeLine(m: BodyMeasure, range: CardRange): string {
+  const { change, against } = m.change[range.id];
+  return formatChange(change, changeSuffix(range, against), m.changeUnit);
+}
+
 function summary(m: BodyMeasure, points: { value: number }[], range: CardRange, unit: string): string {
   if (points.length === 0) return '';
   const values = points.map((p) => p.value);
   const count = `${points.length} ${points.length === 1 ? 'reading' : 'readings'}`;
   const span = `${Math.min(...values).toFixed(1)}–${Math.max(...values).toFixed(1)} ${unit}`;
-  return `${count} · ${span} · ${formatChange(m.change[range.id], changeSuffix(range), m.changeUnit)}`;
+  return `${count} · ${span} · ${changeLine(m, range)}`;
 }
 
 type Points = { day: string; value: number }[];
@@ -56,9 +62,7 @@ function MeasureCard({
             {latest ? latest.value.toFixed(1) : '—'}
             <span className="unit"> {unit}</span>
           </p>
-          <p className={changeTone(m.change[range.id], m.tone)}>
-            {formatChange(m.change[range.id], changeSuffix(range), m.changeUnit)}
-          </p>
+          <p className={changeTone(m.change[range.id].change, m.tone)}>{changeLine(m, range)}</p>
         </div>
         <p className="note">{summary(m, shown, range, unit)}</p>
       </div>

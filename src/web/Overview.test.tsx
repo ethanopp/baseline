@@ -280,6 +280,23 @@ describe('the KPI bar', () => {
     expect(tilesIn(render(['oura'], kpiTiles(db, ['oura'], NOW), 'kg', { activity: activity(db, ['oura'], NOW) }, range))['Workouts']).toContain(`>0% ${before}<`);
   });
 
+  // Readings 40, 20 and 0 days ago: only the 30 days have one before them.
+  test.each([
+    ['30d', 'over 30 days'],
+    ['90d', 'since first reading'],
+    ['1y', 'since first reading'],
+    ['all', 'since first reading'],
+  ] as const)('%s: a score says what its change is measured from, %s', (range, over) => {
+    const db = tempDb();
+    for (const [n, grams, strength] of [[40, 80_000, 400], [20, 78_000, 440], [0, 76_000, 480]] as const) {
+      bodyMeasure(db, 1, n, grams, -3);
+      upsertDailyScores(db, { source: 'tonal', day: localDate(noon(n)), strength });
+    }
+    const tiles = tilesIn(render(['withings', 'tonal'], kpiTiles(db, ['withings', 'tonal'], NOW), 'kg', {}, range));
+    expect(tiles['Weight']).toContain(`>▼ 5% ${over}<`);
+    expect(tiles['Strength score']).toContain(`>▲ 20% ${over}<`);
+  });
+
   test('the KPI bar holds the newest figures with no title; the workout totals sit in the activity card', () => {
     const db = tempDb();
     fixtures(db);

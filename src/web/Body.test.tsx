@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
-import type { BodyPage } from '../server/analytics/body';
+import { type BodyMeasure, type BodyPage, bodyPage } from '../server/analytics/body';
 import type { Units } from '../server/settings';
 import type { RangeId } from '../server/analytics/ranges';
+import { openDb } from '../server/db';
 import { Body } from './Body';
 
 const RANGES: BodyPage['ranges'] = [
@@ -12,7 +16,15 @@ const RANGES: BodyPage['ranges'] = [
   { id: 'all', label: 'All time', since: null },
 ];
 
-const change = (n: number | null) => ({ '30d': n, '90d': n, '1y': n, all: n });
+/** The same change in every range, as the server sends it for readings that start between 90 days and a year ago. */
+const change = (n: number): BodyMeasure['change'] => ({
+  '30d': { change: n, against: 'start' },
+  '90d': { change: n, against: 'start' },
+  '1y': { change: n, against: 'first' },
+  all: { change: n, against: 'first' },
+});
+/** A single reading's: nothing to compare. */
+const NO_CHANGE = { change: null, against: 'first' } as const;
 
 const COMPOSITION: BodyPage = {
   ranges: RANGES,
@@ -23,6 +35,7 @@ const COMPOSITION: BodyPage = {
       unit: 'percent',
       source: null,
       points: [
+        { day: '2026-01-10', value: 21 },
         { day: '2026-05-06', value: 21 },
         { day: '2026-06-15', value: 20.5 },
       ],
@@ -36,6 +49,7 @@ const COMPOSITION: BodyPage = {
       unit: 'kg',
       source: { id: 'withings', label: 'Withings' },
       points: [
+        { day: '2026-01-10', value: 35 },
         { day: '2026-05-06', value: 35 },
         { day: '2026-06-15', value: 35.2 },
       ],
@@ -49,7 +63,7 @@ const COMPOSITION: BodyPage = {
       unit: 'kg',
       source: null,
       points: [{ day: '2026-06-15', value: 3.1 }],
-      change: change(null),
+      change: { '30d': NO_CHANGE, '90d': NO_CHANGE, '1y': NO_CHANGE, all: NO_CHANGE },
       changeUnit: 'percent',
       tone: 'normal',
     },
@@ -62,6 +76,7 @@ const WEIGHT: BodyPage['measures'][number] = {
   unit: 'kg',
   source: null,
   points: [
+    { day: '2026-01-10', value: 82 },
     { day: '2026-05-06', value: 82 },
     { day: '2026-06-15', value: 80 },
   ],
@@ -128,6 +143,29 @@ describe('body page', () => {
     };
     expect((['30d', '90d', '1y', 'all'] as const).map(seen)).toEqual([[2, 2], [3, 3], [4, 4], [5, 5]]);
     expect(render(data, 'kg', 'all').text).toContain('since first reading');
+  });
+
+  // Readings 40, 20 and 0 days ago: only the 30 days have one before them.
+  test.each([
+    ['30d', 'over 30 days'],
+    ['90d', 'since first reading'],
+    ['1y', 'since first reading'],
+    ['all', 'since first reading'],
+  ] as const)('%s: the figure and the summary line say what the change is measured from, %s', (range, over) => {
+    const now = new Date('2026-06-15T12:00:00Z');
+    const dir = mkdtempSync(join(tmpdir(), 'baseline-body-view-'));
+    try {
+      const db = openDb(dir);
+      for (const [n, kg] of [[40, 80], [20, 78], [0, 76]] as const) {
+        const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 12).toISOString();
+        db.query("INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES ('withings', ?, 1, ?, ?, 0)").run(at, at, kg);
+      }
+      const { html, text } = render(bodyPage(db, ['withings'], now), 'kg', range);
+      expect(html).toContain(`<p class="change neutral">▼ 5% ${over}</p>`);
+      expect(text).toContain(` kg · ▼ 5% ${over} `);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('weight gets its trend chart, in the person\'s units, with the note while the scale reports only weight', () => {
