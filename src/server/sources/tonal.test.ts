@@ -335,7 +335,7 @@ describe('workouts deleted on Tonal', () => {
     return (ctx.db.query(`SELECT count(*) AS n FROM ${w.sql} w`).get(...w.params) as { n: number }).n;
   };
   const shown = (ctx: SourceContext) =>
-    workoutHistory(ctx.db, ['tonal'], NOW, { type: null, source: null, limit: 1000 }).workouts.map((w) => w.id);
+    workoutHistory(ctx.db, ['tonal'], NOW, { type: null, source: null, range: 'all', limit: 1000 }).workouts.map((w) => w.id);
   const offsets = (fake: ReturnType<typeof fakeTonal>) => fake.activityCalls().map((c) => c.headers['pg-offset']);
 
   test('a day after deleting 3 and adding 1 of 250, 248 count and the deleted ones are not shown, for 3 list requests', async () => {
@@ -537,7 +537,7 @@ describe('common records', () => {
   test('Tonal workouts reach Workout History as strength and shade the heatmap, with no Tonal code there', async () => {
     const { ctx } = await connected();
     await tonalAdapter.sync(ctx);
-    const history = workoutHistory(ctx.db, ['tonal'], NOW, { type: 'strength', source: null, limit: 20 });
+    const history = workoutHistory(ctx.db, ['tonal'], NOW, { type: 'strength', source: null, range: 'all', limit: 20 });
     expect(history.workouts.map((w) => [w.name, w.workoutType, w.custom, w.program, w.exerciseCount])).toEqual([
       ['Full Body Strength', 'strength', false, 'Program', 3],
       ['Upper Body Burn', 'strength', false, 'On demand', 3],

@@ -246,7 +246,7 @@ describe('workouts deleted on Peloton', () => {
       .map((r) => r.id);
   };
   const shown = (ctx: SourceContext) =>
-    workoutHistory(ctx.db, ['peloton'], NOW, { type: null, source: null, limit: 1000 }).workouts.map((w) => w.id);
+    workoutHistory(ctx.db, ['peloton'], NOW, { type: null, source: null, range: 'all', limit: 1000 }).workouts.map((w) => w.id);
 
   test('a day after deleting 2 and adding 1, the deleted ones neither count nor show', async () => {
     const { ctx, fake, later } = await clocked({ workouts: PAGE_SIZE + 5 });

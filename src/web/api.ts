@@ -97,12 +97,12 @@ export function startSync(id: SourceId, fetchImpl: typeof fetch = fetch): Promis
   return getJson<SourceStatus[]>(`/api/sources/${id}/sync`, { method: 'POST' }, fetchImpl);
 }
 
-/** What Workout History asks for: one type or all, one source or all, and how many pages of the newest. */
-export type HistoryQuery = { type: WorkoutType | null; source: SourceId | null; pages: number };
+/** What Workout History asks for: one type or all, one source or all, the date filter's range, and how many pages of the newest. */
+export type HistoryQuery = { type: WorkoutType | null; source: SourceId | null; range: RangeId; pages: number };
 
 /** The Workout History request for a query; the server owns the page size. */
-export function historyPath({ type, source, pages }: HistoryQuery): string {
-  const params = new URLSearchParams({ pages: String(pages) });
+export function historyPath({ type, source, range, pages }: HistoryQuery): string {
+  const params = new URLSearchParams({ pages: String(pages), range });
   if (type) params.set('type', type);
   if (source) params.set('source', source);
   return `/api/workouts?${params}`;

@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
 import type { SourceId } from '../sources';
-import { DEFAULT_RANGE, RANGES, type RangeId, rangeSince } from './ranges';
+import { type RangeId, rangeSince } from './ranges';
 
 /** What a movement's value is: Tonal's own estimated one-rep max, else the heaviest weight lifted. */
 export type ValueBasis = 'tonal-1rm' | 'heaviest';
@@ -138,8 +138,7 @@ export function movementProgress(
   const basis = basisOf(sets);
   const all = workoutValues(sets, basis);
   if (all.length === 0) return null;
-  const r = RANGES.find((x) => x.id === range);
-  const from = r ? rangeSince(localDate(now), r) : null;
+  const from = rangeSince(localDate(now), range);
   const points = from === null ? all : all.filter((p) => p.day >= from);
   const values = points.map((p) => p.valueKg);
   const first = points[0];
@@ -155,13 +154,4 @@ export function movementProgress(
     highKg: values.length ? Math.max(...values) : null,
     changeKg: first && last && points.length >= 2 ? last.valueKg - first.valueKg : null,
   };
-}
-
-export type MovementRangeQuery = { ok: true; range: RangeId } | { ok: false; error: string };
-
-/** The `range` query: one of RANGES' ids, DEFAULT_RANGE when absent. */
-export function parseMovementRange(q?: string): MovementRangeQuery {
-  if (!q) return { ok: true, range: DEFAULT_RANGE };
-  const r = RANGES.find((x) => x.id === q);
-  return r ? { ok: true, range: r.id } : { ok: false, error: `Unknown range: ${q}` };
 }

@@ -10,6 +10,7 @@ import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
 import { cardioPage } from './cardio';
 import { EFFORT } from './cardio-effort';
 import { NOW as SESSIONS_NOW, seedMergeSessions } from './merge.fixture';
+import { DEFAULT_RANGE, type RangeId, RANGES } from './ranges';
 import type { TonalSection } from './tonal-workout';
 import { mergedWorkoutList } from './workout-records';
 import {
@@ -63,7 +64,7 @@ function workout(db: Database, source: SourceId, daysAgo: number, extra: Partial
   });
 }
 
-const all = { type: null, source: null, limit: HISTORY_PAGE };
+const all = { type: null, source: null, range: 'all' as const, limit: HISTORY_PAGE };
 
 describe('workoutHistory', () => {
   test('newest first, with the local day and how many days ago', () => {
@@ -86,9 +87,45 @@ describe('workoutHistory', () => {
     expect(first.workouts).toHaveLength(20);
     expect(first.more).toBe(true);
     expect(first.workouts.at(-1)?.daysAgo).toBe(19);
-    const rest = workoutHistory(db, ['oura'], NOW, { type: null, source: null, limit: 40 });
+    const rest = workoutHistory(db, ['oura'], NOW, { type: null, source: null, range: 'all', limit: 40 });
     expect(rest.workouts).toHaveLength(25);
     expect(rest.more).toBe(false);
+  });
+
+  test('a range starts at local midnight on its first day; all time lists everything', () => {
+    // Each in its own database, as two records this close would merge.
+    const listed = (start: Date, range: RangeId) => {
+      const db = tempDb();
+      workout(db, 'oura', 0, { startedAt: start.toISOString(), endedAt: new Date(start.getTime() + 1_800_000).toISOString() });
+      return workoutHistory(db, ['oura'], NOW, { ...all, range }).workouts.length === 1;
+    };
+    for (const { id, days } of RANGES) {
+      const midnight = noon((days ?? 1000) - 1, 0);
+      const before = new Date(midnight.getTime() - 1);
+      expect([id, listed(midnight, id), listed(before, id), listed(before, 'all')]).toEqual([id, true, days === null, true]);
+    }
+  });
+
+  test("pages count only the range's workouts", () => {
+    const db = tempDb();
+    for (let n = 0; n < 45; n++) workout(db, 'oura', n);
+    const month = (limit: number) => workoutHistory(db, ['oura'], NOW, { ...all, range: '30d', limit });
+    expect([month(20).workouts.length, month(20).more]).toEqual([20, true]);
+    expect([month(40).workouts.length, month(40).more, month(40).workouts.at(-1)?.daysAgo]).toEqual([30, false, 29]);
+  });
+
+  test('a range combines with the type and the source, and every source stays offered', () => {
+    const db = tempDb();
+    workout(db, 'tonal', 1, { workoutType: 'strength' });
+    workout(db, 'peloton', 2, { workoutType: 'cardio' });
+    workout(db, 'peloton', 3, { workoutType: 'strength' });
+    workout(db, 'peloton', 50, { workoutType: 'cardio' });
+    const month = (db: Database) => workoutHistory(db, ['tonal', 'peloton'], NOW, { type: 'cardio', source: 'peloton', range: '30d', limit: HISTORY_PAGE });
+    expect(month(db).workouts.map((w) => w.id)).toEqual(['peloton:peloton-2']);
+    const old = tempDb();
+    workout(old, 'tonal', 100);
+    workout(old, 'peloton', 101);
+    expect(month(old)).toMatchObject({ workouts: [], more: false, sources: [{ id: 'tonal' }, { id: 'peloton' }] });
   });
 
   test('a type filter lists only workouts of that type, as stored', () => {
@@ -96,7 +133,7 @@ describe('workoutHistory', () => {
     const types: WorkoutType[] = ['strength', 'cardio', 'other', 'cardio', 'strength', 'cardio'];
     types.forEach((workoutType, n) => workout(db, 'oura', n, { workoutType }));
     for (const type of WORKOUT_TYPES) {
-      const { workouts } = workoutHistory(db, ['oura'], NOW, { type, source: null, limit: HISTORY_PAGE });
+      const { workouts } = workoutHistory(db, ['oura'], NOW, { type, source: null, range: 'all', limit: HISTORY_PAGE });
       expect(workouts.map((w) => w.workoutType)).toEqual(types.filter((t) => t === type));
     }
   });
@@ -125,7 +162,7 @@ describe('workoutHistory', () => {
     workout(db, 'oura', 1, { kind: 'running', workoutType: 'cardio' });
     workout(db, 'oura', 2, { kind: 'Walking', workoutType: 'cardio' });
     const marks = (type: WorkoutType | null) =>
-      workoutHistory(db, ['oura'], NOW, { type, source: null, limit: HISTORY_PAGE }).workouts.map((w) => [w.name, w.excluded]);
+      workoutHistory(db, ['oura'], NOW, { type, source: null, range: 'all', limit: HISTORY_PAGE }).workouts.map((w) => [w.name, w.excluded]);
     expect(marks(null)).toEqual([
       ['Running', false],
       ['Walking', false],
@@ -157,7 +194,7 @@ describe('workoutHistory', () => {
       { id: 'peloton', label: 'Peloton' },
     ]);
     const only = (source: SourceId, type: WorkoutType | null = null) =>
-      workoutHistory(db, connected, NOW, { type, source, limit: HISTORY_PAGE }).workouts.map((w) => w.id);
+      workoutHistory(db, connected, NOW, { type, source, range: 'all', limit: HISTORY_PAGE }).workouts.map((w) => w.id);
     expect(only('peloton')).toEqual(['peloton:peloton-2']);
     expect(only('tonal')).toEqual(['tonal:tonal-1', 'tonal:tonal-3']);
     expect(only('tonal', 'cardio')).toEqual([]);
@@ -489,9 +526,9 @@ describe("a Peloton workout's part of the sheet", () => {
 
 describe('parseHistoryQuery', () => {
   test('a type is one of the workout types; absent or empty is all', () => {
-    expect(parseHistoryQuery({})).toEqual({ ok: true, type: null, source: null, limit: HISTORY_PAGE });
-    expect(parseHistoryQuery({ type: '' })).toEqual({ ok: true, type: null, source: null, limit: HISTORY_PAGE });
-    expect(parseHistoryQuery({ type: 'cardio' })).toEqual({ ok: true, type: 'cardio', source: null, limit: HISTORY_PAGE });
+    expect(parseHistoryQuery({})).toEqual({ ok: true, type: null, source: null, range: DEFAULT_RANGE, limit: HISTORY_PAGE });
+    expect(parseHistoryQuery({ type: '' })).toEqual({ ok: true, type: null, source: null, range: DEFAULT_RANGE, limit: HISTORY_PAGE });
+    expect(parseHistoryQuery({ type: 'cardio' })).toEqual({ ok: true, type: 'cardio', source: null, range: DEFAULT_RANGE, limit: HISTORY_PAGE });
     expect(parseHistoryQuery({ type: 'yoga' }).ok).toBe(false);
   });
 

@@ -60,7 +60,7 @@ function totals(db: Database, connected: SourceId[]) {
     cardioWeek: effort ? (effort.weeks.find((w) => w.start === SESSION_WEEK)?.workouts.length ?? 0) : null,
     // Muscle map: the workouts that loaded any muscle.
     muscleWorkouts: new Set(map?.muscles.flatMap((m) => m.workouts.map((w) => w.id))).size,
-    history: workoutHistory(db, connected, NOW, { type: null, source: null, limit: 100 }).workouts.length,
+    history: workoutHistory(db, connected, NOW, { type: null, source: null, range: 'all', limit: 100 }).workouts.length,
     weeklyWorkouts: week?.workouts ?? null,
     weeklyS: week?.trainingS ?? null,
     strengthSessions: strengthPage(db, connected, NOW).training?.all.sessions ?? 0,
@@ -118,7 +118,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     expect(totals(db, connected)).toEqual(expectedTotals(expectedSessions(connected, BOTH), connected));
     if (workoutSourceCount < 2) {
       expect(totals(db, connected)).toEqual(before);
-      for (const w of workoutHistory(db, connected, NOW, { type: null, source: null, limit: 100 }).workouts) {
+      for (const w of workoutHistory(db, connected, NOW, { type: null, source: null, range: 'all', limit: 100 }).workouts) {
         expect(workoutDetail(db, connected, w.id)?.merge ?? null).toBeNull();
         expect(splitWorkout(db, connected, w.id).ok).toBe(false);
         expect(mergeWorkoutsByHand(db, connected, w.id, 'peloton:s5').ok).toBe(false);
@@ -189,7 +189,7 @@ describe("the person's split and merge, every source connected", () => {
       intensity: null,
       imported: null,
     });
-    const history = () => workoutHistory(db, IDS, NOW, { type: null, source: null, limit: 100 }).workouts.length;
+    const history = () => workoutHistory(db, IDS, NOW, { type: null, source: null, range: 'all', limit: 100 }).workouts.length;
     const before = history();
     expect(groupings(db)[0]).toHaveLength(3);
     expect(splitWorkout(db, IDS, 'oura:s1')).toEqual({ ok: true });
@@ -202,7 +202,7 @@ test('Workout History filtered by a source lists every workout it recorded, whic
   const db = tempDb();
   seedMergeSessions(db);
   const history = (source: SourceId) =>
-    workoutHistory(db, IDS, NOW, { type: null, source, limit: 100 }).workouts.map((w) => w.source);
+    workoutHistory(db, IDS, NOW, { type: null, source, range: 'all', limit: 100 }).workouts.map((w) => w.source);
   // Oura recorded four sessions; Peloton leads one and Tonal another of them.
   expect(history('oura').sort()).toEqual(['oura', 'oura', 'peloton', 'tonal']);
   // Peloton recorded three, its imported copy of Oura's yardwork led by Oura.

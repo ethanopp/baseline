@@ -121,8 +121,8 @@ describe('the date filter', () => {
     return filters === 1;
   };
 
-  test('one on every page with dated charts, 90 days at first; none on Workout History and Settings', () => {
-    expect(['#overview', '#body', '#strength', '#cardio', '#workouts', '#settings'].map((h) => hasFilter(h))).toEqual([true, true, true, true, false, false]);
+  test('one on every page, 90 days at first; none on Settings', () => {
+    expect(['#overview', '#body', '#strength', '#cardio', '#workouts', '#settings'].map((h) => hasFilter(h))).toEqual([true, true, true, true, true, false]);
     const { html } = appAt('#cardio');
     const at = html.slice(html.indexOf('aria-label="Date range"'));
     expect([...at.matchAll(/aria-pressed="(\w+)">([^<]+)</g)].slice(0, 4).map((m) => [m[2], m[1]])).toEqual([
@@ -153,6 +153,15 @@ describe('the date filter', () => {
     const fetched = (hash: string) =>
       appAt(hash).client.getQueryCache().getAll().filter((q) => (q.options as { enabled?: boolean }).enabled !== false).map((q) => String(q.queryKey[0]));
     for (const { id } of PAGES) expect([...new Set(fetched(`#${id}`))].sort()).toEqual([...new Set([...EXPECTED[id].filter((k) => k !== 'movement'), 'sources', 'workoutTypes'])].sort());
+  });
+
+  test("Workout History's list is asked for over the page's range", () => {
+    for (const { id: range } of RANGES) {
+      const client = createQueryClient();
+      render(client, <PageView id="workouts" range={range} cardioType={null} report={() => {}} />);
+      const keys = client.getQueryCache().getAll().map((q) => q.queryKey).filter((k) => k[0] === 'workouts');
+      expect(keys).toEqual([['workouts', { type: null, source: null, range, pages: 1 }]]);
+    }
   });
 
   test("the movement's progression is asked for over the page's range", () => {

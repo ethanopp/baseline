@@ -362,7 +362,7 @@ Owner's request, 2026-12-30. Where this differs from an earlier line, this secti
 
 **Workout History: the date filter narrows the list**
 
-- [ ] Workout History has the same date filter buttons as the other pages, in the same place, and lists only workouts in the chosen range.
+- [x] Workout History has the same date filter buttons as the other pages, in the same place, and lists only workouts in the chosen range.
 
 **Overview and Cardio: figures follow the date filter, and the type buttons sit beside it**
 
