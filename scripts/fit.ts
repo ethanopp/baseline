@@ -30,9 +30,14 @@
 // closing the sheet leaves the page anywhere but where it was or the focus off what opened it (after
 // paging in it too), or the page then no longer scrolls, all of it for a source's dialog on Settings as well; or
 // when Workout History's own list moves behind an open sheet; or when a sheet taller than its window,
-// at 390x844 or 1280x720, opens scrolled down, with its title out of view or without focus in it, or
-// Tab, Tab past its last control or Shift+Tab as its first key leaves it, or Escape then does not close
-// it; or when, on Settings at 1440x900, 2000x1650 or 390x844, a source has no settings button, or its
+// at 390x844, 1440x900 or 2000x1650, opens scrolled down, with its title out of view or without focus in
+// it, is not as tall as the window less the backdrop's margins, does not scroll inside itself, lets the
+// backdrop scroll or the page scroll or gain a scrollbar, or Tab, Tab past its last control or Shift+Tab
+// as its first key leaves it, or Escape then does not close it, or, on a computer, a click on the
+// backdrop does not close it with focus back on what opened it, or a press from it to the backdrop
+// does; or when an open source's dialog or ride's sheet is not full screen on a phone, or on a computer
+// is not 960 px wide (less, in a narrower window) with 16 px of backdrop either side; or when, on
+// Settings at 1440x900, 2000x1650 or 390x844, a source has no settings button, or its
 // dialog leaves the window, scrolls sideways, lets Tab out, does not close by Escape with focus back on
 // the button, hides a refused sign-in's error (in it, or on the page once the person has gone Back from
 // Settings) or keeps its password, or Disconnect does not close it
@@ -467,6 +472,15 @@ async function main(): Promise<number> {
       }
     }
     return seen;
+  };
+  /**
+   * What is wrong with where an open modal's box (left, top, right, bottom) sits across a window
+   * `width` wide, or null: full width on a phone, else up to 960 px with at least 16 px either side.
+   */
+  const sheetAcross = ([left, , right]: readonly [number, number, number, number], width: number, mobile: boolean) => {
+    if (mobile) return left === 0 && right === width ? null : `not full screen (${left} to ${right})`;
+    const wide = Math.min(960, width - 32);
+    return right - left === wide && left >= 16 && right <= width - 16 ? null : `${right - left} px wide from ${left}, not ${wide} px with 16 px either side`;
   };
   const closeSheet = async (name: string) => {
     await page.evaluate(`document.querySelector('.sheet-close').click()`);
@@ -1032,6 +1046,8 @@ async function main(): Promise<number> {
     })()`);
     lines.push(`${name.padEnd(30)} at ${r.box.join(',')}, ${r.over} px wider than its window; buttons: ${buttons.join(', ')}`);
     if (r.box[0] < 0 || r.box[1] < 0 || r.box[2] > width || r.box[3] > height) failures.push(`${name}: leaves the window (${r.box.join(',')})`);
+    const across = sheetAcross(r.box, width, mobile);
+    if (across) failures.push(`${name}: ${across}`);
     if (r.page > width) failures.push(`${name}: the page behind is ${r.page} px wide`);
     if (r.over > 0) failures.push(`${name}: scrolls sideways by ${r.over} px`);
     await keysStayInside(name);
@@ -1078,33 +1094,90 @@ async function main(): Promise<number> {
   lines.push(`${left.padEnd(30)} the page then says "${pageError}"`);
   if (!pageError.includes('could not be reached')) failures.push(`${left}: a sign-in that fails after it shows ${pageError ? `"${pageError}"` : 'no error'}`);
 
-  // A sheet taller than its window opens at its top, its title in view, with focus in it. A blank page
-  // first, as the address alone does not load the page again and would keep an open sheet.
-  for (const [width, height, mobile] of [[390, 844, true], [1280, 720, false]] as const) {
+  // A sheet taller than its window opens at its top, its title in view, with focus in it, and is as
+  // tall as the window less the backdrop's padding, scrolling inside itself while neither the page nor
+  // the backdrop does. A blank page first, as the address alone does not load the page again and would
+  // keep an open sheet. On a computer a click on the backdrop closes it, and a press that starts in it
+  // and ends on the backdrop does not.
+  const tallOpener = `[...document.querySelectorAll('.workout-open')].find((b) => b.textContent === 'Full Body Strength')`;
+  const openTall = async (name: string) => {
+    await page.evaluate(`(() => { const el = ${tallOpener}; el.focus({ preventScroll: true }); el.click(); })()`);
+    await until(page, `the ${name}`, `!!document.querySelector('.sheet')`);
+  };
+  const mouse = async (type: string, at: { x: number; y: number }) =>
+    page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
+  for (const [width, height, mobile] of [[390, 844, true], [ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false]] as const) {
     const name = `Tall sheet ${width}x${height}`;
     await page.send('Page.navigate', { url: 'about:blank' });
     await open('workouts', width, height, mobile);
-    await page.evaluate(`[...document.querySelectorAll('.workout-open')].find((b) => b.textContent === 'Full Body Strength').click()`);
-    await until(page, `the ${name}`, `!!document.querySelector('.sheet')`);
+    const root = await page.evaluate<number>('document.documentElement.clientWidth');
+    await openTall(name);
     // A moment for focus to move, and any scroll it causes.
     await Bun.sleep(100);
-    const r = await page.evaluate<{ top: number; over: number; title: number; bottom: number }>(`(() => {
-      const el = document.querySelector('.sheet-backdrop');
+    await windowShot(`${width}x${height}-tall-sheet`);
+    const r = await page.evaluate<{ top: number; over: number; title: number; bottom: number; height: number; backdrop: number; bar: number; root: number; scrollY: number }>(`(() => {
+      const el = document.querySelector('.sheet');
+      const backdrop = document.querySelector('.sheet-backdrop');
       const title = document.querySelector('.sheet-title').getBoundingClientRect();
-      return { top: Math.round(el.scrollTop), over: el.scrollHeight - el.clientHeight, title: Math.round(title.top), bottom: Math.round(title.bottom) };
+      return {
+        top: Math.round(el.scrollTop),
+        over: el.scrollHeight - el.clientHeight,
+        title: Math.round(title.top),
+        bottom: Math.round(title.bottom),
+        height: Math.round(el.getBoundingClientRect().height),
+        backdrop: Math.max(backdrop.scrollHeight - backdrop.clientHeight, backdrop.scrollWidth - backdrop.clientWidth),
+        bar: backdrop.offsetWidth - backdrop.clientWidth,
+        root: document.documentElement.clientWidth,
+        scrollY,
+      };
     })()`);
     const opened = (await focused()).inside;
     await press('Tab', 9);
     const tabbed = (await focused()).inside;
-    lines.push(`${name.padEnd(30)} scrolled ${r.top} of ${r.over}, title at ${r.title}, focus ${opened ? 'in' : 'out of'} it, after Tab ${tabbed ? 'in' : 'out of'} it`);
+    // The wheel over the sheet's middle scrolls the sheet and nothing behind it.
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: width / 2, y: height / 2, deltaX: 0, deltaY: 300 });
+    await Bun.sleep(250);
+    const wheeled = await page.evaluate<{ sheet: number; backdrop: number; page: number }>(
+      `({ sheet: document.querySelector('.sheet').scrollTop, backdrop: document.querySelector('.sheet-backdrop').scrollTop, page: scrollY })`,
+    );
+    // The backdrop keeps 48 px above and below on a computer.
+    const tall = mobile ? height : height - 96;
+    lines.push(
+      `${name.padEnd(30)} scrolled ${r.top} of ${r.over}, ${r.height} px tall, title at ${r.title}, focus ${opened ? 'in' : 'out of'} it, after Tab ${tabbed ? 'in' : 'out of'} it; wheeled, it scrolled to ${Math.round(wheeled.sheet)}`,
+    );
     if (r.over <= 0) failures.push(`${name}: the sheet fits the window, so how a taller one opens is not checked`);
     if (r.top !== 0) failures.push(`${name}: opens scrolled down by ${r.top} px`);
     if (r.title < 0 || r.bottom > height) failures.push(`${name}: its title is out of view`);
+    if (r.height !== tall) failures.push(`${name}: is ${r.height} px tall, not ${tall}, the window less the backdrop's margins`);
+    if (r.backdrop > 0 || r.bar > 0 || wheeled.backdrop !== 0) failures.push(`${name}: the backdrop scrolls`);
+    if (r.root !== root) failures.push(`${name}: the page gains a scrollbar (${root} px wide, then ${r.root})`);
+    if (wheeled.page !== r.scrollY) failures.push(`${name}: the page scrolls behind it`);
+    if (wheeled.sheet <= 0) failures.push(`${name}: does not scroll inside`);
     if (!opened) failures.push(`${name}: focus does not move into it`);
     if (!tabbed) failures.push(`${name}: Tab leaves it instead of reaching its controls`);
     // From the sheet itself, as it opened.
     await focus('.sheet');
     await keysStayInside(name);
+    if (mobile) continue;
+
+    // Beside the card, clear of it: the backdrop.
+    const outside = { x: 8, y: 300 };
+    await openTall(name);
+    await mouse('mousePressed', outside);
+    await mouse('mouseReleased', outside);
+    const clicked = await page.evaluate<boolean>(`!document.querySelector('.sheet') && document.activeElement === ${tallOpener}`);
+    await openTall(name);
+    const inside = { x: width / 2, y: height / 2 };
+    await mouse('mousePressed', inside);
+    await mouse('mouseMoved', outside);
+    await mouse('mouseReleased', outside);
+    const dragged = await page.evaluate<boolean>(`!!document.querySelector('.sheet')`);
+    lines.push(
+      `${''.padEnd(30)} a click on the backdrop ${clicked ? 'closes it, focus back on its row' : 'does not close it with focus back'}; a press from it to the backdrop ${dragged ? 'leaves it open' : 'closes it'}`,
+    );
+    if (!clicked) failures.push(`${name}: a click on the backdrop does not close it with focus back on what opened it`);
+    if (!dragged) failures.push(`${name}: a press that starts in it and ends on the backdrop closes it`);
+    await press('Escape', 27);
   }
 
   // The charts the other fixtures never draw: a movement's progression, and a ride's performance and heart rate zones.
@@ -1118,15 +1191,19 @@ async function main(): Promise<number> {
     await page.evaluate(`[...document.querySelectorAll('.workout-open')].find((b) => b.textContent.includes('Ride')).click()`);
     await until(page, `the sheet of ${RIDE}`, `document.querySelectorAll('.sheet-chart svg').length === 2 && ${NOT_BUSY}`);
     report(`Peloton sheet ${size}`, await shot(`${size}-sheet`), 'width');
-    const sheet = await page.evaluate<{ zones: number; over: number }>(`(() => {
+    const sheet = await page.evaluate<{ zones: number; over: number; box: [number, number, number, number] }>(`(() => {
       const el = document.querySelector('.sheet');
       const backdrop = document.querySelector('.sheet-backdrop');
+      const b = el.getBoundingClientRect();
       return {
         zones: el.querySelectorAll('.cardio-zone').length,
         over: Math.max(el.scrollWidth - el.clientWidth, backdrop.scrollWidth - backdrop.clientWidth),
+        box: [b.left, b.top, b.right, b.bottom].map(Math.round),
       };
     })()`);
-    lines.push(`${`Peloton sheet ${size}`.padEnd(30)} ${sheet.zones} heart rate zones, ${sheet.over} px wider than its window`);
+    lines.push(`${`Peloton sheet ${size}`.padEnd(30)} at ${sheet.box.join(',')}, ${sheet.zones} heart rate zones, ${sheet.over} px wider than its window`);
+    const across = sheetAcross(sheet.box, width, mobile);
+    if (across) failures.push(`Peloton sheet ${size}: ${across}`);
     if (sheet.zones !== 5) failures.push(`Peloton sheet ${size}: shows ${sheet.zones} heart rate zones, not 5`);
     if (sheet.over > 0) failures.push(`Peloton sheet ${size}: scrolls sideways by ${sheet.over} px`);
   }

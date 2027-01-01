@@ -401,9 +401,9 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 **Modals: wider, scroll inside, close on a click outside**
 
-- [ ] On a computer a modal (the workout sheet, a source's dialog) is up to 960 px wide, with at least 16 px of backdrop on either side; on a phone it stays full screen.
-- [ ] An open modal never adds a scrollbar to the page or the backdrop behind it, on any tab that opens one. A modal taller than the window is as tall as the window less the backdrop's margins and scrolls inside itself; it still opens at its top with its title in view.
-- [ ] A click or tap on the backdrop outside the modal closes it, as Close and Escape do, and focus goes back to what opened it. A press that starts inside the modal and ends outside it (selecting text, a swipe on the pager) does not close it.
+- [x] On a computer a modal (the workout sheet, a source's dialog) is up to 960 px wide, with at least 16 px of backdrop on either side; on a phone it stays full screen.
+- [x] An open modal never adds a scrollbar to the page or the backdrop behind it, on any tab that opens one. A modal taller than the window is as tall as the window less the backdrop's margins and scrolls inside itself; it still opens at its top with its title in view.
+- [x] A click or tap on the backdrop outside the modal closes it, as Close and Escape do, and focus goes back to what opened it. A press that starts inside the modal and ends outside it (selecting text, a swipe on the pager) does not close it.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 

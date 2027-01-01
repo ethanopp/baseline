@@ -57,11 +57,14 @@ type Props = Pick<ComponentProps<'section'>, 'children' | 'onKeyDown' | 'onPoint
 /**
  * The one modal (design.md), which every dialog renders through: full screen on a phone, a centred
  * card on a computer. While it is open the page behind does not scroll, Tab and Shift+Tab stay
- * inside and Escape closes it. It takes focus as it opens, and gives it back on close to what had
- * it, without moving the page.
+ * inside, and Escape, its Close button or a click on the backdrop closes it. It takes focus as it
+ * opens, and gives it back on close to what had it, without moving the page.
  */
 export function Modal({ label, onClose, children, ...handlers }: Props) {
   const section = useRef<HTMLElement>(null);
+  // Whether the press now ending began on the backdrop: one that began in the dialog (selecting text,
+  // a swipe on the pager) and ends outside it still clicks the backdrop, and must not close it.
+  const pressedOutside = useRef(false);
   useEffect(() => {
     const opener = document.activeElement;
     const unlock = lockPage(document.documentElement, window.innerWidth);
@@ -83,7 +86,16 @@ export function Modal({ label, onClose, children, ...handlers }: Props) {
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
-    <div className="sheet-backdrop">
+    <div
+      className="sheet-backdrop"
+      onPointerDown={(e) => {
+        pressedOutside.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (pressedOutside.current && e.target === e.currentTarget) onClose();
+        pressedOutside.current = false;
+      }}
+    >
       <section ref={section} className="card sheet" tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} {...handlers}>
         {children}
       </section>

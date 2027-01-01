@@ -1009,8 +1009,9 @@ button:disabled {
   gap: 2px;
 }
 
-/* A modal (Modal.tsx: a workout's sheet, a source's dialog): full screen on a phone, a centred card
-   from 600 px. */
+/* A modal (Modal.tsx: a workout's sheet, a source's dialog): full screen on a phone, from 600 px a
+   centred card up to 960 px wide with 16 px of backdrop either side. It is never taller than the window
+   less the backdrop's padding and scrolls inside itself; the backdrop never scrolls. */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -1019,7 +1020,8 @@ button:disabled {
   justify-content: center;
   align-items: flex-start;
   background: rgb(0 0 0 / 60%);
-  overflow-y: auto;
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .sheet {
@@ -1030,12 +1032,20 @@ button:disabled {
   touch-action: pan-y pinch-zoom;
   box-sizing: border-box;
   width: 100%;
-  max-width: 560px;
+  max-width: 960px;
   min-height: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   min-width: 0;
   border-radius: 0;
   /* It takes focus as it opens and is not a control; the controls in it keep their rings. */
   outline: none;
+}
+
+/* A column that scrolls would otherwise squeeze what it holds rather than scroll. */
+.sheet > * {
+  flex-shrink: 0;
 }
 
 @media (min-width: 600px) {
