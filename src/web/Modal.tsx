@@ -64,7 +64,7 @@ export function Modal({ label, onClose, children, ...handlers }: Props) {
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
     const opener = document.activeElement;
-    const unlock = lockPage(document.documentElement, window.innerWidth);
+    const unlock = () => {};
     // The dialog itself, not a control in it: a long one opens at its top, and Tab goes to its first control.
     section.current?.focus({ preventScroll: true });
     return () => {
