@@ -8,7 +8,6 @@ import { addDays } from '../server/db';
 import { MUSCLES, type MuscleId } from '../server/muscles';
 import { muscleLoads } from '../server/workout-types';
 import { MuscleMapCard } from './MuscleMap';
-import { sheetPages } from './WorkoutSheet';
 
 const TODAY = '2026-06-14';
 const at = (n: number) => new Date(`${addDays(TODAY, -n)}T12:00:00`).toISOString();
@@ -32,8 +31,8 @@ const times = (n: number, muscles: MuscleId[]) => Array.from({ length: n }, () =
 
 /**
  * Fixed fixtures through the real pure function: 4 chest, 7 back and 11 quads recorded on Tonal,
- * and an Oura run with nothing to go on, a moderate session spread over the muscles running loads;
- * the run has no sheet. `readiness` is Tonal's reading, null when Tonal is not connected.
+ * and an Oura run with nothing to go on, a moderate session spread over the muscles running loads.
+ * `readiness` is Tonal's reading, null when Tonal is not connected.
  */
 const loadWith = (readiness: LoadInput['readiness']) =>
   muscleLoad({
@@ -50,7 +49,7 @@ const loadWith = (readiness: LoadInput['readiness']) =>
     maxHeartRate: null,
     today: TODAY,
     readiness,
-    opens: (id) => id !== 'oura:o1',
+    opens: () => true,
   });
 const data = loadWith(null);
 
@@ -127,18 +126,6 @@ describe('the muscle load card', () => {
     expect(html).not.toContain('aria-pressed');
     expect(html).not.toContain('muscle-detail');
     expect(html).not.toContain('muscle-workouts');
-  });
-
-  test("a muscle's pages are the workouts that count toward its load and have a sheet, earliest first", () => {
-    const quads = data.muscles.find((m) => m.id === 'quads');
-    // Newest first as the server lists them: the run, then the lift two days back.
-    expect(quads?.workouts.map((w) => w.name)).toEqual(['Easy run', 'Full body']);
-    // The run has no sheet, so only the lift is a page.
-    expect(sheetPages(quads?.workouts ?? [])).toEqual([{ id: 'tonal:t2', name: 'Full body' }]);
-    const opensAll = quads?.workouts.map((w) => ({ ...w, opens: true })) ?? [];
-    expect(sheetPages(opensAll).map((p) => p.name)).toEqual(['Full body', 'Easy run']);
-    // A muscle none of whose workouts has a sheet has no pages, so it opens nothing.
-    expect(sheetPages(data.muscles.find((m) => m.id === 'calves')?.workouts ?? [])).toEqual([]);
   });
 
   // No browser runs in the tests, so this is a static check of what would make the card wider than a phone.

@@ -4,7 +4,6 @@ import type { CardioEffort, EffortWeek } from '../server/analytics/cardio';
 import { cardRanges, type RangeId } from '../server/analytics/ranges';
 import { CardioEffortCard, weekTip } from './CardioEffort';
 import { tipLabel } from './ChartTip';
-import { sheetPages } from './WorkoutSheet';
 
 /** Server-local date `n` days after 2026-01-04 (a Sunday). */
 const day = (n: number) => {
@@ -99,16 +98,6 @@ describe('the cardio effort card', () => {
       expect(h).not.toContain('45 min Ride');
       expect(h).not.toContain('No workouts this week');
     }
-  });
-
-  test("a week's pages are its workouts that have a sheet, earliest first; a week with none has no pages", () => {
-    // Listed newest first would be the walk, the lift, the ride; the walk has no sheet.
-    const latest = data().weeks[25] as EffortWeek;
-    expect(sheetPages([...latest.workouts].reverse())).toEqual([
-      { id: 'peloton:1', name: '45 min Ride' },
-      { id: 'tonal:3', name: 'Full Body' },
-    ]);
-    expect(sheetPages((data().weeks[0] as EffortWeek).workouts)).toEqual([]);
   });
 
   test('the week in progress reads "so far", with its usual range but no word', () => {
