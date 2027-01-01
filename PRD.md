@@ -405,6 +405,11 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 - [ ] An open modal never adds a scrollbar to the page or the backdrop behind it, on any tab that opens one. A modal taller than the window is as tall as the window less the backdrop's margins and scrolls inside itself; it still opens at its top with its title in view.
 - [ ] A click or tap on the backdrop outside the modal closes it, as Close and Escape do, and focus goes back to what opened it. A press that starts inside the modal and ends outside it (selecting text, a swipe on the pager) does not close it.
 
+**Logo: a pulse on a baseline**
+
+- [ ] Baseline has a logo: a flat blue line with one heartbeat spike on a rounded charcoal square, drawn by hand as this SVG (64 by 64, the card, border and accent colours): `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#16181c" stroke="#25282e"/><path d="M10 38H24L28 30L33 46L38 18L42 38H54" fill="none" stroke="#5b84b1" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`.
+- [ ] It is the browser tab's icon, and sits to the left of "Baseline" and its subtitle in the top bar, as tall as the two lines together, at every width.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
