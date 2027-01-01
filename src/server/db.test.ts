@@ -182,6 +182,23 @@ describe('schema', () => {
     upsertRaw(db, { ...rec, payload: { v: 2 } });
     expect(db.query('SELECT payload FROM raw_records').all()).toEqual([{ payload: '{"v":2}' }]);
   });
+
+  test("the app's database keeps SQLite's default disk sync; only tests turn it off", () => {
+    const synchronous = (db: Database) =>
+      (db.query('PRAGMA synchronous').get() as { synchronous: number }).synchronous;
+    // In this process the test preload (bunfig.toml) is in effect: OFF.
+    expect(synchronous(openDb(tempDir()))).toBe(0);
+    // A plain `bun` process is what the app runs in: no preload, so FULL.
+    const script = `
+      import { openDb } from ${JSON.stringify(join(import.meta.dir, 'db.ts'))};
+      const db = openDb(${JSON.stringify(tempDir())});
+      console.log(db.query('PRAGMA synchronous').get().synchronous);
+    `;
+    const child = Bun.spawnSync([process.execPath, '-e', script]);
+    expect(child.stderr.toString()).toBe('');
+    expect(child.exitCode).toBe(0);
+    expect(child.stdout.toString().trim()).toBe('2');
+  });
 });
 
 describe('writers', () => {
