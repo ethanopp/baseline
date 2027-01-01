@@ -16,7 +16,7 @@ import { HeartRateZonesCard } from './CardioZones';
 import { CardioStrip } from './CardioStrip';
 import { CardioTypeFilter } from './PageFilters';
 import { DistanceCard } from './CardioDistance';
-import { SeriesPills } from './SeriesPills';
+import { type ChartLine, TrendChart, trendTips } from './TrendChart';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -73,9 +73,7 @@ const render = (props: Partial<CardioViewProps> = {}) =>
       data={DATA}
       range="30d"
       metric="perBeat"
-      hidden={[]}
       onMetric={() => {}}
-      onToggle={() => {}}
       {...props}
     />,
   );
@@ -87,11 +85,6 @@ const text = (html: string) =>
     .replace(/&#x27;/g, "'")
     .replace(/\s+/g, ' ');
 
-/** The pills: each one's label, whether it is pressed, and its dot's tone. */
-const pills = (html: string) =>
-  [...html.matchAll(/<button type="button" aria-pressed="(\w+)"><span class="series-dot (tone-\d)"[^>]*><\/span>([^<]+)<\/button>/g)].map(
-    (m) => [m[3], m[1], m[2]],
-  );
 /** The tone of every line the chart draws. */
 const paths = (html: string) => [...html.matchAll(/<g class="(tone-\d)">/g)].map((m) => m[1]);
 /** Every point's y, line by line, to tell one set of lines from another. */
@@ -105,45 +98,44 @@ const find = (node: ReactNode, type: unknown): Clickable[] => {
   const own = node.type === type ? [node as Clickable] : [];
   return [...own, ...find(node.props.children, type)];
 };
+/** The lines the view hands its chart. */
+const chartLines = (props: Partial<CardioViewProps>) =>
+  (find(tree(props), TrendChart) as unknown as ReactElement<{ lines: ChartLine[] }>[])[0]?.props.lines ?? [];
 const tree = (props: Partial<CardioViewProps>) =>
   CardioView({
     data: DATA,
     range: '30d',
     metric: 'perBeat',
-    hidden: [],
     onMetric: () => {},
-    onToggle: () => {},
     ...props,
   });
 
 describe('Cardio', () => {
-  test('a pill and a line per type with enough workouts, coloured in the order of the types', () => {
+  test('a line per type with enough workouts, coloured in the order of the types, and no pills', () => {
     expect(DATA.types.map((t) => t.key)).toEqual(['running', 'cycling']);
     const html = render();
-    expect(pills(html)).toEqual([
-      ['Running', 'true', 'tone-1'],
-      ['Cycling', 'true', 'tone-2'],
-    ]);
+    expect(html).not.toContain('series-pills');
+    expect(html).not.toContain('series-dot');
     expect(paths(html)).toEqual(['tone-1', 'tone-2']);
+    expect(chartLines({}).map((l) => [l.label, l.tone])).toEqual([
+      ['Running', 'tone-1'],
+      ['Cycling', 'tone-2'],
+    ]);
     expect(html).toContain('aria-label="Per heartbeat, percent change over 30 days: Running, Cycling"');
     expect(text(html)).toContain('+20%');
     // As tall as its card has room for, not a height of its own.
     expect(html).toContain('<div class="chart-box fill">');
   });
 
-  test('hiding a type removes its line and keeps its pill, unpressed; hiding every one says so', () => {
-    const html = render({ hidden: ['running'] });
-    expect(pills(html)).toEqual([
-      ['Running', 'false', 'tone-1'],
-      ['Cycling', 'true', 'tone-2'],
-    ]);
-    expect(paths(html)).toEqual(['tone-2']);
-    expect(text(render({ hidden: ['running', 'cycling'] }))).toContain('Every line is hidden');
-    // A pill's click (SeriesPills' own test presses them) asks to toggle its type.
-    const toggled: string[] = [];
-    const [group] = find(tree({ onToggle: (k) => toggled.push(k) }), SeriesPills) as unknown as ReactElement<{ onToggle: (k: string) => void }>[];
-    group?.props.onToggle('cycling');
-    expect(toggled).toEqual(['cycling']);
+  test("the tip names each type that day with its line's colour", () => {
+    const [chart] = find(tree({}), TrendChart) as unknown as ReactElement<{ lines: ChartLine[]; format: (n: number) => string }>[];
+    const props = chart?.props;
+    if (!props) throw new Error('no chart');
+    const rows = trendTips(props.lines, () => 0, () => 0, props.format).flatMap((t) => t.lines);
+    // Every row is a type's value in its tone: Running's in the first, Cycling's in the second.
+    for (const r of rows) expect(r).toEqual({ text: expect.stringMatching(/^(Running|Cycling) [+-]?\d+%$/), tone: expect.any(String) });
+    const keyed = rows.map((r) => (typeof r === 'string' ? r : [r.text.split(' ')[0], r.tone].join(' ')));
+    expect(new Set(keyed)).toEqual(new Set(['Running tone-1', 'Cycling tone-2']));
   });
 
   test('the metric switch: a button per metric, the chosen one pressed; pace lacks the type without distance', () => {
@@ -157,7 +149,8 @@ describe('Cardio', () => {
     const output = render({ metric: 'output' });
     expect(shape(output)).not.toEqual(shape(perBeat));
     const pace = render({ metric: 'pace' });
-    expect(pills(pace)).toEqual([['Running', 'true', 'tone-1']]);
+    expect(paths(pace)).toEqual(['tone-1']);
+    expect(chartLines({ metric: 'pace' }).map((l) => l.label)).toEqual(['Running']);
     // Said on screen, not only to a screen reader: a falling pace line is an improvement.
     expect(text(pace)).toContain('Pace: lower is faster, so a falling line is an improvement');
     expect(text(perBeat)).not.toContain('lower is faster');
@@ -178,7 +171,7 @@ describe('Cardio', () => {
   test('no type with enough workouts: a note saying what is missing, no pills, no chart', () => {
     const empty = (metric: FitnessMetricId) =>
       text(renderToString(
-        <CardioView data={cardioFigures(ROWS.slice(0, 2), LABELS, TODAY)} range="30d" metric={metric} hidden={[]} onMetric={() => {}} onToggle={() => {}} />,
+        <CardioView data={cardioFigures(ROWS.slice(0, 2), LABELS, TODAY)} range="30d" metric={metric} onMetric={() => {}} />,
       ));
     expect(empty('perBeat')).toContain('Not enough cardio workouts with output and heart rate in this range');
     expect(empty('output')).toContain('Not enough cardio workouts with output in this range');
@@ -253,9 +246,9 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     const kinds = connected.map((c) => KIND[c].kind).sort();
     expect(data.types.map((t) => t.key).sort()).toEqual(kinds);
     const html = renderToString(
-      <CardioView data={data} range="30d" metric="perBeat" hidden={[]} onMetric={() => {}} onToggle={() => {}} />,
+      <CardioView data={data} range="30d" metric="perBeat" onMetric={() => {}} />,
     );
-    expect(pills(html)).toHaveLength(connected.length);
+    expect(paths(html)).toHaveLength(connected.length);
     if (connected.length === 0) expect(text(html)).toContain('Not enough cardio workouts');
     // Each source's three kilometres, all this year.
     const distance = text(renderToString(<DistanceCard years={data.distance} units="kg" />));

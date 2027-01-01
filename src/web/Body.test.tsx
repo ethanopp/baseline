@@ -100,6 +100,16 @@ const card = (text: string, label: string, next?: string) => {
   return text.slice(from, next ? text.indexOf(` ${next} `, from + 1) : undefined);
 };
 
+/** How many points each card's chart draws: one curve segment between each two, or its lone dot. */
+const chartPoints = (html: string) =>
+  html
+    .split('<svg class="trend-chart"')
+    .slice(1)
+    .map((svg) => {
+      const d = svg.match(/<path class="line" d="([^"]*)"/)?.[1];
+      return d ? (d.match(/C/g)?.length ?? 0) + 1 : Number(svg.includes('class="dot"'));
+    });
+
 describe('body page', () => {
   test('fat, muscle and bone each get a trend chart with their latest value, mass in kg', () => {
     const { html, text } = render(COMPOSITION, 'kg');
@@ -107,20 +117,20 @@ describe('body page', () => {
       expect(html).toContain(`role="img" aria-label="${label}"`);
     }
     expect(card(text, 'Body fat', 'Muscle mass')).toContain('20.5 %');
-    expect(card(text, 'Body fat', 'Muscle mass')).toContain('2 readings · 20.5–21.0 % · ▼ 0.5 pts over 90 days');
     expect(html).toContain('<p class="change down inverted">▼ 0.5 pts over 90 days</p>');
     expect(html).toContain('<p class="change up">▲ 1% over 90 days</p>');
     expect(card(text, 'Muscle mass', 'Bone mass')).toContain('from Withings');
     expect(card(text, 'Muscle mass', 'Bone mass')).toContain('35.2 kg');
     expect(card(text, 'Muscle mass', 'Bone mass')).toContain('▲ 1% over 90 days');
     expect(card(text, 'Bone mass')).toContain('3.1 kg');
-    expect(card(text, 'Bone mass')).toContain('1 reading · 3.1–3.1 kg · —');
+    // No card has a line of its readings, their span and change.
+    expect(text).not.toMatch(/\d+ readings? ·/);
+    expect(html).not.toMatch(/<div class="body-figures">(?:(?!<\/section>).)*<p class="note">/);
   });
 
   test('in pounds, mass is converted and body fat stays a percentage', () => {
     const { text } = render(COMPOSITION, 'lb');
     expect(card(text, 'Muscle mass', 'Bone mass')).toContain('77.6 lb');
-    expect(card(text, 'Muscle mass', 'Bone mass')).toContain('77.2–77.6 lb');
     expect(card(text, 'Bone mass')).toContain('6.8 lb');
     expect(card(text, 'Body fat', 'Muscle mass')).toContain('20.5 %');
   });
@@ -129,8 +139,8 @@ describe('body page', () => {
     // 2026-05-06 is inside 90 days but before 30: the 30-day chart has only the newest reading.
     const month = card(render(COMPOSITION, 'kg', '30d').text, 'Muscle mass', 'Bone mass');
     expect(month).toContain(' 35.2 kg ');
-    expect(month).toContain('1 reading · 35.2–35.2 kg');
-    expect(render(COMPOSITION, 'kg').text).toContain('2 readings · 35.0–35.2 kg');
+    expect(chartPoints(render(COMPOSITION, 'kg', '30d').html)).toEqual([1, 1, 1]);
+    expect(chartPoints(render(COMPOSITION, 'kg').html)).toEqual([2, 2, 1]);
   });
 
   test.each([
@@ -156,7 +166,7 @@ describe('body page', () => {
     const seen = (range: RangeId) => {
       const { html } = render(data, 'kg', range);
       expect(html).not.toMatch(/<select|<button/);
-      return [...html.replace(/<!-- -->/g, '').matchAll(/(\d+) readings/g)].map((m) => Number(m[1]));
+      return chartPoints(html);
     };
     expect((['30d', '90d', '1y', 'all'] as const).map(seen)).toEqual([[2, 2], [3, 3], [4, 4], [5, 5]]);
     expect(render(data, 'kg', 'all').text).toContain('since first reading');
@@ -168,7 +178,7 @@ describe('body page', () => {
     ['90d', 'since first reading'],
     ['1y', 'since first reading'],
     ['all', 'since first reading'],
-  ] as const)('%s: the figure and the summary line say what the change is measured from, %s', (range, over) => {
+  ] as const)('%s: the figure says what the change is measured from, %s', (range, over) => {
     const now = new Date('2026-06-15T12:00:00Z');
     const dir = mkdtempSync(join(tmpdir(), 'baseline-body-view-'));
     try {
@@ -179,7 +189,7 @@ describe('body page', () => {
       }
       const { html, text } = render(bodyPage(db, ['withings'], now), 'kg', range);
       expect(html).toContain(`<p class="change neutral">▼ 5% ${over}</p>`);
-      expect(text).toContain(` kg · ▼ 5% ${over} `);
+      expect(text).not.toContain(' kg · ');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -189,7 +199,6 @@ describe('body page', () => {
     const lb = render(WEIGHT_ONLY, 'lb');
     expect(lb.html).toContain('role="img" aria-label="Weight over 90 days"');
     expect(card(lb.text, 'Weight')).toContain('176.4 lb');
-    expect(card(lb.text, 'Weight')).toContain('2 readings · 176.4–180.8 lb');
     expect(lb.html).toContain('<p class="change neutral">▼ 2% over 90 days</p>');
     expect(lb.text).toContain('Body fat, muscle mass and bone mass appear here once your scale reports them.');
     expect(card(render(WEIGHT_ONLY, 'kg').text, 'Weight')).toContain('80.0 kg');
@@ -229,7 +238,7 @@ test('one measure card to a row at every width, in the server order, its figures
   expect(html).not.toContain('Body composition');
   const cards = grid.split('<section ').slice(1);
   expect(cards.map((c) => c.match(/^class="card body-card" aria-label="([^"]+)"/)?.[1])).toEqual(['Body fat', 'Muscle mass', 'Bone mass']);
-  for (const c of cards) expect(c).toMatch(/<div class="body-figures">.*class="note".*<div class="chart-box fill">/);
+  for (const c of cards) expect(c).toMatch(/<div class="body-figures">.*class="kpi".*<div class="chart-box fill">/);
   const columns = [...css.matchAll(/\.body-grid \{([^}]*)\}/g)].flatMap((m) => m[1]?.match(/grid-template-columns: [^;]+/g) ?? []);
   expect(columns).toEqual(['grid-template-columns: minmax(0, 1fr)']);
   expect(render({ ranges: RANGES, measures: [] }, 'kg').html).not.toContain('body-grid');

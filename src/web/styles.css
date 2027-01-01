@@ -772,18 +772,29 @@ button:disabled {
   }
 }
 
+/* Beside the figures, Fresh, Recovering and Fatigued split the card's height in equal parts; a group
+   whose tags need more keeps their size. */
 @media (min-width: 1240px) and (max-height: 1449px) {
   .page.wide .muscle-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
+    align-items: stretch;
     gap: 16px;
+  }
+
+  .page.wide .muscle-levels {
+    align-self: stretch;
+  }
+
+  .page.wide .muscle-level {
+    flex: 1 1 0;
   }
 }
 
 @media (min-width: 1240px) {
   /* Slim tags: however the twelve muscles fall into the levels, all marked estimate but one, the card
-     needs at most 385 px at 1440 wide, and its row has 396 px at 1440x900. */
+     needed at most 385 px at 1440 wide with a note under its title, which it no longer has, and its row
+     has 396 px at 1440x900. */
   .page.wide .muscle-tags {
     gap: 4px;
   }
@@ -1591,8 +1602,8 @@ button:disabled {
   min-width: 0;
 }
 
-/* The title over the grid, with the workout totals beside both on a computer, their label level
-   with the title; between the two when the card is narrower, in two columns on a phone. The DOM order
+/* The title over the grid, with the workout totals beside both on a computer, their top level with
+   the title; between the two when the card is narrower, in two columns on a phone. The DOM order
    stays grid first. */
 .heatmap-body {
   position: relative;
@@ -1617,7 +1628,7 @@ button:disabled {
 
 .heatmap-side .kpi-tiles {
   list-style: none;
-  margin: 8px 0 0;
+  margin: 0;
   padding: 0;
   display: grid;
   /* Capped, so a long per-source line wraps rather than taking the grid's width. */

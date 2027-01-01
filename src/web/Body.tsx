@@ -22,14 +22,6 @@ function changeLine(m: BodyMeasure, range: CardRange): string {
   return formatChange(change, changeSuffix(range, against), m.changeUnit);
 }
 
-function summary(m: BodyMeasure, points: { value: number }[], range: CardRange, unit: string): string {
-  if (points.length === 0) return '';
-  const values = points.map((p) => p.value);
-  const count = `${points.length} ${points.length === 1 ? 'reading' : 'readings'}`;
-  const span = `${Math.min(...values).toFixed(1)}–${Math.max(...values).toFixed(1)} ${unit}`;
-  return `${count} · ${span} · ${changeLine(m, range)}`;
-}
-
 type Points = { day: string; value: number }[];
 
 /** One measure's card. `shown` are its readings in the range, in the person's units. */
@@ -62,7 +54,6 @@ function MeasureCard({
           </p>
           <p className={changeTone(m.change[range.id].change, m.tone)}>{changeLine(m, range)}</p>
         </div>
-        <p className="note">{summary(m, shown, range, unit)}</p>
       </div>
       <TrendChart
         lines={[{ key: m.id, label: m.label, tone: seriesTone(0), points: shown }]}

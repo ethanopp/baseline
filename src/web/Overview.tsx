@@ -3,7 +3,6 @@ import type { ActivityYear } from '../server/analytics/activity';
 import type { KpiFigures, KpiSection } from '../server/analytics/overview';
 import type { RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
-import { periodLabel } from './DateFilter';
 import { Heatmap } from './Heatmap';
 import { KpiBar, KpiTiles } from './KpiBar';
 
@@ -34,12 +33,7 @@ export function ActivityCard({
 }) {
   const chosen = kpis.ranges.find((r) => r.id === range);
   const near = kpis.sections[range].find((s) => s.id === ACTIVITY_SECTION);
-  const figures = chosen && near && (
-    <div className="heatmap-figures">
-      <h3 className="label">{periodLabel(chosen)}</h3>
-      <KpiTiles tiles={near.tiles} range={chosen} units={units} />
-    </div>
-  );
+  const figures = chosen && near && <KpiTiles tiles={near.tiles} range={chosen} units={units} />;
   return <Heatmap activity={activity} figures={figures} onOpenDay={onOpenDay} />;
 }
 
