@@ -45,6 +45,14 @@ const MOVEMENTS = Array.from({ length: 40 }, (_, i) => ({
   startKg: 20 + i,
 }));
 
+/** Movement `i`'s reps in reserve on lift `d`: mostly easy (4-5), every zone in turn (0-5), or mostly max (0). */
+const reserveOf = (i: number, d: number): number => {
+  const k = i + d;
+  if (i % 3 === 1) return k % 6;
+  if (k % 5 === 0) return 2;
+  return i % 3 === 0 ? 4 + (k % 2) : 0;
+};
+
 const LOWER: readonly MuscleId[] = ['quads', 'glutes', 'hamstrings', 'calves'];
 const CORE: readonly MuscleId[] = ['abs', 'obliques'];
 const regionOf = (m: MuscleId): Region => (LOWER.includes(m) ? 'lower' : CORE.includes(m) ? 'core' : 'upper');
@@ -122,7 +130,8 @@ function seed(db: Database): void {
         return { movementId: m.id, startedAt, weightKg, volumeKg: weightKg * 10, reps: 10, oneRepMaxKg: weightKg * 1.3, durationS };
       }),
     );
-    // As Tonal sends it, with each set's reps in reserve, so the movement rows show effort.
+    // As Tonal sends it, with each set's reps in reserve, so the movement rows show effort: every third
+    // movement mostly easy, the next across every zone and the next mostly max, so each tag occurs.
     upsertRaw(db, {
       source: 'tonal',
       kind: 'workout_activity',
@@ -131,7 +140,7 @@ function seed(db: Database): void {
         id: vendorId,
         beginTime: startedAt,
         totalDuration: 2700,
-        workoutSetActivity: MOVEMENTS.map((m, i) => ({ movementId: m.id, repCount: 10, repsInReserve: (i + d) % 6 })),
+        workoutSetActivity: MOVEMENTS.map((m, i) => ({ movementId: m.id, repCount: 10, repsInReserve: reserveOf(i, d) })),
       },
       fetchedAt: NOW,
     });
