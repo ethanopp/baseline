@@ -37,7 +37,8 @@
 // the button, hides a refused sign-in's error (in it, or on the page once the person has gone Back from
 // Settings) or keeps its password, or Disconnect does not close it
 // and leave the row "Not connected"; or when, on Settings or in its open source dialog at those sizes, the
-// action buttons are not all one height or a form's buttons do not sit side by side; or when, on any page or Settings at
+// action buttons are not all one height or a form's buttons do not sit side by side, or a heart rate
+// the server refuses stays in the form; or when, on any page or Settings at
 // 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the label of
 // the totals beside the heatmap is not level with its title, a trend or line chart has no dates under it, or dates that
 // overlap or leave it (at the default range or All time), or the date filter is not at the right of the
@@ -872,6 +873,27 @@ async function main(): Promise<number> {
       // "since first reading" and the all-time totals are the widest text the figures have.
       report(`${name} All time`, await shot(`${width}x${height}-all-time`), mobile ? 'width' : 'height');
     }
+  }
+
+  // A heart rate the server refuses (a birthday in the future) leaves the form showing what it holds.
+  {
+    const name = 'Settings refused heart rate';
+    await open('settings', ONE_SCREEN.width, ONE_SCREEN.height, false, serve('refused', seedOverview));
+    const form = `(() => ({ kind: document.querySelector('input[name="max-hr-kind"]:checked')?.value, bpm: document.querySelector('#max-hr-bpm')?.value ?? '', date: document.querySelector('#max-hr-birthday')?.value ?? '' }))()`;
+    const held = await page.evaluate<{ kind: string; bpm: string; date: string }>(form);
+    await page.evaluate(`document.querySelector('input[name="max-hr-kind"][value="birthday"]').click()`);
+    await until(page, 'the birthday field', `!!document.querySelector('#max-hr-birthday')`);
+    await page.evaluate(`(() => {
+      const el = document.querySelector('#max-hr-birthday');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '2999-01-01');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.form.requestSubmit();
+    })()`);
+    await until(page, 'the refusal', `[...document.querySelectorAll('[role="alert"]')].some((el) => el.textContent.includes('not saved'))`);
+    await Bun.sleep(200);
+    const after = await page.evaluate<{ kind: string; bpm: string; date: string }>(form);
+    lines.push(`${name.padEnd(30)} held ${JSON.stringify(held)}, after refusing 2999-01-01 shows ${JSON.stringify(after)}`);
+    if (JSON.stringify(after) !== JSON.stringify(held)) failures.push(`${name}: after a refused save the form shows ${JSON.stringify(after)}, not the saved ${JSON.stringify(held)}`);
   }
 
   // A list that scrolls in its card keeps its place behind a workout's sheet, as the page does.

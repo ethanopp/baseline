@@ -43,22 +43,22 @@ export function WorkoutTypesSetting({ kinds, settings, saving, onSave }: Props) 
           ))}
         </fieldset>
       )}
-      <MinLength
-        key={settings.minWorkoutMinutes}
-        saved={settings.minWorkoutMinutes}
-        saving={saving}
-        onSave={(minWorkoutMinutes) => onSave({ minWorkoutMinutes })}
-      />
+      <MinLength saved={settings.minWorkoutMinutes} saving={saving} onSave={(minWorkoutMinutes) => onSave({ minWorkoutMinutes })} />
     </section>
   );
 }
 
 /**
- * The minimum workout length; shorter records appear nowhere. The server checks the value. Keyed on
- * the saved length, so after a save, or a failed one, the field shows what the server has.
+ * The minimum workout length; shorter records appear nowhere. The server checks the value. Once a
+ * save is answered the field shows what the server holds, never a refused value.
  */
 function MinLength({ saved, saving, onSave }: { saved: number; saving: boolean; onSave: (minutes: number) => void }) {
   const [minutes, setMinutes] = useState(String(saved));
+  const [wasSaving, setWasSaving] = useState(saving);
+  if (saving !== wasSaving) {
+    setWasSaving(saving);
+    if (!saving) setMinutes(String(saved));
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault();
     onSave(Number(minutes));

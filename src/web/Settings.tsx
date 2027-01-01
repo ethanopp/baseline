@@ -185,21 +185,13 @@ type PreferencesProps = {
   onMaxHeartRate: (value: MaxHeartRate | null) => void;
 };
 
-/**
- * How figures are shown and worked out: the units and the heart rate, in one card. The heart rate form
- * is keyed on what the server saved, so after a save, or a failed one, it shows the saved value again.
- */
+/** How figures are shown and worked out: the units and the heart rate, in one card. */
 export function Preferences({ settings, saving, onUnits, onMaxHeartRate }: PreferencesProps) {
   return (
     <section className="card preferences">
       <h2 className="label">Preferences</h2>
       <UnitsSetting units={settings.units} saving={saving} onChoose={onUnits} />
-      <HeartRateSetting
-        key={JSON.stringify(settings.maxHeartRate)}
-        value={settings.maxHeartRate}
-        saving={saving}
-        onSave={onMaxHeartRate}
-      />
+      <HeartRateSetting value={settings.maxHeartRate} saving={saving} onSave={onMaxHeartRate} />
     </section>
   );
 }
