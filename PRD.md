@@ -383,8 +383,8 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 **Multi-line charts: a dot on every line and a colour key in the tooltip**
 
-- [ ] Hovering or tapping a chart with several lines shows a circle on every line with a value that day, not only one.
-- [ ] Each row of its tooltip carries the colour of its line.
+- [x] Hovering or tapping a chart with several lines shows a circle on every line with a value that day, not only one.
+- [x] Each row of its tooltip carries the colour of its line.
 
 **Strength Muscles card: fill its height, show changes, mark previous time and explain the marks**
 

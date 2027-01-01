@@ -12,10 +12,17 @@ import { nearestIndex } from './chart';
 
 /**
  * One point a chart can show the values of: where it is, in the chart's pixels (its viewBox is its
- * measured size, so these are CSS px from the chart's top left), and what it says. An `empty` point is
- * a day the chart has no value for: there is nothing at its `y` to ring.
+ * measured size, so these are CSS px from the chart's top left), and what it says. The tip sits at `y`.
+ * `rings` is the y of each value that day, one ring each; without it the ring goes on `y`. An `empty`
+ * point is a day the chart has no value for: it is ringed nowhere.
  */
-export type TipPoint = { x: number; y: number; title: string; lines: string[]; empty?: boolean };
+export type TipPoint = { x: number; y: number; title: string; lines: TipLine[]; rings?: number[]; empty?: boolean };
+
+/** A row of a tip: plain text, or text keyed to a chart line, `tone` being that line's `seriesTone` class. */
+export type TipLine = string | { text: string; tone: string };
+
+/** A row's text. */
+export const tipText = (l: TipLine) => (typeof l === 'string' ? l : l.text);
 
 /** The point that shows its values, and the chart it was chosen on (its `useId`). */
 export type ChosenTip = { index: number; by: string } | null;
@@ -24,7 +31,7 @@ export type TipState = [ChosenTip, Dispatch<SetStateAction<ChosenTip>>];
 
 /** A point's text on one line, as a screen reader hears it: "Jun 1: 72 kg". */
 export const tipLabel = (p: Pick<TipPoint, 'title' | 'lines'>) =>
-  p.lines.length > 0 ? `${p.title}: ${p.lines.join(', ')}` : p.title;
+  p.lines.length > 0 ? `${p.title}: ${p.lines.map(tipText).join(', ')}` : p.title;
 
 /**
  * Which of a chart's points shows its values: the one nearest the pointer as it moves, a tap on a
@@ -141,7 +148,14 @@ export function ChartTip({ point, width, follows = false }: { point: TipPoint | 
           <span className="chart-tip-title">{point.title}</span>
           {point.lines.map((l, i) => (
             // Lines can repeat (two series at one value); their order is fixed.
-            <span key={i}>{l}</span>
+            typeof l === 'string' ? (
+              <span key={i}>{l}</span>
+            ) : (
+              <span key={i} className="chart-tip-row">
+                <span className={`series-dot ${l.tone}`} aria-hidden="true" />
+                {l.text}
+              </span>
+            )
           ))}
         </>
       )}
@@ -149,13 +163,13 @@ export function ChartTip({ point, width, follows = false }: { point: TipPoint | 
   );
 }
 
-/** The chart-side mark of the chosen point: a faint line down the chart and a ring on the point (no ring where it has no value). */
+/** The chart-side mark of the chosen point: a faint line down the chart and a ring on each value (none where it has no value). */
 export function ChartGuide({ point, height }: { point: TipPoint | null; height: number }) {
   if (!point) return null;
   return (
     <g className="chart-guide" aria-hidden="true">
       <line x1={point.x} x2={point.x} y1={0} y2={height} />
-      {!point.empty && <circle cx={point.x} cy={point.y} r={5} />}
+      {!point.empty && (point.rings ?? [point.y]).map((cy, i) => <circle key={i} cx={point.x} cy={cy} r={5} />)}
     </g>
   );
 }
