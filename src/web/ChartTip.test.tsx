@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToString } from 'react-dom/server';
-import { ChartGuide, ChartTip, type ChosenTip, tipLabel, type TipState, useChartTip } from './ChartTip';
+import { ChartGuide, ChartTip, type ChosenTip, tipLabel, type TipPoint, type TipState, useChartTip } from './ChartTip';
 import { nearestIndex, seriesTone } from './chart';
 import { type ChartLine, trendTips } from './TrendChart';
 
@@ -21,15 +21,21 @@ describe('trend chart tips', () => {
   const x = (day: string) => Number(day.slice(-2));
   const y = (v: number) => 100 - v;
 
-  test('one tip per day any line has, oldest first, naming each line that has a reading that day', () => {
+  test("one tip per day any line has, oldest first, naming each line that has a reading that day in its line's colour", () => {
     const tips = trendTips([a, b], x, y, (n) => `${n}%`);
     expect(tips.map((t) => [t.x, t.title, t.lines])).toEqual([
-      [1, 'Jun 1', ['Run 5%']],
-      [8, 'Jun 8', ['Run 7%', 'Ride 3%']],
-      [15, 'Jun 15', ['Ride 4%']],
+      [1, 'Jun 1', [{ text: 'Run 5%', tone: 'tone-1' }]],
+      [8, 'Jun 8', [{ text: 'Run 7%', tone: 'tone-1' }, { text: 'Ride 3%', tone: 'tone-2' }]],
+      [15, 'Jun 15', [{ text: 'Ride 4%', tone: 'tone-2' }]],
     ]);
-    // Placed at the day's highest point.
+    // Placed at the day's highest point, with a ring on each line's value.
     expect(tips[1]?.y).toBe(93);
+    expect(tips[1]?.rings).toEqual([93, 97]);
+  });
+
+  test('a shared day no line has says so and is ringed nowhere', () => {
+    const tips = trendTips([a, b], x, y, (n) => `${n}%`, ['2026-06-01', '2026-06-04'], 50);
+    expect(tips[1]).toEqual({ x: 4, y: 50, title: 'Jun 4', lines: ['No reading'], empty: true });
   });
 
   test('a lone line says just its value', () => {
@@ -50,6 +56,13 @@ describe('trend chart tips', () => {
     expect(html).not.toContain('hidden');
     expect(renderToString(<ChartTip point={null} width={300} />)).toContain('hidden=""');
     expect(tipLabel({ title: 'Jun 8', lines: ['Run 7%', 'Ride 3%'] })).toBe('Jun 8: Run 7%, Ride 3%');
+  });
+
+  test("a row keyed to a line starts with a dot in its line's colour, and reads the same", () => {
+    const lines = [{ text: 'Run 7%', tone: 'tone-1' }, { text: 'Ride 3%', tone: 'tone-2' }];
+    const html = renderToString(<ChartTip point={{ x: 40, y: 20, title: 'Jun 8', lines }} width={300} />);
+    expect(html).toContain('<span class="series-dot tone-2" aria-hidden="true"></span>Ride 3%');
+    expect(tipLabel({ title: 'Jun 8', lines })).toBe('Jun 8: Run 7%, Ride 3%');
   });
 });
 
@@ -127,5 +140,13 @@ describe('a chosen point shared by two charts', () => {
     expect(guide(false)).toContain('<circle');
     expect(guide(true)).toContain('<line');
     expect(guide(true)).not.toContain('<circle');
+  });
+
+  test('a ring on each value the point has, none on an empty day', () => {
+    const circles = (point: TipPoint) => renderToString(<svg><ChartGuide point={point} height={100} /></svg>).match(/<circle/g)?.length ?? 0;
+    const point = { x: 5, y: 20, title: 'Jun 8', lines: [], rings: [20, 40, 60] };
+    expect(circles(point)).toBe(3);
+    expect(circles({ ...point, empty: true })).toBe(0);
+    expect(circles({ ...point, rings: undefined })).toBe(1);
   });
 });
