@@ -1777,6 +1777,7 @@ button:disabled {
 }
 
 .series-dot {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -1788,7 +1789,7 @@ button:disabled {
   opacity: 0.35;
 }
 
-/* A chart series' colour; its line, dot, fill and pill dot draw in currentColor. */
+/* A chart series' colour; its line, dot, fill, pill dot and tip key dot draw in currentColor. */
 .tone-1 {
   color: var(--series-1);
 }
@@ -2416,6 +2417,13 @@ button:disabled {
 
 .chart-tip[hidden] {
   display: none;
+}
+
+/* A tip row keyed to its line: the line's dot, then the text. */
+.chart-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .chart-tip-title {
