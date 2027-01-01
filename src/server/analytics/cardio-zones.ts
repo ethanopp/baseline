@@ -1,6 +1,6 @@
 import { localDate } from '../db';
 import type { MaxHeartRate } from '../settings';
-import { maxHrOn } from './muscles';
+import { AGE_MAX_HR_TANAKA, maxHrOn } from './muscles';
 
 /**
  * The heart rate zones (the Cardio page's Heart rate zones card and a workout's sheet) and how long each heart-rate sample
@@ -9,17 +9,27 @@ import { maxHrOn } from './muscles';
  */
 
 /**
- * The five heart-rate zones, each by its lower bound, a fraction of max heart rate (inclusive:
- * exactly 65% is the second zone, exactly 95% the fifth), the bounds Peloton publishes
- * (https://www.onepeloton.com/blog/strive-score). The one table of zone bounds.
+ * Oura's six heart-rate zones, 0 to 5, each by its lower bound in whole percent of max heart rate.
+ * A bound is rounded down to whole bpm (`zoneBounds`) and inclusive: at max 183, 91 bpm is zone 1.
+ * The one table of zone bounds.
  */
-export const CARDIO_ZONES = [
-  { from: 0 },
-  { from: 0.65 },
-  { from: 0.75 },
-  { from: 0.85 },
-  { from: 0.95 },
-] as const;
+export const CARDIO_ZONES = [{ from: 0 }, { from: 50 }, { from: 60 }, { from: 70 }, { from: 80 }, { from: 90 }] as const;
+
+/**
+ * Max heart rate for the zones on `day`: as set, or AGE_MAX_HR_TANAKA from age that day rounded down
+ * to whole bpm, as Oura's app does; null with neither.
+ */
+export function zoneMaxHrOn(setting: MaxHeartRate | null, day: string): number | null {
+  return maxHrOn(setting, day, (age) => Math.floor(AGE_MAX_HR_TANAKA.base - AGE_MAX_HR_TANAKA.perYear * age));
+}
+
+/**
+ * Each CARDIO_ZONES entry's lower bound in bpm, rounded down. Worked in whole numbers on purpose:
+ * 70% of 170 is 119, where Math.floor(170 * 0.7) gives 118.
+ */
+export function zoneBounds(maxHr: number): number[] {
+  return CARDIO_ZONES.map((z) => Math.floor((maxHr * z.from) / 100));
+}
 
 /**
  * The longest time one heart-rate sample stands for, in seconds; a longer gap to the next sample is
@@ -30,12 +40,11 @@ export const HR_SAMPLE_MAX_S = 60;
 
 type Series = readonly (readonly [number, number])[];
 
-/** The index in CARDIO_ZONES of the highest zone whose lower bound `bpm` reaches. */
-export function zoneOf(bpm: number, maxHr: number): number {
-  const share = bpm / maxHr;
+/** The index of the highest zone whose lower bound (`zoneBounds`) `bpm` reaches. */
+export function zoneOf(bpm: number, bounds: readonly number[]): number {
   let zone = 0;
-  CARDIO_ZONES.forEach((z, i) => {
-    if (share >= z.from) zone = i;
+  bounds.forEach((from, i) => {
+    if (bpm >= from) zone = i;
   });
   return zone;
 }
@@ -54,10 +63,11 @@ export function sampleSeconds(series: Series, durationS: number | null): number[
 
 /** Seconds in each CARDIO_ZONES entry, in its order, from the samples (`sampleSeconds`). */
 export function timeInZones(series: Series, durationS: number | null, maxHr: number): number[] {
-  const zones = CARDIO_ZONES.map(() => 0);
+  const bounds = zoneBounds(maxHr);
+  const zones = bounds.map(() => 0);
   const seconds = sampleSeconds(series, durationS);
   series.forEach(([, bpm], i) => {
-    const z = zoneOf(bpm, maxHr);
+    const z = zoneOf(bpm, bounds);
     zones[z] = (zones[z] ?? 0) + (seconds[i] ?? 0);
   });
   return zones;
@@ -65,7 +75,10 @@ export function timeInZones(series: Series, durationS: number | null, maxHr: num
 
 /** Workout time split into the heart rate zones: one workout's (`workoutZones`) or several added up. */
 export type ZoneTime = {
-  /** Seconds in each CARDIO_ZONES entry, in its order, with its lower bound; null when no max heart rate is set. */
+  /**
+   * Seconds in each CARDIO_ZONES entry, in its order, with its lower bound in bpm (`zoneBounds`;
+   * zone 0's is 0, and the next zone's `from` − 1 is a zone's top); null when no max heart rate is set.
+   */
   zones: { from: number; seconds: number }[] | null;
   /** Workout time no heart-rate sample covers: a workout without samples, and what samples leave uncovered. */
   noHeartRateS: number;
@@ -74,7 +87,7 @@ export type ZoneTime = {
 };
 
 /**
- * One workout's time in each zone (`timeInZones`) against the max heart rate of its day (`maxHrOn`).
+ * One workout's time in each zone (`timeInZones`) against the zones' max heart rate of its day (`zoneMaxHrOn`).
  * Its duration its samples do not cover, all of it when it has none, is time without heart rate; a
  * workout with neither duration nor samples adds nothing. Without a max heart rate no sample can be
  * placed in a zone, so only a workout without samples counts, as time without heart rate.
@@ -85,7 +98,7 @@ export function workoutZones(
 ): ZoneTime {
   const series = w.hrSeries ?? [];
   const durationS = w.durationS ?? 0;
-  const maxHr = maxHrOn(maxHeartRate, localDate(new Date(w.startedAt)));
+  const maxHr = zoneMaxHrOn(maxHeartRate, localDate(new Date(w.startedAt)));
   if (maxHr === null) {
     const noHeartRateS = series.length > 0 ? 0 : durationS;
     return { zones: null, noHeartRateS, totalS: noHeartRateS };
@@ -93,5 +106,6 @@ export function workoutZones(
   const seconds = timeInZones(series, w.durationS, maxHr);
   const zonedS = seconds.reduce((a, b) => a + b, 0);
   const noHeartRateS = Math.max(0, durationS - zonedS);
-  return { zones: CARDIO_ZONES.map((z, i) => ({ from: z.from, seconds: seconds[i] ?? 0 })), noHeartRateS, totalS: zonedS + noHeartRateS };
+  const zones = zoneBounds(maxHr).map((from, i) => ({ from, seconds: seconds[i] ?? 0 }));
+  return { zones, noHeartRateS, totalS: zonedS + noHeartRateS };
 }

@@ -2152,11 +2152,13 @@ button.muscle-measure:focus-visible {
   background: var(--amber);
 }
 
-/* Heart rate zones: a row per zone, its name, bar, minutes and share on one line; the bar in the
-   accent's blues, dim to bright as the zone rises (never amber). */
+/* Heart rate zones: a row per zone, its name and bpm range, bar, minutes and share on one line; the
+   rows share the list's columns (subgrid), so the bars start together however long a range reads. The
+   bar in the accent's blues, dim to bright as the zone rises (never amber). */
 .cardio-zones {
   display: grid;
-  gap: 8px;
+  grid-template-columns: max-content minmax(2rem, 1fr) auto auto;
+  gap: 8px 10px;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -2165,9 +2167,9 @@ button.muscle-measure:focus-visible {
 
 .cardio-zone {
   display: grid;
-  grid-template-columns: 6rem minmax(2rem, 1fr) auto auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 4px 10px;
   min-width: 0;
 }
 
@@ -2188,6 +2190,7 @@ button.muscle-measure:focus-visible {
 .cardio-zone-time,
 .cardio-zone-share {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .cardio-zone-track {
@@ -2206,18 +2209,21 @@ button.muscle-measure:focus-visible {
 }
 
 .cardio-zone-bar.zone-0 {
-  background: color-mix(in srgb, var(--accent) 35%, var(--card));
+  background: color-mix(in srgb, var(--accent) 30%, var(--card));
 }
 .cardio-zone-bar.zone-1 {
-  background: color-mix(in srgb, var(--accent) 55%, var(--card));
+  background: color-mix(in srgb, var(--accent) 45%, var(--card));
 }
 .cardio-zone-bar.zone-2 {
-  background: color-mix(in srgb, var(--accent) 75%, var(--card));
+  background: color-mix(in srgb, var(--accent) 60%, var(--card));
 }
 .cardio-zone-bar.zone-3 {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 80%, var(--card));
 }
 .cardio-zone-bar.zone-4 {
+  background: var(--accent);
+}
+.cardio-zone-bar.zone-5 {
   background: color-mix(in srgb, var(--accent) 100%, white 25%);
 }
 

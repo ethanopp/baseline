@@ -45,7 +45,7 @@
 // overlap or leave it (at the default range or All time), or the date filter is not at the right of the
 // tab row (under it on a phone), makes that row taller, or shows on a page where nothing follows it, or Cardio's type
 // filter is not beside it (above it on a phone); or when
-// a ride's sheet, at 1440x900, 2000x1650 or 390 px, does not show its five heart rate zones, or it or
+// a ride's sheet, at 1440x900, 2000x1650 or 390 px, does not show its six heart rate zones, or it or
 // the page scrolls sideways; or when, at 390x844, any page's own tab is not wholly in view in the tab bar
 // once the page has opened (which must not scroll the page or move the focus), Workout History's after a
 // reload or a change of address, the Overview's after going Back, or Body's when tabs before it come
@@ -1233,7 +1233,7 @@ async function main(): Promise<number> {
       };
     })()`);
     lines.push(`${`Peloton sheet ${size}`.padEnd(30)} ${sheet.zones} heart rate zones, ${sheet.over} px wider than its window`);
-    if (sheet.zones !== 5) failures.push(`Peloton sheet ${size}: shows ${sheet.zones} heart rate zones, not 5`);
+    if (sheet.zones !== 6) failures.push(`Peloton sheet ${size}: shows ${sheet.zones} heart rate zones, not 6`);
     if (sheet.over > 0) failures.push(`Peloton sheet ${size}: scrolls sideways by ${sheet.over} px`);
   }
 

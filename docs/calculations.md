@@ -314,19 +314,22 @@ The distance of your cardio workouts added up from January 1 to today, beside la
 
 ### Heart rate zones
 
-Time spent in five zones, by share of max heart rate:
+Time spent in six zones, 0 to 5, as Oura's app shows them. Each zone starts at a share of max heart rate, rounded down to a whole bpm, and includes that bpm:
 
-| Zone | Share of max heart rate |
+| Zone | Starts at |
 | --- | --- |
-| 1 | Under 65% |
-| 2 | 65% to under 75% |
-| 3 | 75% to under 85% |
-| 4 | 85% to under 95% |
-| 5 | 95% or more |
+| 0 | Below zone 1 |
+| 1 | 50% of max heart rate |
+| 2 | 60% |
+| 3 | 70% |
+| 4 | 80% |
+| 5 | 90% |
 
-*Origin: Vendor, [Peloton's published zones](https://www.onepeloton.com/blog/strive-score).*
+*Origin: Vendor, Oura's heart rate zones, checked against Oura's app at ages 20, 35, 50 and 70.*
 
-- **Max heart rate** is the number in Settings. With a birthday instead, it is 220 minus your age on the day of the workout. That is approximate, and it is **not** the formula the effort score uses. *Origin: Published, the older formula discussed by [Tanaka and others, 2001](https://pubmed.ncbi.nlm.nih.gov/11153730/).*
+- **Max heart rate** is the number in Settings. With a birthday instead, it is 208 − 0.7 × your age in whole years on the day of the workout, rounded down to a whole bpm. This is the effort score's formula, rounded. *Origin: Published, [Tanaka and others, 2001](https://pubmed.ncbi.nlm.nih.gov/11153730/).*
+- **An example.** At 35, max heart rate is 208 − 24.5 = 183.5, so 183. Zone 1 starts at 91 bpm (50% is 91.5), zone 2 at 109, zone 3 at 128, zone 4 at 146 and zone 5 at 164. Under 91 bpm is zone 0.
+- **Each zone's bpm range** is shown beside it. On the card they are today's. Each workout's time is still placed by the zones of its own day, so over a range that spans a birthday, a zone's time can come from slightly different bpm. A workout's own zones show the ranges for its day.
 - **Each sample** counts until the next one, at most 60 seconds, as for effort. *Origin: Draft.*
 - **Workouts without heart rate of their own** use Oura's samples from through the day, as for effort.
 - **"Without heart rate"** is the workout time that no sample covers: a whole workout without samples, the time before the first sample, and long gaps between samples.
@@ -493,7 +496,7 @@ Workouts shorter than this, from start to end, are [ignored](#records-that-are-i
 
 ### Max heart rate or birthday
 
-You can enter your max heart rate (100 to 230) or your birthday. A number is used as it is everywhere. A birthday gives your age in whole years on the day of each workout, and then two different formulas apply: [208 − 0.7 × age for effort, and 220 − age for zones and muscle load](#rules-that-look-alike).
+You can enter your max heart rate (100 to 230) or your birthday. A number is used as it is everywhere. A birthday gives your age in whole years on the day of each workout, and then different formulas apply: [208 − 0.7 × age for effort, the same rounded down to whole bpm for zones, and 220 − age for muscle load](#rules-that-look-alike).
 
 With neither, there are no heart rate zones, cardio gets no effort score, and strength effort is estimated from length.
 
@@ -534,8 +537,8 @@ Some figures sound the same but follow different rules:
 
 | What | Here | There |
 | --- | --- | --- |
-| Max heart rate from a birthday | Effort score: 208 − 0.7 × age | Heart rate zones and muscle load: 220 − age |
-| Heart rate bands | Heart rate zones: 65, 75, 85 and 95% of max | Muscle load: 50, 60, 70, 80 and 90% of max |
+| Max heart rate from a birthday | Effort score: 208 − 0.7 × age; heart rate zones: the same, rounded down | Muscle load: 220 − age |
+| Heart rate bands | Heart rate zones: 50, 60, 70, 80 and 90% of max, rounded down to whole bpm | Muscle load: 50, 60, 70, 80 and 90% of max, not rounded |
 | Time a heart rate sample stands for | Effort and zones: until the next sample, at most 60 seconds | Muscle load: an equal share of the workout |
 | Heart rate borrowed from Oura's day | Effort and zones: yes | Muscle load: no |
 | Credit for a set's muscles | Strength page: the first muscle in full, the others half | Muscle load: a full set for each muscle |
