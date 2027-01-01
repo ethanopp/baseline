@@ -3,7 +3,7 @@
 - **One command checks everything:** `bun run check` runs type checks and every test. Every change keeps it green.
 - **Tests:** every behavior change comes with a test that fails without it. Tests are `*.test.ts` beside the code. No test calls a real vendor: each source has a fake adapter, including fakes that fail.
 - **Platforms:** Linux container (Docker) on a home server, for one user; the UI works in desktop and phone browsers. Commands, scripts and paths work in the Linux container, and CI runs the checks on Linux. Do not add other platforms.
-- **CI:** GitHub Actions runs `bun run check` on every pull request. It also builds the container image on every pull request and starts it as a smoke test, and publishes the image only on a merge to the main branch. Publishing never happens from a pull request, and no registry or vendor credentials are committed.
+- **CI:** GitHub Actions runs `bun run check` and `bun run fit` on every pull request. It also builds the container image on every pull request and starts it as a smoke test, and publishes the image only on a merge to the main branch. Publishing never happens from a pull request, and no registry or vendor credentials are committed.
 - **Dependencies:** add one only when it removes real work. Say why in the pull request.
 - **Data:** never commit `data/`. Schema changes are additive. Syncs are idempotent: running the same sync twice leaves the same rows.
 - **Failures are never silent:** a sync, save or load that fails shows the user an error and keeps what they had. Once data is saved the request succeeds even if a follow-up write (an event, a log row) fails; log that failure instead of reporting the save as failed, so a retry never duplicates data.
