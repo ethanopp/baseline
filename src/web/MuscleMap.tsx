@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Level } from '../server/analytics/muscle-load';
-import type { MuscleBasis, MuscleLoad, MuscleMap, ReadingSummary } from '../server/analytics/muscles';
+import type { MuscleBasis, MuscleLoad, MuscleMap } from '../server/analytics/muscles';
 import type { MuscleId } from '../server/muscles';
 import { BodyFigure } from './BodyFigure';
 import { ShowAllButton, useShortList } from './ShortList';
@@ -23,23 +23,7 @@ const workoutDay = (iso: string) => {
   return formatDay(`${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`);
 };
 
-/** A browser-local time as "Jun 8, 09:30". */
-const readTime = (iso: string) =>
-  `${workoutDay(iso)}, ${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
-
 const ESTIMATE = 'an estimate from the last four days of workouts';
-
-/** The card's one-line note: where its levels come from, as the server says. */
-function readingNote(reading: ReadingSummary | null): string {
-  if (!reading) return 'An estimate from the last four days of workouts.';
-  const s = reading.sourceLabel;
-  const read = reading.readAt ? `read ${readTime(reading.readAt)}` : '';
-  if (reading.levels === 'reading') return `From ${s}, ${read}.`;
-  if (reading.levels === 'mixed') return `From ${s}, ${read}. Muscles marked estimate have no ${s} reading and are ${ESTIMATE}.`;
-  if (reading.state === 'none') return `${s} gave no muscle readiness reading, so this is ${ESTIMATE}.`;
-  if (reading.state === 'stale') return `${s}'s reading, ${read}, is too old to use, so this is ${ESTIMATE}.`;
-  return `${s}'s reading, ${read}, has none of these muscles, so this is ${ESTIMATE}.`;
-}
 
 /**
  * The muscle load map: a front and a back figure with each muscle shaded by the level the server
@@ -68,7 +52,6 @@ export function MuscleMapCard({ data, initialMuscle }: { data: MuscleMap; initia
   return (
     <section className="card muscles" aria-label="Muscle load">
       <h2 className="label">Muscle load</h2>
-      <p className="note">{readingNote(reading)}</p>
       <div className="muscle-body">
         <div className="muscle-figures">
           <BodyFigure view="front" muscles={entries} picked={picked} onPick={pick} />
@@ -85,7 +68,7 @@ export function MuscleMapCard({ data, initialMuscle }: { data: MuscleMap; initia
                 ) : (
                   <div className="muscle-tags">
                     {muscles.map((m) => {
-                      // Marked only in a mixed map: otherwise the note already says where every level came from.
+                      // Marked only in a mixed map, where some muscles are read and some estimated.
                       const marked = reading?.levels === 'mixed' && m.levelFrom === 'estimate';
                       return (
                         <button

@@ -254,8 +254,8 @@ test('on the Overview the range changes the key figures, the totals and the effo
   const [month, all] = [page('30d'), page('all')];
   expect(month.figures).toContain('▲ 1% over 30 days');
   expect(all.figures).toContain('▲ 4% since first reading');
-  expect(month.totals).toMatch(/>Last 30 days<.*>1<.*▼ 4% vs prior 30d/);
-  expect(all.totals).toMatch(/>All time<.*>4</);
+  expect(month.totals).toMatch(/>Workouts<.*>1<.*▼ 4% vs prior 30d/);
+  expect(all.totals).toMatch(/>Workouts<.*>4</);
   expect([month.weeks, all.weeks]).toEqual([1, 2]);
   expect(month.heatmap).toContain('class="heatmap-grid"');
   expect(all.heatmap).toBe(month.heatmap);

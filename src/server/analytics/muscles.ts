@@ -67,14 +67,13 @@ export type MuscleLoad = {
  */
 export type LevelFrom = 'reading' | 'estimate';
 
-/** The card's account of the readiness reading; present only while the readiness source is connected. */
+/**
+ * Where the card's levels came from; present only while the readiness source is connected. A stale
+ * or missing reading leaves every level an estimate.
+ */
 export type ReadingSummary = {
   /** The readiness source's label, so the card never names it itself. */
   sourceLabel: string;
-  /** used: within READINESS_MAX_AGE_MS; stale: older; none: nothing stored (never read, refused or failed). */
-  state: 'used' | 'stale' | 'none';
-  /** When the source was asked; null when nothing is stored. */
-  readAt: string | null;
   /** reading: every muscle from the reading; estimate: none; mixed: some. */
   levels: 'reading' | 'estimate' | 'mixed';
 };
@@ -333,8 +332,6 @@ export function muscleLoad(input: LoadInput): MuscleMap {
     muscles,
     reading: input.readiness && {
       sourceLabel: sourceLabel(READINESS_SOURCE),
-      state: view ? (view.stale ? 'stale' : 'used') : 'none',
-      readAt: view?.readAt ?? null,
       levels: fromReading === muscles.length ? 'reading' : fromReading === 0 ? 'estimate' : 'mixed',
     },
   };

@@ -43,7 +43,7 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
   for (const t of [...(latest?.tiles ?? []), ...(totals?.tiles ?? [])]) {
     expect([t.id, t.value !== null, t.change !== null]).toEqual([t.id, true, true]);
   }
-  expect(muscleMap(db, CONNECTED, NOW)?.reading).toMatchObject({ state: 'used', levels: 'mixed' });
+  expect(muscleMap(db, CONNECTED, NOW)?.reading).toEqual({ sourceLabel: 'Tonal', levels: 'mixed' });
   expect(cardioEffort(db, CONNECTED, NOW)?.weeks.length).toBeGreaterThanOrEqual(12);
 
   const body = bodyPage(db, CONNECTED, NOW).measures;

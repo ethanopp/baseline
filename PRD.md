@@ -416,9 +416,9 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 **Overview: Activity and Muscle load**
 
-- [ ] The Activity card has no period label ("Last 90 days") beside its totals.
-- [ ] The Muscle load card has no "From Tonal, read ..." note, nor the line about estimated muscles.
-- [ ] Its fresh, recovering and fatigued groups share the card's full height.
+- [x] The Activity card has no period label ("Last 90 days") beside its totals.
+- [x] The Muscle load card has no "From Tonal, read ..." note, nor the line about estimated muscles.
+- [x] Its fresh, recovering and fatigued groups share the card's full height.
 
 **Muscle load and cardio effort: workouts open in the workout window**
 
@@ -440,11 +440,11 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 **Cardio fitness trend**
 
-- [ ] The Running, Walking and Cycling pills go; every line shows, and the tip names each with its colour (as with the other multi-line charts).
+- [x] The Running, Walking and Cycling pills go; every line shows, and the tip names each with its colour (as with the other multi-line charts).
 
 **Body**
 
-- [ ] No card on Body shows the "n readings · low–high · change" line.
+- [x] No card on Body shows the "n readings · low–high · change" line.
 
 **Settings**
 
