@@ -624,32 +624,9 @@ button:disabled {
   cursor: pointer;
 }
 
-.cardio-workouts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 
-.cardio-workouts li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
 
-.cardio-workout-icon {
-  display: flex;
-  color: var(--muted);
-}
 
-.cardio-workout-name {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 
 /* The distance card's years, each with its line's colour and its total. */
 .distance-years {
@@ -857,20 +834,7 @@ button:disabled {
   min-width: 0;
 }
 
-.muscle-workouts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 
-.muscle-workouts li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
 
 /* Workout History: rows wrap rather than widen, so nothing scrolls sideways at 390 px. */
 .workouts {

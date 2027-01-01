@@ -149,6 +149,18 @@ function Merge({
 
 /** One workout the sheet can page to: its merged id and name. */
 export type SheetPage = { id: string; name: string };
+/**
+ * The pages a card opens the sheet on: those of `workouts` that have a sheet (`opens`), earliest first
+ * (ties keep their order). The one rule for the heatmap's day, a muscle and a week.
+ */
+export function sheetPages(workouts: readonly { id: string; name: string; startedAt: string; opens: boolean }[]): SheetPage[] {
+  return workouts
+    .filter((w) => w.opens)
+    .map((w, i) => ({ w, i, t: Date.parse(w.startedAt) }))
+    .sort((a, b) => a.t - b.t || a.i - b.i)
+    .map(({ w }) => ({ id: w.id, name: w.name }));
+}
+
 /** Where the shown workout sits among the pages, and its neighbours (null at either end). */
 export type Pager = { at: number; total: number; prev: SheetPage | null; next: SheetPage | null };
 

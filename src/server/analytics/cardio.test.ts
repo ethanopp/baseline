@@ -96,6 +96,9 @@ function r6(n: number | null): number | null {
   return n === null ? null : Math.round(n * 1e6) / 1e6;
 }
 
+/** Every workout has a sheet. */
+const ALL = () => true;
+
 /** The charted week starting on `start`. */
 const weekOf = (weeks: EffortWeek[] | undefined, start: string) => weeks?.find((w) => w.start === start);
 
@@ -145,7 +148,7 @@ describe('weeklyEffort', () => {
     return out;
   }
   /** Seen on a Thursday, four days into the week in progress. */
-  const weeks = () => weeklyEffort(rows(), addDays(TODAY, 4));
+  const weeks = () => weeklyEffort(rows(), addDays(TODAY, 4), ALL);
 
   test('weeks run from the first scored workout to the one in progress, Sunday to Saturday', () => {
     const w = weeks();
@@ -184,25 +187,35 @@ describe('weeklyEffort', () => {
     const range = { low: 37.5, high: 102.5 };
     expect(weeks().at(-1)).toMatchObject({ start: TODAY, effort: 400, range, status: null, inProgress: true });
     // The same week, seen a week later.
-    const ended = weekOf(weeklyEffort(rows(), addDays(TODAY, 7)), TODAY);
+    const ended = weekOf(weeklyEffort(rows(), addDays(TODAY, 7), ALL), TODAY);
     expect(ended).toMatchObject({ effort: 400, range, status: 'above', inProgress: false });
   });
 
   test('on a Sunday the chart ends with the new week, at 0 until its first workout', () => {
     const before = rows().filter((r) => r.row.name !== 'Ride in progress');
-    const latest = weeklyEffort(before, TODAY).at(-1);
+    const latest = weeklyEffort(before, TODAY, ALL).at(-1);
     expect(latest).toMatchObject({ start: TODAY, effort: 0, workouts: [], status: null, inProgress: true });
     expect(latest?.range).not.toBeNull();
   });
 
+  test('each workout opens as the function passed in says', () => {
+    const last = weekOf(weeklyEffort(rows(), addDays(TODAY, 4), (id) => id.startsWith('tonal')), LAST);
+    expect(last?.workouts.map((w) => [w.source, w.opens])).toEqual([
+      ['tonal', true],
+      ['oura', false],
+      ['oura', false],
+      ['peloton', false],
+    ]);
+  });
+
   test('nothing scored: no weeks', () => {
-    expect(weeklyEffort([scored('oura', LAST, null)], TODAY)).toEqual([]);
-    expect(weeklyEffort([], TODAY)).toEqual([]);
+    expect(weeklyEffort([scored('oura', LAST, null)], TODAY, ALL)).toEqual([]);
+    expect(weeklyEffort([], TODAY, ALL)).toEqual([]);
   });
 
   test('every week since the first scored one, however old, and an old week keeps its usual range', () => {
     // Two years of weeks of 100, but for one of 300, 60 weeks ago.
-    const w = weeklyEffort(Array.from({ length: 105 }, (_, i) => scored('peloton', weeksAgo(104 - i), i === 44 ? 300 : 100)), TODAY);
+    const w = weeklyEffort(Array.from({ length: 105 }, (_, i) => scored('peloton', weeksAgo(104 - i), i === 44 ? 300 : 100)), TODAY, ALL);
     expect(w).toHaveLength(105);
     expect(w[0]).toMatchObject({ start: weeksAgo(104), effort: 100, range: null });
     expect(w[44]).toMatchObject({ start: weeksAgo(60), effort: 300, range: { low: 100, high: 100 }, status: 'above' });

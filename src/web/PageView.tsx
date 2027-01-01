@@ -19,7 +19,6 @@ import { CardioEffortCard } from './CardioEffort';
 import { CardioSignalsCard } from './CardioSignals';
 import { CardioStrip } from './CardioStrip';
 import { HeartRateZonesCard } from './CardioZones';
-import { dayPages } from './Heatmap';
 import { Loaded } from './Loaded';
 import { MovementsRow } from './Movements';
 import { MuscleMapCard } from './MuscleMap';
@@ -81,7 +80,7 @@ export function PageView({ id, range, cardioType, report }: Props) {
     case 'strength':
       return <StrengthPageView range={range} />;
     case 'cardio':
-      return <CardioView range={range} type={cardioType} />;
+      return <CardioView range={range} type={cardioType} report={report} />;
     case 'workouts':
       return <WorkoutsView range={range} report={report} />;
     default: {
@@ -99,56 +98,41 @@ function OverviewView({ range, report }: { range: RangeId; report: Report }) {
   const effort = useQuery(queries.cardioEffort);
   const sources = useQuery(queries.sources);
   const workout = useWorkoutSheet(report);
-  // The heatmap day whose workouts the open sheet pages through; its pages come from the live read.
-  const [day, setDay] = useState<string | null>(null);
-  const pagesOf = (d: string | null) => dayPages(activity.data?.days.find((x) => x.day === d));
 
   // Until the statuses arrive the cards load as usual; with none connected, the Overview points to Settings.
   if (sources.data && !sources.data.some((s) => s.connected)) return <NothingConnected />;
   return (
-    <OverviewLayout
-      kpis={
-        <Loaded label="Key figures" results={[kpis, settings]}>
-          {(k, s) => <KeyFigures kpis={k} range={range} units={s.units} />}
-        </Loaded>
-      }
-      activity={
-        <Loaded label="Activity" results={[activity, kpis, settings]}>
-          {(a, k, s) => (
-            <>
-              <ActivityCard
-                activity={a}
-                kpis={k}
-                range={range}
-                units={s.units}
-                onOpenDay={(d) => {
-                  const first = pagesOf(d)[0];
-                  if (!first) return;
-                  setDay(d);
-                  workout.open(first.id);
-                }}
-              />
-              {workout.sheet(s.units, pagesOf(day))}
-            </>
-          )}
-        </Loaded>
-      }
-      // A card the server says has nothing to show is absent, so the other fills the row.
-      soreness={
-        muscles.data !== null && (
-          <Loaded label="Muscle load" results={[muscles]}>
-            {(m) => m && <MuscleMapCard data={m} />}
+    <>
+      <OverviewLayout
+        kpis={
+          <Loaded label="Key figures" results={[kpis, settings]}>
+            {(k, s) => <KeyFigures kpis={k} range={range} units={s.units} />}
           </Loaded>
-        )
-      }
-      cardio={
-        effort.data !== null && (
-          <Loaded label="Cardio effort" results={[effort]}>
-            {(e) => e && <CardioEffortCard data={e} range={range} />}
+        }
+        activity={
+          <Loaded label="Activity" results={[activity, kpis, settings]}>
+            {(a, k, s) => <ActivityCard activity={a} kpis={k} range={range} units={s.units} onOpen={workout.openPages} />}
           </Loaded>
-        )
-      }
-    />
+        }
+        // A card the server says has nothing to show is absent, so the other fills the row.
+        soreness={
+          muscles.data !== null && (
+            <Loaded label="Muscle load" results={[muscles]}>
+              {(m) => m && <MuscleMapCard data={m} onOpen={workout.openPages} />}
+            </Loaded>
+          )
+        }
+        cardio={
+          effort.data !== null && (
+            <Loaded label="Cardio effort" results={[effort]}>
+              {(e) => e && <CardioEffortCard data={e} range={range} onOpen={workout.openPages} />}
+            </Loaded>
+          )
+        }
+      />
+      {/* Outside the layout, so a muscle or a week opens it even when the Activity card failed to load. */}
+      {settings.data && workout.sheet(settings.data.units)}
+    </>
   );
 }
 
@@ -209,54 +193,60 @@ function StrengthPageView({ range }: { range: RangeId }) {
  * the body signals are absent when they have nothing to show. The two rows of cards share the window's
  * height equally on a computer.
  */
-function CardioView({ range, type }: { range: RangeId; type: CardioFamily | null }) {
+function CardioView({ range, type, report }: { range: RangeId; type: CardioFamily | null; report: Report }) {
   const cardio = useQuery(queries.cardio(type));
   const signals = useQuery(queries.cardioSignals);
   const settings = useQuery(queries.settings);
   // While a type is chosen, the body signals say they are not narrowed by it.
   const narrowed = cardio.data !== undefined && cardio.data.filter.type !== null;
+  const workout = useWorkoutSheet(report);
   return (
-    <div className="cardio-page">
-      <Loaded label="Key figures" results={[cardio, settings]}>
-        {(c, s) => <CardioStrip data={c} range={range} units={s.units} />}
-      </Loaded>
-      <div className="cardio-row cardio-middle fill-height">
-        <Loaded label="Fitness trend" results={[cardio]}>
-          {(c) => <Cardio data={c} range={range} />}
+    <>
+      <div className="cardio-page">
+        <Loaded label="Key figures" results={[cardio, settings]}>
+          {(c, s) => <CardioStrip data={c} range={range} units={s.units} />}
         </Loaded>
-        {cardio.data?.effort !== null && (
-          <Loaded label="Cardio effort" results={[cardio]}>
-            {(c) => c.effort && <CardioEffortCard data={c.effort} range={range} />}
+        <div className="cardio-row cardio-middle fill-height">
+          <Loaded label="Fitness trend" results={[cardio]}>
+            {(c) => <Cardio data={c} range={range} />}
           </Loaded>
-        )}
-      </div>
-      <div className="cardio-row cardio-bottom fill-height">
-        <Loaded label="Distance this year" results={[cardio, settings]}>
-          {(c, s) => <DistanceCard years={c.distance} units={s.units} />}
-        </Loaded>
-        <Loaded label="Heart rate zones" results={[cardio]}>
-          {(c) => <HeartRateZonesCard data={c} range={range} />}
-        </Loaded>
-        {signals.data !== null && (
-          <Loaded label="Body signals" results={[signals]}>
-            {(s) => s && <CardioSignalsCard data={s} range={range} unfiltered={narrowed} />}
+          {cardio.data?.effort !== null && (
+            <Loaded label="Cardio effort" results={[cardio]}>
+              {(c) => c.effort && <CardioEffortCard data={c.effort} range={range} onOpen={workout.openPages} />}
+            </Loaded>
+          )}
+        </div>
+        <div className="cardio-row cardio-bottom fill-height">
+          <Loaded label="Distance this year" results={[cardio, settings]}>
+            {(c, s) => <DistanceCard years={c.distance} units={s.units} />}
           </Loaded>
-        )}
+          <Loaded label="Heart rate zones" results={[cardio]}>
+            {(c) => <HeartRateZonesCard data={c} range={range} />}
+          </Loaded>
+          {signals.data !== null && (
+            <Loaded label="Body signals" results={[signals]}>
+              {(s) => s && <CardioSignalsCard data={s} range={range} unfiltered={narrowed} />}
+            </Loaded>
+          )}
+        </div>
       </div>
-    </div>
+      {settings.data && workout.sheet(settings.data.units)}
+    </>
   );
 }
 
 /**
- * A workout's sheet, opened by id from any card (Workout History, the Overview's heatmap): `open`
- * loads it, and `sheet` renders it in the person's units (nothing when none is open), paging through
- * `pages` when the open workout is one of several. A split or merge chosen in it closes it and
- * re-reads the page's data, so the pages are read afresh; a refused one says why inside the sheet and
- * re-reads it, and one that no longer exists closes, the page saying so.
+ * A workout's sheet, opened from any card: `open` loads one workout (Workout History), and
+ * `openPages` opens the first of a card's pages (`sheetPages`: the heatmap's day, a muscle, a week)
+ * and pages through them; with no pages it opens nothing. `sheet` renders it in the person's units
+ * (nothing when none is open). The pages are the list as it was when opened. A split or merge chosen
+ * in it closes it and re-reads the page's data; a refused one says why inside the sheet and re-reads
+ * it, and one that no longer exists (opened, or paged to) closes, the page saying so.
  */
 function useWorkoutSheet(report: Report): {
   open: (id: string) => void;
-  sheet: (units: Units, pages?: readonly SheetPage[]) => ReactNode;
+  openPages: (pages: readonly SheetPage[]) => void;
+  sheet: (units: Units) => ReactNode;
 } {
   const client = useQueryClient();
   // The open workout's sheet, as the server sent it; null when none is open.
@@ -266,6 +256,8 @@ function useWorkoutSheet(report: Report): {
   const [sheetError, setSheetError] = useState<string | null>(null);
   // The arrow the open workout was paged to by, which takes focus in it; null when opened from a card.
   const [arrivedBy, setArrivedBy] = useState<'prev' | 'next' | null>(null);
+  // The pages the open sheet steps through; null when it was opened on one workout.
+  const [pages, setPages] = useState<readonly SheetPage[] | null>(null);
   const close = () => setSheet(null);
 
   const gone = { title: 'Could not load', message: 'That workout is no longer listed; the list has been re-read.' };
@@ -313,10 +305,18 @@ function useWorkoutSheet(report: Report): {
 
   return {
     open: (id) => {
+      setPages(null);
       setArrivedBy(null);
       void openWorkout(id);
     },
-    sheet: (units, pages) =>
+    openPages: (list) => {
+      const first = list[0];
+      if (!first) return;
+      setPages(list);
+      setArrivedBy(null);
+      void openWorkout(first.id);
+    },
+    sheet: (units) =>
       sheet && (
       <WorkoutSheet
         key={sheet.id}

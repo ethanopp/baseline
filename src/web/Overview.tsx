@@ -6,6 +6,7 @@ import type { Units } from '../server/settings';
 import { periodLabel } from './DateFilter';
 import { Heatmap } from './Heatmap';
 import { KpiBar, KpiTiles } from './KpiBar';
+import type { SheetPage } from './WorkoutSheet';
 
 /** The KPI section shown in the activity card, beside the heatmap it describes, not in the KPI bar. */
 const ACTIVITY_SECTION: KpiSection['id'] = 'totals';
@@ -24,13 +25,13 @@ export function ActivityCard({
   kpis,
   range,
   units,
-  onOpenDay,
+  onOpen,
 }: {
   activity: ActivityYear | null;
   kpis: KpiFigures;
   range: RangeId;
   units: Units;
-  onOpenDay?: (day: string) => void;
+  onOpen?: (pages: SheetPage[]) => void;
 }) {
   const chosen = kpis.ranges.find((r) => r.id === range);
   const near = kpis.sections[range].find((s) => s.id === ACTIVITY_SECTION);
@@ -40,7 +41,7 @@ export function ActivityCard({
       <KpiTiles tiles={near.tiles} range={chosen} units={units} />
     </div>
   );
-  return <Heatmap activity={activity} figures={figures} onOpenDay={onOpenDay} />;
+  return <Heatmap activity={activity} figures={figures} onOpen={onOpen} />;
 }
 
 /** What the Overview shows with no source connected: where to connect one. */
