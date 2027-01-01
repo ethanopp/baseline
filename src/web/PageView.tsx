@@ -344,7 +344,6 @@ function useWorkoutSheet(report: Report): {
 function WorkoutsView({ range, report }: { range: RangeId; report: Report }) {
   const [query, setQuery] = useState<HistoryQuery>({ type: null, source: null, range, pages: 1 });
   // While rendering, not in an effect, so the new range is never asked for with the old one's page count.
-  if (query.range !== range) setQuery((q) => ({ ...q, range, pages: 1 }));
   const history = useQuery(queries.workouts(query));
   const settings = useQuery(queries.settings);
   const workout = useWorkoutSheet(report);
