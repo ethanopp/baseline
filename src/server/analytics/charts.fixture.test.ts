@@ -18,7 +18,7 @@ test('the charts fixture gives a movement with a progression and a ride with per
   dirs.push(dir);
   const db = openDb(dir);
   seedCharts(db);
-  const list = movementList(db, CONNECTED);
+  const list = movementList(db, CONNECTED, NOW);
   expect(list.map((m) => m.name)).toEqual(['Bench Press', 'Bent Over Row']);
   expect(movementProgress(db, CONNECTED, list[0]?.id ?? '', NOW, '1y')?.points.length).toBeGreaterThanOrEqual(2);
   const ride = workoutDetail(db, CONNECTED, `peloton:${RIDE}`);

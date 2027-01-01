@@ -7,8 +7,10 @@ import { addDays, openDb, upsertMovement, upsertRaw } from '../db';
 import { tonalAdapter } from '../sources/tonal';
 import { effortByMovement } from './effort-by-movement';
 import {
+  AT_THE_LIMIT_SHARE,
   EASY_MIN_RIR,
   EFFORT_WINDOW_DAYS,
+  effortTag,
   OPTIMAL_MIN_RIR,
   ROOM_TO_PUSH_SHARE,
   hasRoomToPush,
@@ -74,6 +76,18 @@ describe('effort zones', () => {
     expect(hasRoomToPush(atShare - 1, sets)).toBe(false);
     expect(hasRoomToPush(0, 0)).toBe(false);
   });
+
+  test('at the limit from exactly the share of max sets, not just below it; room to push wins when both hold; on target with no sets', () => {
+    const sets = 100;
+    const atLimit = Math.round(AT_THE_LIMIT_SHARE * sets);
+    const room = Math.round(ROOM_TO_PUSH_SHARE * sets);
+    expect(effortTag(0, atLimit, sets)).toBe('at-the-limit');
+    expect(effortTag(0, atLimit - 1, sets)).toBe('on-target');
+    expect(effortTag(room, 0, sets)).toBe('room-to-push');
+    expect(effortTag(room - 1, 0, sets)).toBe('on-target');
+    expect(effortTag(3, 2, 5)).toBe('room-to-push');
+    expect(effortTag(0, 0, 0)).toBe('on-target');
+  });
 });
 
 describe('effort by movement', () => {
@@ -89,7 +103,7 @@ describe('effort by movement', () => {
     expect(effortByMovement(db, TONAL, NOW)).toEqual({
       since: addDays(TODAY, -(EFFORT_WINDOW_DAYS - 1)),
       movements: [
-        { id: 'mv-bench', name: 'Bench Press', sessions: 2, sets: 5, easy: 1, optimal: 2, max: 2, roomToPush: false },
+        { id: 'mv-bench', name: 'Bench Press', sessions: 2, sets: 5, easy: 1, optimal: 2, max: 2, tag: 'at-the-limit' },
       ],
     });
   });
@@ -106,7 +120,7 @@ describe('effort by movement', () => {
     ]);
     activity(db, 'a2', 1, [set('mv-none', null), warmUp('mv-bench', 0)]);
     expect(rows(db)).toEqual([
-      { id: 'mv-bench', name: null, sessions: 1, sets: 1, easy: 1, optimal: 0, max: 0, roomToPush: true },
+      { id: 'mv-bench', name: null, sessions: 1, sets: 1, easy: 1, optimal: 0, max: 0, tag: 'room-to-push' },
     ]);
   });
 
@@ -115,20 +129,22 @@ describe('effort by movement', () => {
     activity(db, 'in', EFFORT_WINDOW_DAYS - 1, [set('mv-bench', 0)]);
     activity(db, 'out', EFFORT_WINDOW_DAYS, [set('mv-bench', EASY_MIN_RIR), set('mv-old', 0)]);
     expect(rows(db)).toEqual([
-      { id: 'mv-bench', name: null, sessions: 1, sets: 1, easy: 0, optimal: 0, max: 1, roomToPush: false },
+      { id: 'mv-bench', name: null, sessions: 1, sets: 1, easy: 0, optimal: 0, max: 1, tag: 'at-the-limit' },
     ]);
   });
 
-  test('room to push follows the share of easy sets', () => {
+  test('each movement carries its tag from its counted sets', () => {
     const db = tempDb();
     const sets = 5;
     const easy = Math.ceil(ROOM_TO_PUSH_SHARE * sets);
     const mix = (id: string, n: number) =>
       Array.from({ length: sets }, (_, i) => set(id, i < n ? EASY_MIN_RIR : OPTIMAL_MIN_RIR));
-    activity(db, 'a1', 0, [...mix('mv-push', easy), ...mix('mv-hold', easy - 1)]);
-    expect(rows(db).map((r) => [r.id, r.roomToPush])).toEqual([
-      ['mv-hold', false],
-      ['mv-push', true],
+    const maxed = Array.from({ length: sets }, (_, i) => set('mv-limit', i < Math.ceil(AT_THE_LIMIT_SHARE * sets) ? 0 : OPTIMAL_MIN_RIR));
+    activity(db, 'a1', 0, [...mix('mv-push', easy), ...mix('mv-hold', easy - 1), ...maxed]);
+    expect(rows(db).map((r) => [r.id, r.tag])).toEqual([
+      ['mv-hold', 'on-target'],
+      ['mv-limit', 'at-the-limit'],
+      ['mv-push', 'room-to-push'],
     ]);
   });
 

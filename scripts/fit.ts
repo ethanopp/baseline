@@ -15,7 +15,10 @@
 // has a list that is; when changing what such a list shows leaves it part way down; when pressing
 // 30 days leaves Workout History's older workouts listed; when, at 390x844, choosing a
 // movement by press or by Enter does not bring its row, name and whole chart on screen, chart under
-// row, or loses the sort or the focus, or when loading Strength scrolls the page; when an old
+// row, or loses the effort filter or the focus, or when loading Strength scrolls the page; when, at
+// 1440x900, 2000x1650 or 390x844, the chosen movement's card is not titled "<movement> One Rep Max"
+// (or "Heaviest"), its effort bar has no segment, a cut-off label or a segment for an empty zone, or a
+// movement dropdown is not the search box's height, border and corners; when an old
 // #movements address does not open the Strength page; when Body's cards are not each a full-width row,
 // or a day hovered, clicked (after another chart was) or, on a phone, tapped on one of its charts is not
 // shown at one place on all four, with "No reading" where there is none, or stays once the mouse leaves; when a page scrolls
@@ -861,13 +864,13 @@ async function main(): Promise<number> {
   lines.push(`${'Workout History list'.padEnd(30)} at 200, behind the sheet and once closed ${[...new Set(kept)].join('/')}`);
   if (kept.some((y) => y !== 200)) failures.push('Workout History: the list moves behind the workout sheet');
 
-  // A list scrolled to its end opens at its top once its filter, sort or range changes what it shows. A blank
+  // A list scrolled to its end opens at its top once its filter or range changes what it shows. A blank
   // page first, as the address alone does not load the page again and would keep the last one's choices.
   for (const { view, name, list, change } of [
     { view: 'workouts', name: 'Workout History by type', list: '.workout-list', change: strengthOnly },
     { view: 'workouts', name: 'Workout History by range', list: '.workout-list', change: rangeButton('30 days') },
     { view: 'strength', name: 'Strength muscles by range', list: '.muscle-list', change: rangeButton('30 days') },
-    { view: 'strength', name: 'Strength movements by name', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
+    { view: 'strength', name: 'Strength movements by effort', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'at-the-limit'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
   ] as const) {
     await page.send('Page.navigate', { url: 'about:blank' });
     await open(view, ONE_SCREEN.width, ONE_SCREEN.height, false);
@@ -931,7 +934,7 @@ async function main(): Promise<number> {
     await until(
       page,
       `the chart of ${row.title}`,
-      `document.querySelector('.movement-progress h2')?.textContent === ${JSON.stringify(row.title)} && !!document.querySelector('svg.movement-chart') && ${NOT_BUSY}`,
+      `['One Rep Max', 'Heaviest'].some((t) => document.querySelector('.movement-progress h2')?.textContent === ${JSON.stringify(row.title)} + ' ' + t) && !!document.querySelector('svg.movement-chart') && ${NOT_BUSY}`,
     );
     await Bun.sleep(300);
     const r = await page.evaluate<{ parts: Record<string, [number, number]>; scrollWidth: number; focused: boolean }>(`(() => {
@@ -955,15 +958,46 @@ async function main(): Promise<number> {
   // The first is chosen on load, and again once another has been.
   for (const n of [1, 20, 40, 1]) await chosenInView(n, 'press');
   await chosenInView(20, 'Enter');
-  const sort = `document.querySelector('.movement-filters label:last-child select')`;
-  await page.evaluate(`(() => { const s = ${sort}; s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  await chosenInView(30, 'press');
-  const sorted = await page.evaluate<string>(`${sort}.value`);
-  if (sorted !== 'name') failures.push(`Strength 390x844: choosing a movement changes the sort to ${sorted}`);
+  const effortFilter = `document.querySelector('.movement-filters label:last-child select')`;
+  await page.evaluate(`(() => { const s = ${effortFilter}; s.value = 'room-to-push'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await chosenInView(10, 'press');
+  const filtered = await page.evaluate<string>(`${effortFilter}.value`);
+  if (filtered !== 'room-to-push') failures.push(`Strength 390x844: choosing a movement changes the effort filter to ${filtered}`);
   if (shots) {
     // The viewport only: what the person sees after the tap.
     const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(shots, 'strength-390x844-chosen.png'), Buffer.from(data, 'base64'));
+  }
+
+  // The chosen movement's card is titled by its value, and holds its effort bar with every label whole
+  // and no segment for an empty zone; the list's dropdowns are drawn like its search box.
+  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
+    const name = `Strength movement ${width}x${height}`;
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await open('strength', width, height, mobile);
+    await until(page, `the effort bar at ${width}x${height}`, `!!document.querySelector('.movement-progress .effort-bar') && ${NOT_BUSY}`);
+    const m = await page.evaluate<{ title: string; segments: { text: string; clipped: boolean }[]; empty: number; selects: string[]; search: string }>(`(() => {
+      const look = (el) => { const c = getComputedStyle(el); return [c.height, c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.borderRadius].join(' '); };
+      const segments = [...document.querySelectorAll('.movement-progress .effort-bar > span')];
+      return {
+        title: document.querySelector('.movement-progress h2').textContent,
+        segments: segments.map((el) => ({ text: el.textContent, clipped: el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > el.parentElement.getBoundingClientRect().right + 0.5 })),
+        empty: segments.filter((el) => / 0%$/.test(el.textContent) || el.getBoundingClientRect().width === 0).length,
+        selects: [...document.querySelectorAll('.movement-filters select')].map(look),
+        search: look(document.querySelector('.movement-filters input')),
+      };
+    })()`);
+    lines.push(`${name.padEnd(30)} "${m.title}", bar ${m.segments.map((x) => x.text).join(' | ')}, ${m.selects.length} dropdowns`);
+    if (!/ (One Rep Max|Heaviest)$/.test(m.title)) failures.push(`${name}: the card is titled "${m.title}"`);
+    if (m.segments.length === 0) failures.push(`${name}: the card has no effort bar segments`);
+    for (const x of m.segments.filter((x) => x.clipped)) failures.push(`${name}: the effort label "${x.text}" is cut off`);
+    if (m.empty > 0) failures.push(`${name}: the effort bar has ${m.empty} segment(s) for an empty zone`);
+    if (m.selects.length !== 2) failures.push(`${name}: ${m.selects.length} dropdowns, not Muscle and Effort`);
+    for (const look of m.selects) if (look !== m.search) failures.push(`${name}: a dropdown is drawn ${look}, the search box ${m.search}`);
+    if (shots) {
+      const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shots, `strength-${width}x${height}-movement.png`), Buffer.from(data, 'base64'));
+    }
   }
 
   // The Movements page is now part of Strength's: its old address opens it. A blank page first, as a

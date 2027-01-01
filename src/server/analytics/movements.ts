@@ -1,7 +1,8 @@
 import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
 import type { SourceId } from '../sources';
-import { type RangeId, rangeSince } from './ranges';
+import { changeOver, type ScoreChange } from './overview';
+import { cardRanges, perRange, type RangeId, rangeSince } from './ranges';
 
 /** What a movement's value is: Tonal's own estimated one-rep max, else the heaviest weight lifted. */
 export type ValueBasis = 'tonal-1rm' | 'heaviest';
@@ -14,9 +15,10 @@ export type MovementRow = {
   muscleGroups: string[];
   equipment: string | null;
   basis: ValueBasis;
-  bestKg: number;
-  /** The server-local day `bestKg` was first reached. */
-  bestDay: string;
+  /** Its value in its latest workout that has one: the highest estimate, or the heaviest set. */
+  currentKg: number;
+  /** `currentKg`'s change over each range, as a score's (`changeOver`). */
+  change: Record<RangeId, ScoreChange>;
   /** The server-local day it was last trained. */
   lastDay: string;
 };
@@ -104,20 +106,29 @@ const groupBy = (sets: readonly SetRow[]) => {
 };
 
 /**
- * Every movement Tonal has sets for, most recently trained first, with its best value and the
- * day it was first reached. A movement with neither a one-rep max nor a weight is left out.
+ * Every movement Tonal has sets for, most recently trained first, with its current value and that
+ * value's change over each range ending `now`. A movement with neither a one-rep max nor a weight is
+ * left out.
  */
-export function movementList(db: Database, connected: readonly SourceId[]): MovementRow[] {
+export function movementList(db: Database, connected: readonly SourceId[], now: Date): MovementRow[] {
   if (!connected.includes('tonal')) return [];
+  const ranges = cardRanges(localDate(now));
   const rows: MovementRow[] = [];
   for (const [id, sets] of groupBy(setsOf(db))) {
     const basis = basisOf(sets);
     const points = workoutValues(sets, basis);
-    // Oldest first and only a strictly higher value replaces it, so a tie keeps the earliest day.
-    const best = points.reduce<MovementPoint | null>((b, p) => (b === null || p.valueKg > b.valueKg ? p : b), null);
-    if (!best) continue;
-    const last = sets.at(-1)?.startedAt ?? best.startedAt;
-    rows.push({ id, ...movementInfo(db, id), basis, bestKg: best.valueKg, bestDay: best.day, lastDay: localDate(new Date(last)) });
+    const current = points.at(-1);
+    if (!current) continue;
+    const readings = points.map((p) => ({ day: p.day, value: p.valueKg }));
+    const last = sets.at(-1)?.startedAt ?? current.startedAt;
+    rows.push({
+      id,
+      ...movementInfo(db, id),
+      basis,
+      currentKg: current.valueKg,
+      change: perRange(ranges, ({ since }) => changeOver(readings, since)),
+      lastDay: localDate(new Date(last)),
+    });
   }
   return rows.sort(
     (a, b) =>

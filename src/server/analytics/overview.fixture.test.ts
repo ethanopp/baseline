@@ -52,7 +52,7 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
   const [weight, ...others] = body.map((m) => m.points.map((p) => p.day));
   for (const days of others) expect(weight?.filter((d) => !days.includes(d))).toEqual(['2026-11-27']);
 
-  const movements = movementList(db, CONNECTED);
+  const movements = movementList(db, CONNECTED, NOW);
   expect(movements).toHaveLength(40);
   expect(movementProgress(db, CONNECTED, movements[0]?.id ?? '', NOW, '1y')?.points.length).toBeGreaterThanOrEqual(2);
 

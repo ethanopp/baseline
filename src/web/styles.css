@@ -1413,6 +1413,15 @@ button:disabled {
   border-radius: 8px;
 }
 
+/* Drawn like the search box: the same box, with a chevron in place of the browser's own arrow. */
+.movement-filters select {
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8f98' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+
 .movement-filters select option {
   background: var(--card);
 }
@@ -1472,9 +1481,18 @@ button:disabled {
   font-weight: 600;
 }
 
-.movement-basis {
-  font-size: 0.85rem;
-  color: var(--muted);
+.movement-best .change {
+  margin: 0;
+}
+
+/* The chosen movement's figures, with its effort bar to their right; the bar wraps under them when
+   the card is too narrow for both. */
+.movement-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+  min-width: 0;
 }
 
 .movement-stats {
@@ -2044,25 +2062,19 @@ button:disabled {
   font-size: 0.8rem;
 }
 
-/* A movement's effort under its name in the movement list: the bar across the row, then its
-   shares, counts and tag, which wrap on a phone. */
+/* The chosen movement's effort beside its figures: the bar, then its counts. It wraps under the figures
+   when less than 16em is left beside them, which holds every zone's label. */
 .movement-effort {
   display: flex;
-  flex: 1 1 100%;
+  flex: 1 1 16em;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
-.movement-effort-text {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  min-width: 0;
-}
-
+/* A movement's effort tag in its list row. */
 .effort-tag {
+  align-self: flex-start;
   padding: 1px 8px;
   font-size: 0.72rem;
   font-weight: 400;
@@ -2071,14 +2083,28 @@ button:disabled {
   border-radius: 999px;
 }
 
-/* design.md: grey for easy, blue for optimal, amber for max (amber is used nowhere else). */
+/* design.md: grey for easy, blue for optimal, amber for max (amber is used nowhere else). Each
+   segment holds its zone's name and percent in the page's dark, which reads on all three; it is at
+   least as wide as those words, so a small share is drawn a little wider than it is. */
 .effort-bar {
   display: flex;
-  height: 10px;
+  height: 22px;
   min-width: 0;
   overflow: hidden;
   border-radius: 5px;
   background: var(--border);
+}
+
+.effort-bar > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: max-content;
+  padding: 0 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--bg);
 }
 
 .effort-easy {
