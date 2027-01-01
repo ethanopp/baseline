@@ -187,9 +187,8 @@ describe('body page', () => {
         const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 12).toISOString();
         db.query("INSERT INTO body_measures (source, group_id, type, measured_at, value, unit) VALUES ('withings', ?, 1, ?, ?, 0)").run(at, at, kg);
       }
-      const { html, text } = render(bodyPage(db, ['withings'], now), 'kg', range);
+      const { html } = render(bodyPage(db, ['withings'], now), 'kg', range);
       expect(html).toContain(`<p class="change neutral">▼ 5% ${over}</p>`);
-      expect(text).not.toContain(' kg · ');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

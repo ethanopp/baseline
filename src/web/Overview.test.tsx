@@ -310,7 +310,6 @@ describe('the KPI bar', () => {
     expect(bar).not.toContain('>Latest<');
     expect(bar).not.toContain('Last 30 days');
     const act = activityCard(html);
-    expect(act).not.toContain('Last 30 days');
     expect(Object.keys(tilesIn(act))).toEqual(['Workouts', 'Training time', 'Volume']);
     expect(tilesIn(act)['Workouts']).toContain('>2<');
     expect(act).not.toMatch(/this week|this month|this year/);

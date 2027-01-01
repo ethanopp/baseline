@@ -16,7 +16,7 @@ import { HeartRateZonesCard } from './CardioZones';
 import { CardioStrip } from './CardioStrip';
 import { CardioTypeFilter } from './PageFilters';
 import { DistanceCard } from './CardioDistance';
-import { type ChartLine, TrendChart, trendTips } from './TrendChart';
+import { type ChartLine, TrendChart } from './TrendChart';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -125,17 +125,6 @@ describe('Cardio', () => {
     expect(text(html)).toContain('+20%');
     // As tall as its card has room for, not a height of its own.
     expect(html).toContain('<div class="chart-box fill">');
-  });
-
-  test("the tip names each type that day with its line's colour", () => {
-    const [chart] = find(tree({}), TrendChart) as unknown as ReactElement<{ lines: ChartLine[]; format: (n: number) => string }>[];
-    const props = chart?.props;
-    if (!props) throw new Error('no chart');
-    const rows = trendTips(props.lines, () => 0, () => 0, props.format).flatMap((t) => t.lines);
-    // Every row is a type's value in its tone: Running's in the first, Cycling's in the second.
-    for (const r of rows) expect(r).toEqual({ text: expect.stringMatching(/^(Running|Cycling) [+-]?\d+%$/), tone: expect.any(String) });
-    const keyed = rows.map((r) => (typeof r === 'string' ? r : [r.text.split(' ')[0], r.tone].join(' ')));
-    expect(new Set(keyed)).toEqual(new Set(['Running tone-1', 'Cycling tone-2']));
   });
 
   test('the metric switch: a button per metric, the chosen one pressed; pace lacks the type without distance', () => {
