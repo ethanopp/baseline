@@ -177,7 +177,7 @@ export const windowsOf = (range: CardRange, today: string): Windows => ({
 });
 
 /** Which window a server-local day falls in, if either. */
-function windowOf(day: string, w: Windows): 'current' | 'previous' | null {
+export function windowOf(day: string, w: Windows): 'current' | 'previous' | null {
   if (day > w.today) return null;
   if (w.since === null || day >= w.since) return 'current';
   return w.previous !== null && day >= w.previous ? 'previous' : null;
