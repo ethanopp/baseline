@@ -177,6 +177,17 @@ describe('app', () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toBe('<html>ui</html>');
   });
+
+  test('the logo is served as an SVG, not as the UI', async () => {
+    const dir = tempDir();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    await Bun.write(join(dir, 'index.html'), '<html>ui</html>');
+    await Bun.write(join(dir, 'logo.svg'), svg);
+    const res = await createApp(ctxFor(openDb(tempDir())), { staticDir: dir }).request('/logo.svg');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toStartWith('image/svg+xml');
+    expect(await res.text()).toBe(svg);
+  });
 });
 
 describe('connecting Tonal with a password', () => {

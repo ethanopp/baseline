@@ -37,7 +37,9 @@
 // the button, hides a refused sign-in's error (in it, or on the page once the person has gone Back from
 // Settings) or keeps its password, or Disconnect does not close it
 // and leave the row "Not connected"; or when, on any page or Settings at
-// 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the label of
+// 1440x900, 2000x1650 or 390 px, the logo in the top bar does not load, is not square and as tall as
+// the title and subtitle together, or is not left of them with Settings to their right, a card's
+// title is not 17 px in from its card's corner, the label of
 // the totals beside the heatmap is not level with its title, a trend or line chart has no dates under it, or dates that
 // overlap or leave it (at the default range or All time), or the date filter is not at the right of the
 // tab row (under it on a phone), makes that row taller, or shows on a page where nothing follows it, or Cardio's type
@@ -359,7 +361,9 @@ async function main(): Promise<number> {
   };
 
   /**
-   * Fails unless the open page's date filter ends at the content's right edge, on the tabs' row on a
+   * Fails unless the top bar's logo has loaded, is square, as tall as the title and subtitle together
+   * and left of them, with Settings right of them; the open page's date filter ends at the content's
+   * right edge, on the tabs' row on a
    * computer and under them on a phone (or is absent where nothing follows it), the page's filters
    * starting directly under the tabs there; Cardio's type filter comes before it, on its left on a
    * computer and above it on a phone, and is on no other page; every card's
@@ -376,6 +380,11 @@ async function main(): Promise<number> {
       filter: { top: number; bottom: number; left: number; right: number } | null;
       titles: { card: string; x: number; y: number }[];
       level: [number, number] | null;
+      logo: { top: number; bottom: number; left: number; right: number; loaded: boolean };
+      title: { top: number; left: number };
+      subtitle: number;
+      settings: number;
+      brand: number;
     }>(`(() => {
       const box = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
       const boxOf = (selector) => { const el = document.querySelector(selector); return el && box(el); };
@@ -394,6 +403,11 @@ async function main(): Promise<number> {
           return [{ card: title.textContent, x: Math.round(t.left - c.left), y: Math.round(t.top - c.top) }];
         }),
         level: side && [box(side).top, box(document.querySelector('.heatmap-body > .label')).top],
+        logo: (() => { const img = document.querySelector('.topbar .brand-logo'); return { ...box(img), loaded: img.complete && img.naturalWidth > 0 }; })(),
+        title: box(document.querySelector('.topbar h1')),
+        subtitle: box(document.querySelector('.topbar .label')).bottom,
+        settings: box(document.querySelector('.topbar .settings-link')).left,
+        brand: box(document.querySelector('.topbar .brand')).right,
       };
     })()`);
     lines.push(`${`${name} frame`.padEnd(30)} tab row ${Math.round(r.row)}, filter ${r.filter ? `ends at ${Math.round(r.filter.right)} of ${Math.round(r.right)}` : 'none'}, ${r.titles.length} titles`);
@@ -402,6 +416,13 @@ async function main(): Promise<number> {
     if (r.titles.length === 0) failures.push(`${name}: no card has a title, so where they sit is not checked`);
     if (r.level && !mobile && Math.abs(r.level[0] - r.level[1]) > 1) failures.push(`${name}: the label of the totals beside the heatmap is not level with its title (${r.level.join(' and ')})`);
     if (!mobile && r.row > TABS_ROW) failures.push(`${name}: the tab row is ${r.row} px tall`);
+    const both = r.subtitle - r.title.top;
+    const logo = { width: r.logo.right - r.logo.left, height: r.logo.bottom - r.logo.top };
+    if (!r.logo.loaded) failures.push(`${name}: the logo in the top bar did not load`);
+    if (Math.abs(logo.height - both) > 1) failures.push(`${name}: the logo is ${logo.height} px tall, not the title and subtitle's ${both}`);
+    if (Math.abs(logo.width - logo.height) > 1) failures.push(`${name}: the logo is ${logo.width} by ${logo.height} px, not square`);
+    if (r.logo.right > r.title.left) failures.push(`${name}: the logo is not left of the title`);
+    if (r.settings < r.brand) failures.push(`${name}: the settings link is not right of the logo, title and subtitle`);
     if (!FILTERED.includes(current)) {
       if (r.filter) failures.push(`${name}: has a date filter and nothing that follows it`);
       return;
