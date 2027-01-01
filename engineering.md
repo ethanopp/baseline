@@ -1,7 +1,7 @@
 # Engineering
 
 - **One command checks everything:** `bun run check` runs type checks and every test. Every change keeps it green.
-- **Tests:** every behavior change comes with a test that fails without it. Tests are `*.test.ts` beside the code. No test calls a real vendor: each source has a fake adapter, including fakes that fail.
+- **Tests:** every behavior change comes with a test that fails without it. Tests are `*.test.ts` beside the code. No test calls a real vendor: each source has a fake adapter, including fakes that fail. Tests run with SQLite's disk sync turned off by a test-only preload (`bunfig.toml`, `src/server/db.preload.ts`) so they don't wait on the disk; the app's database keeps SQLite's default, checked in `src/server/db.test.ts`.
 - **Platforms:** Linux container (Docker) on a home server, for one user; the UI works in desktop and phone browsers. Commands, scripts and paths work in the Linux container, and CI runs the checks on Linux. Do not add other platforms.
 - **CI:** GitHub Actions runs `bun run check` on every pull request. It also builds the container image on every pull request and starts it as a smoke test, and publishes the image only on a merge to the main branch. Publishing never happens from a pull request, and no registry or vendor credentials are committed.
 - **Dependencies:** add one only when it removes real work. Say why in the pull request.
