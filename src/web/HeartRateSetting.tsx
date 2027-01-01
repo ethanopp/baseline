@@ -2,14 +2,11 @@ import { type FormEvent, useState } from 'react';
 import { MAX_HR_BPM, type MaxHeartRate } from '../server/settings';
 
 type Props = {
-  /** What the server has saved; the "Saved" line shows only this. */
+  /** What the server has saved, shown in the fields; key the form on it so a save resets them to it. */
   value: MaxHeartRate | null;
   saving: boolean;
   onSave: (value: MaxHeartRate | null) => void;
 };
-
-const savedText = (v: MaxHeartRate | null) =>
-  v === null ? 'Not set' : v.kind === 'max' ? `Max heart rate ${v.bpm} bpm` : `Birthday ${v.date}`;
 
 /** The max heart rate or birthday the muscle map's heart-rate estimate uses; the server checks the value. */
 export function HeartRateSetting({ value, saving, onSave }: Props) {
@@ -23,10 +20,9 @@ export function HeartRateSetting({ value, saving, onSave }: Props) {
   };
 
   return (
-    <section className="card">
-      <h2 className="label">Heart rate</h2>
+    <div className="preference">
+      <h3 className="label">Heart rate</h3>
       <p className="note">Used for the effort score, heart rate zones and the muscle map's heart rate estimate.</p>
-      <p>{savedText(value)}</p>
       <form className="credentials" onSubmit={submit}>
         <fieldset className="choices" disabled={saving}>
           <legend>Work it out from</legend>
@@ -66,13 +62,15 @@ export function HeartRateSetting({ value, saving, onSave }: Props) {
             <input id="max-hr-birthday" type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
           </>
         )}
-        <button type="submit" disabled={saving}>
-          Save
-        </button>
-        <button type="button" disabled={saving || value === null} onClick={() => onSave(null)}>
-          Clear
-        </button>
+        <div className="form-actions">
+          <button type="submit" disabled={saving}>
+            Save
+          </button>
+          <button type="button" disabled={saving || value === null} onClick={() => onSave(null)}>
+            Clear
+          </button>
+        </div>
       </form>
-    </section>
+    </div>
   );
 }

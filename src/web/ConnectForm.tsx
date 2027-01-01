@@ -53,9 +53,11 @@ export function ConnectForm({ source, notice, connecting, disabled, onConnect }:
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-        <button type="submit" disabled={disabled}>
-          {connecting ? 'Connecting…' : source.connected ? 'Reconnect' : 'Connect'}
-        </button>
+        <div className="form-actions">
+          <button type="submit" disabled={disabled}>
+            {connecting ? 'Connecting…' : source.connected ? 'Reconnect' : 'Connect'}
+          </button>
+        </div>
       </form>
     </>
   );

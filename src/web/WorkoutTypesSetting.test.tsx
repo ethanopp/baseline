@@ -55,10 +55,11 @@ test('the boxes show what the server saved, and wait while saving', () => {
   expect(html).toContain('Workout types');
 });
 
-test('the minimum length field shows the saved minutes, bounded 0 to 60, with a label', () => {
+test('the minimum length field shows the saved minutes, bounded 0 to 60, with a label, and only there', () => {
   const html = renderToString(<WorkoutTypesSetting kinds={[]} settings={saved()} saving={false} onSave={() => {}} />);
   expect(html).toContain('<label for="min-workout-minutes">');
   expect(html).toMatch(/<input id="min-workout-minutes" type="number"[^>]*min="0" max="60"[^>]*value="3"/);
+  expect(html).not.toContain('Saved');
 });
 
 test('with no workouts it says so, and offers no boxes', () => {

@@ -78,15 +78,14 @@ test('the top bar, the tabs and a placeholder per card show before any data has 
   }
 });
 
-test("every page's frame is the whole window; only Settings keeps the narrow one", () => {
+test("every page's frame is the whole window, Settings' too", () => {
   const g = globalThis as { window?: unknown };
   const frame = (hash: string) => {
     g.window = { location: Object.assign(new URL(`http://baseline.local/${hash}`), { hash }) };
     return /<main class="([^"]*)"/.exec(renderToString(<App client={createQueryClient()} />))?.[1];
   };
   try {
-    for (const { id } of PAGES) expect([id, frame(`#${id}`)]).toEqual([id, 'page wide']);
-    expect(frame('#settings')).toBe('page');
+    for (const id of [...PAGES.map((p) => p.id), 'settings']) expect([id, frame(`#${id}`)]).toEqual([id, 'page wide']);
   } finally {
     delete g.window;
   }

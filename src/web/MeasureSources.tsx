@@ -65,7 +65,7 @@ export function MeasureSourcesView({
       <p className="visually-hidden" aria-live="polite">
         {announcement}
       </p>
-      <ul className="rankings">
+      <ul className="rankings fill-scroll">
         {section.map((m) => {
           const ids = m.sources.map((s) => s.id);
           const n = ids.length;
