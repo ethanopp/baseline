@@ -284,11 +284,12 @@ describe("a workout's sheet", () => {
   });
 
   test("a cardio workout's heart rate zones, highest first with the time without heart rate, once above a Peloton part's own charts", () => {
-    const zones = [0, 0.65, 0.75, 0.85, 0.95].map((from, i) => ({ from, seconds: [300, 600, 1200, 300, 0][i] ?? 0 }));
+    // Made-up bounds in bpm for the ride's day (a max heart rate of 183).
+    const zones = [0, 91, 109, 128, 146, 164].map((from, i) => ({ from, seconds: [300, 600, 1200, 300, 0, 0][i] ?? 0 }));
     const html = render({ ...RIDE, zones: { zones, noHeartRateS: 300, totalS: 2700 } });
     expect(html.match(/<section class="sheet-zones"/g)).toHaveLength(1);
     expect(text(html)).toContain(
-      'Heart rate zones 95%+ 0 min 0% 85–95% 5 min 13% 75–85% 20 min 50% 65–75% 10 min 25% Under 65% 5 min 13% 5 min of 45 min without heart rate Performance',
+      'Heart rate zones Zone 5 164+ 0 min 0% Zone 4 146–163 0 min 0% Zone 3 128–145 5 min 13% Zone 2 109–127 20 min 50% Zone 1 91–108 10 min 25% Zone 0 under 91 5 min 13% 5 min of 45 min without heart rate Performance',
     );
     expect(performance(html)).toContain('aria-label="Heart rate over the workout');
     // Without a max heart rate: the card's note.

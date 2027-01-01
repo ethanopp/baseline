@@ -123,8 +123,15 @@ const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 const firstDay = (today: string) => addDays(today, -(WINDOW_DAYS - 1));
 
 /**
+ * Max heart rate from age, the published formula (Tanaka, Monahan and Seals 2001): base − perYear ×
+ * age. The effort score uses it as is (cardio-effort.ts effortMaxHrOn), the heart rate zones rounded
+ * down to whole bpm, as Oura's app does (cardio-zones.ts zoneMaxHrOn). The one pair of coefficients.
+ */
+export const AGE_MAX_HR_TANAKA = { base: 208, perYear: 0.7 } as const;
+
+/**
  * The max heart rate on a day: as set, or `fromAge` of the whole years of age then (by default
- * AGE_MAX_HR minus age, the zones' and the muscle map's rule). The one place age on a day is worked out.
+ * AGE_MAX_HR minus age, the muscle map's rule). The one place age on a day is worked out.
  */
 export function maxHrOn(
   setting: MaxHeartRate | null,

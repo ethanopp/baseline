@@ -5,7 +5,7 @@ import { SOURCES, type SourceId } from '../sources';
 import { CARDIO_FAMILIES, type CardioFamily, cardioFamily, displayName, kindLabel } from '../workout-types';
 import type { MaxHeartRate } from '../settings';
 import { EFFORT_TYPES, type Effort, type EffortContext, type EffortType, effortContext, withSamples, workoutEffort } from './cardio-effort';
-import { CARDIO_ZONES, workoutZones, type ZoneTime } from './cardio-zones';
+import { workoutZones, type ZoneTime, zoneBounds, zoneMaxHrOn } from './cardio-zones';
 import {
   type ChangeTone,
   type DailyMeasureId,
@@ -492,7 +492,9 @@ export function distanceByYear(rows: readonly CardioRow[], today: string): Dista
 
 /**
  * Time in each heart-rate zone over each range: the counted cardio rows' `workoutZones` added up,
- * each worked out once, as its samples are what costs.
+ * each worked out once, as its samples are what costs. Each workout's time is placed by the zones of
+ * its own day; the bounds shown are today's, so a range that spans a birthday adds up seconds placed
+ * against different bounds.
  */
 export function heartRateZones(
   rows: readonly CardioRow[],
@@ -500,12 +502,13 @@ export function heartRateZones(
   ranges: readonly CardRange[],
   today: string,
 ): Record<RangeId, ZoneTime> {
+  const maxToday = zoneMaxHrOn(maxHeartRate, today);
   const timed = rows.map((r) => ({ day: dayOf(r), time: workoutZones(r, maxHeartRate) })).filter((r) => r.day <= today);
   return perRange(ranges, ({ since }) => {
     const each = timed.filter((r) => since === null || r.day >= since).map((r) => r.time);
     const sum = (read: (z: ZoneTime) => number) => each.reduce((a, z) => a + read(z), 0);
     return {
-      zones: maxHeartRate && CARDIO_ZONES.map(({ from }, i) => ({ from, seconds: sum((z) => z.zones?.[i]?.seconds ?? 0) })),
+      zones: maxToday === null ? null : zoneBounds(maxToday).map((from, i) => ({ from, seconds: sum((z) => z.zones?.[i]?.seconds ?? 0) })),
       noHeartRateS: sum((z) => z.noHeartRateS),
       totalS: sum((z) => z.totalS),
     };

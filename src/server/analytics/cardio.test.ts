@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { addDays, openDb, upsertDailyScores, upsertRaw, upsertWorkoutSummary } from '../db';
 import { type MaxHeartRate, writeSettings } from '../settings';
 import { EFFORT } from './cardio-effort';
-import { CARDIO_ZONES, HR_SAMPLE_MAX_S } from './cardio-zones';
+import { HR_SAMPLE_MAX_S } from './cardio-zones';
 import { cardRanges, RANGES, type RangeId } from './ranges';
 import type { SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
@@ -660,27 +660,30 @@ describe('heartRateZones', () => {
     heartRateZones(rows, max, cardRanges(TODAY), TODAY)[range];
   const seconds = (z: ReturnType<typeof zonesOver>) => z.zones?.map((x) => x.seconds);
 
-  test('time split across the five zones; exactly 65% is the second and exactly 95% the fifth', () => {
+  test('time split across the six zones, each with its lower bound in bpm; a bound is inclusive', () => {
     const hrSeries: [number, number][] = [
-      [0, 129],
-      [60, 130],
-      [120, 150],
-      [180, 170],
-      [240, 190],
+      [0, 99],
+      [60, 100],
+      [120, 120],
+      [180, 140],
+      [240, 160],
+      [300, 180],
     ];
-    const z = zonesOver([row('oura', TODAY, { durationS: 300, hrSeries })], MAX_200);
-    expect(z.zones).toEqual(CARDIO_ZONES.map((c) => ({ from: c.from, seconds: 60 })));
-    expect(z).toMatchObject({ noHeartRateS: 0, totalS: 300 });
+    const z = zonesOver([row('oura', TODAY, { durationS: 360, hrSeries })], MAX_200);
+    expect(z.zones).toEqual([0, 100, 120, 140, 160, 180].map((from) => ({ from, seconds: 60 })));
+    expect(z).toMatchObject({ noHeartRateS: 0, totalS: 360 });
   });
 
-  test("each workout's zones use the max heart rate of its own day", () => {
-    // Born 1996-06-05: 29 on June 1 (max 191: 162 bpm is 84.8%), 30 on June 12 (max 190: 85.3%).
+  test("each workout's time is placed by the zones of its own day; the bounds shown are today's", () => {
+    // Born 1991-06-05: 34 on June 1 (max 184, zone 2 from 110), 35 on June 12 and today (max 183, zone 2 from 109).
     const rows = [
-      row('oura', '2026-06-01', { durationS: 60, hrSeries: steady(1, 162) }),
-      row('oura', '2026-06-12', { durationS: 60, hrSeries: steady(1, 162) }),
+      row('oura', '2026-06-01', { durationS: 60, hrSeries: steady(1, 109) }),
+      row('oura', '2026-06-12', { durationS: 60, hrSeries: steady(1, 109) }),
     ];
-    expect(seconds(zonesOver(rows, { kind: 'birthday', date: '1996-06-05' }))).toEqual([0, 0, 60, 60, 0]);
-    expect(seconds(zonesOver(rows, { kind: 'max', bpm: 190 }))).toEqual([0, 0, 0, 120, 0]);
+    const z = zonesOver(rows, { kind: 'birthday', date: '1991-06-05' });
+    expect(z.zones?.map((x) => x.from)).toEqual([0, 91, 109, 128, 146, 164]);
+    expect(seconds(z)).toEqual([0, 60, 60, 0, 0, 0]);
+    expect(seconds(zonesOver(rows, { kind: 'max', bpm: 183 }))).toEqual([0, 0, 120, 0, 0, 0]);
   });
 
   test('a gap longer than HR_SAMPLE_MAX_S and a sample past the end: the uncovered time is without heart rate', () => {
@@ -690,7 +693,7 @@ describe('heartRateZones', () => {
       [700, 190],
     ];
     const z = zonesOver([row('oura', TODAY, { durationS: 650, hrSeries })], MAX_200);
-    expect(seconds(z)).toEqual([0, 0, HR_SAMPLE_MAX_S + 50, 0, 0]);
+    expect(seconds(z)).toEqual([0, 0, 0, 0, HR_SAMPLE_MAX_S + 50, 0]);
     expect(z.noHeartRateS).toBe(650 - HR_SAMPLE_MAX_S - 50);
     expect(z.totalS).toBe(650);
   });
@@ -700,7 +703,7 @@ describe('heartRateZones', () => {
       [row('peloton', TODAY, { durationS: 1800 }), row('peloton', TODAY, { durationS: null })],
       MAX_200,
     );
-    expect(seconds(z)).toEqual([0, 0, 0, 0, 0]);
+    expect(seconds(z)).toEqual([0, 0, 0, 0, 0, 0]);
     expect(z).toMatchObject({ noHeartRateS: 1800, totalS: 1800 });
   });
 
@@ -718,8 +721,8 @@ describe('heartRateZones', () => {
       row('oura', addDays(TODAY, 1), { durationS: 600, hrSeries: steady(10, 190) }),
     ];
     expect(zonesOver(rows, MAX_200)).toMatchObject({ noHeartRateS: 1200, totalS: 1860 });
-    expect(seconds(zonesOver(rows, MAX_200))).toEqual([0, 0, 600, 0, 60]);
-    for (const range of ['90d', '1y', 'all'] as const) expect(seconds(zonesOver(rows, MAX_200, range))).toEqual([0, 0, 600, 0, 660]);
+    expect(seconds(zonesOver(rows, MAX_200))).toEqual([0, 0, 0, 600, 0, 60]);
+    for (const range of ['90d', '1y', 'all'] as const) expect(seconds(zonesOver(rows, MAX_200, range))).toEqual([0, 0, 0, 600, 0, 660]);
   });
 });
 
@@ -836,7 +839,7 @@ describe('cardioPage', () => {
     expect(zones(['oura', 'peloton', 'tonal']).noHeartRateS).toBe(6 * 1800);
     writeSettings(db, { excludedKinds: ['walking'], maxHeartRate: MAX_200 });
     expect(zones(['oura', 'peloton', 'tonal'])).toMatchObject({ noHeartRateS: 3 * 1800, totalS: 3 * 1800 });
-    expect(zones(['oura', 'peloton', 'tonal']).zones?.map((z) => z.seconds)).toEqual([0, 0, 0, 0, 0]);
+    expect(zones(['oura', 'peloton', 'tonal']).zones?.map((z) => z.seconds)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
   test('nothing connected: no types and every line list empty, not an error', () => {

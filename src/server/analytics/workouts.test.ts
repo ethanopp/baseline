@@ -281,8 +281,8 @@ describe("a workout's sheet, split and merge", () => {
     upsertRaw(db, { source: 'oura', kind: 'heartrate_day', vendorId: new Date(start).toISOString().slice(0, 10), payload: samples, fetchedAt: NOW });
     expect(run).toMatchObject({ effort: null, zones: null });
     const filled = workoutDetail(db, ALL, 'oura:s1');
-    // 158 of 200 bpm is the third zone.
-    expect(filled?.zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 1800, 0, 0]);
+    // 158 of 200 bpm is zone 3 (140–159 bpm).
+    expect(filled?.zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 0, 1800, 0, 0]);
     expect(filled?.effort?.estimated).toBe(false);
     expect(filled?.effort?.value).toBeCloseTo(EFFORT.scale * (30 * (0.7 - EFFORT.floor) * Math.exp(EFFORT.growth * 0.7)) ** EFFORT.power, 6);
   });
@@ -459,7 +459,7 @@ describe("a workout's heart rate zones", () => {
     expect(history.map((w) => w.opens)).toEqual([true, false, false, false]);
     for (const w of history) expect(workoutDetail(db, ['oura'], w.id) !== null).toBe(w.opens);
     expect(workoutDetail(db, ['oura'], 'oura:oura-1')).toMatchObject({ merge: null, sections: [], zones: { noHeartRateS: 0, totalS: 1800 } });
-    expect(seconds(db, ['oura'], 'oura:oura-1')).toEqual([0, 0, 1800, 0, 0]);
+    expect(seconds(db, ['oura'], 'oura:oura-1')).toEqual([0, 0, 0, 0, 1800, 0]);
   });
 
   test("a ride two sources recorded has one zones figure, from the heart-rate measure's source, equal to the Cardio page's card", () => {
@@ -471,7 +471,7 @@ describe("a workout's heart rate zones", () => {
     workout(db, 'oura', 1, { workoutType: 'cardio', kind: 'cycling', avgHr: 160, hrSeries: steady(160).slice(0, 20) });
     const zones = workoutDetail(db, connected, 'oura:oura-1')?.zones;
     expect(zones).toMatchObject({ noHeartRateS: 600, totalS: 1800 });
-    expect(zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 1200, 0, 0]);
+    expect(zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 0, 0, 1200, 0]);
     expect(zones).toEqual(cardioPage(db, connected, NOW).heartRateZones['30d']);
   });
 
