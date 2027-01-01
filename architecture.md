@@ -10,9 +10,9 @@
 - Develop: `bun run dev` (Vite dev server for the UI plus the API server beside it)
 - Start (production mode): `bun run start`, reading the port from `PORT` (default 3000)
 - Health: `GET /health` answers `200 ok` once the app is ready. Before it listens, the server rebuilds every source's common records from the raw records already stored (`rebuildFromRaw` in `sources/index.ts`, each adapter's `normalize`), so a normalizer change reaches history with no sync. A source whose rebuild throws keeps its stored records and shows the failure as its last error (a failed `sync_runs` row); the other sources rebuild and the server still listens
-- Test everything: `bun run check` (`tsc --noEmit`, then `bun test`). CI runs exactly this.
+- Test everything: `bun run check` (`tsc --noEmit`, then `bun test`). CI runs this, and `bun run fit` in a job of its own.
 - The bet's command: `bun run stats`
-- CI (GitHub Actions): `bun run check` on every pull request, and from Phase 1 every pull request also builds the Docker image without pushing and starts it, failing if `GET /health` does not answer `200 ok`; a merge to the main branch pushes the image to GHCR (`ghcr.io`) tagged with the commit SHA and `latest`, using the workflow's built-in token.
+- CI (GitHub Actions): `bun run check`, and `bun run fit` in a job of its own with the runner's Chrome, on every pull request, and from Phase 1 every pull request also builds the Docker image without pushing and starts it, failing if `GET /health` does not answer `200 ok`; a merge to the main branch pushes the image to GHCR (`ghcr.io`) tagged with the commit SHA and `latest`, using the workflow's built-in token.
 - Container: one image, data in a volume mounted at `data/` (`DATA_DIR`), port from `PORT`; settings through environment variables listed in `.env.example`. The image targets `linux/amd64` only (the owner's server is an x86_64 mini PC running an Ubuntu VM under Proxmox).
 
 ## Shape

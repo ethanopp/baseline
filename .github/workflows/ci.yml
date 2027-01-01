@@ -17,6 +17,19 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
 
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TMPDIR: /tmp # Chromium refuses a long DevTools socket path
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run fit
+
   image:
     runs-on: ubuntu-latest
     steps:

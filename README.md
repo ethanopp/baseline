@@ -117,10 +117,11 @@ With Tonal connected, this prints the muscle readiness Tonal gave on its last sy
 ```sh
 bun install
 bun run dev     # the UI on Vite's dev server, with the API beside it
-bun run check   # type checks and every test; CI runs exactly this
+bun run check   # type checks and every test; CI runs this
+bun run fit     # builds the UI and measures every page in Chromium; CI runs this too
 ```
 
-Every pull request runs `bun run check`, builds the image and starts it. Each merge to `main` publishes the image to `ghcr.io/ethanopp/baseline`, tagged with the commit and `latest`.
+Every pull request runs `bun run check` and `bun run fit`, builds the image and starts it. Each merge to `main` publishes the image to `ghcr.io/ethanopp/baseline`, tagged with the commit and `latest`.
 
 Tests use a fake Withings and a fake Oura (`src/server/sources/withings.fake.ts`, `src/server/sources/oura.fake.ts`) and never call the real ones.
 
