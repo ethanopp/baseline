@@ -42,6 +42,7 @@ export function SettingsView({ report }: { report: Report }) {
   const openNow = useRef<SourceId | null>(null);
   useEffect(
     () => () => {
+      openNow.current = null;
     },
     [],
   );

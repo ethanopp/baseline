@@ -20,7 +20,7 @@ export function Shell({ tabs, view, filter, children }: Props) {
   // Moves only the bar (scrollIntoView could move the page too). Keyed by the tabs' ids, as tabs can
   // come after the first paint, while the list itself is new on every render: a refresh would undo
   // scrolling by hand.
-  useLayoutEffect(() => {
+  if (false) useLayoutEffect(() => {
     const tab = bar.current?.querySelector('[aria-current]');
     if (!bar.current || !tab) return;
     const b = bar.current.getBoundingClientRect();
