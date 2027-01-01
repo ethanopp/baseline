@@ -1,6 +1,6 @@
-import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useCallback, useRef, useState } from 'react';
 import type { ActivityDay, ActivityYear } from '../server/analytics/activity';
-import { ChartTip, type TipPoint, tipLabel } from './ChartTip';
+import { ChartTip, type TipPoint, tipLabel, useAnchoredTip } from './ChartTip';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -104,24 +104,12 @@ export function Heatmap({
     };
   }, []);
   // The day whose values show, placed over the grid from its button's position in the card.
-  const body = useRef<HTMLDivElement>(null);
-  const [tip, setTip] = useState<{ point: TipPoint; width: number } | null>(null);
+  const { box: body, tip, anchorProps } = useAnchoredTip();
   if (!activity) return null;
 
   const all = activity.days;
   const weeks = weeksOf(all);
   const months = monthLabels(weeks);
-  const showTip = (d: ActivityDay) => (e: PointerEvent<HTMLButtonElement> | FocusEvent<HTMLButtonElement>) => {
-    const box = body.current?.getBoundingClientRect();
-    if (!box) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    setTip({ point: { x: r.left + r.width / 2 - box.left, y: r.top - box.top, ...dayTip(d) }, width: box.width });
-  };
-  const hideTip = () => setTip(null);
-  // A finger lifting also leaves; only a mouse leaving hides the tip (a tap's stays until focus moves).
-  const leave = (e: PointerEvent<HTMLButtonElement>) => {
-    if (e.pointerType === 'mouse') hideTip();
-  };
   const at = all.findIndex((d) => d.day === focused);
   const tabbable = at === -1 ? all.length - 1 : at;
 
@@ -171,10 +159,7 @@ export function Heatmap({
                         setFocused(d.day);
                         if (dayPages(d).length > 0) onOpenDay?.(d.day);
                       }}
-                      onPointerEnter={showTip(d)}
-                      onPointerLeave={leave}
-                      onFocus={showTip(d)}
-                      onBlur={hideTip}
+                      {...anchorProps(dayTip(d))}
                     />
                   ))}
                 </div>

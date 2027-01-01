@@ -114,6 +114,18 @@ const text = (html: string) =>
     .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ');
 
+/** Each muscle bar's button in the markup: its name (the same text as its tip), where its fill ends and its mark is. */
+const bars = (html: string) =>
+  [...html.matchAll(/<button type="button" class="muscle-measure" aria-label="([^"]*)" tabindex="(-1|0)".*?<\/button>/g)].map(([b, label, tabindex]) => ({
+    label: label?.replace(/&#x27;/g, "'"),
+    tabindex,
+    fill: b.match(/class="fill" width="([\d.]+%)"/)?.[1],
+    mark: b.match(/class="mark" x="([\d.]+%)"/)?.[1],
+  }));
+
+/** One muscle's bars, time then volume where each has one. */
+const barsOf = (html: string, muscle: string) => bars(html).filter((b) => b.label?.startsWith(`${muscle} · `));
+
 /** One section's markup, by its aria-label. */
 const section = (html: string, label: string) => {
   const start = html.indexOf(`aria-label="${label}"`);
@@ -125,17 +137,29 @@ describe('Strength', () => {
   test('two sources and no Tonal: sessions, hours and volume per range, and no score sections', () => {
     const db = tempDb();
     twoSources(db);
+    // Nothing in the period before either range: each change is a dash.
     const month = text(section(render(db, ['oura', 'peloton'], { range: '30d' }), 'Muscles'));
-    expect(month).toContain('Sessions 2 ');
-    expect(month).toContain('Training time 1.5 h');
-    expect(month).toContain('Volume 1.2K kg');
+    expect(month).toContain('Sessions 2 — Training time 1.5 h — Volume 1.2K kg —');
     const quarter = render(db, ['oura', 'peloton']);
-    expect(text(section(quarter, 'Muscles'))).toContain('Sessions 3 Training time 3.0 h Volume 2K kg');
+    expect(text(section(quarter, 'Muscles'))).toContain('Sessions 3 — Training time 3.0 h — Volume 2K kg —');
     expect(text(quarter)).not.toContain('Strength score');
     // No sets: the workouts' time is spread over the muscles, with no volume and so no mark.
-    expect(text(quarter)).toContain('Chest Time 15 min · 8% Volume —');
+    expect(text(quarter)).toContain('Chest 15 min · 8% Volume —');
     expect(text(quarter)).not.toContain('Mark:');
     expect(quarter).not.toContain('<svg class="trend-chart"');
+  });
+
+  test("sessions, training time and volume each show their change against the period before; all time shows none", () => {
+    const db = tempDb();
+    twoSources(db);
+    workout(db, 'oura', 40, 3600, 400);
+    const month = text(section(render(db, ['oura', 'peloton'], { range: '30d' }), 'Muscles'));
+    expect(month).toContain('Sessions 2 ▲ 100% vs prior 30d Training time 1.5 h ▲ 50% vs prior 30d Volume 1.2K kg ▲ 200% vs prior 30d');
+    const year = text(section(render(db, ['oura', 'peloton'], { range: '1y' }), 'Muscles'));
+    expect(year).toContain('Sessions 4 — Training time 4.0 h — Volume 2.4K kg —');
+    const all = text(section(render(db, ['oura', 'peloton'], { range: 'all' }), 'Muscles'));
+    expect(all).toContain('Sessions 4 Training time 4.0 h Volume 2.4K kg Time Volume');
+    expect(all).not.toContain('vs prior');
   });
 
   test('no strength workouts says so, and lists none', () => {
@@ -233,45 +257,69 @@ describe('Strength', () => {
     tonal(db);
     const card = section(render(db, ['tonal']), 'Muscles');
     const t = text(card);
-    expect(t).toContain('Sessions 1 Training time 0.7 h Volume 2K kg');
-    expect(t).toContain('Chest Time 2 min · 75% Volume 900.0 kg Quads Time 1 min · 25% Volume 1.1K kg Abs Time 0 min · 0% Volume — Back Time');
+    expect(t).toContain('Sessions 1 — Training time 0.7 h — Volume 2K kg —');
+    expect(t).toContain('Chest 2 min · 75% 900.0 kg Quads 1 min · 25% 1.1K kg Abs 0 min · 0% Volume — Back');
     // Twelve times and two volumes: a missing volume has no bar.
     expect(card.match(/<svg class="strength-bar"/g)).toHaveLength(14);
     expect(t).not.toMatch(/Score|No muscle group|Mark:/);
     expect(card).not.toContain('strength-rank');
   });
 
-  test("each volume is marked at the previous period's, in the bar and in words; a period without one, and All time, have no mark", () => {
+  test("each time and volume is marked at the previous period's, and each bar's tip says what its figures and mark are; All time has no mark", () => {
     const db = tempDb();
     upsertMovement(db, { source: 'tonal', vendorId: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null });
     upsertMovement(db, { source: 'tonal', vendorId: 'r', name: 'Row', muscleGroups: ['Back'], equipment: null });
     upsertMovement(db, { source: 'tonal', vendorId: 'c', name: 'Curl', muscleGroups: ['Biceps'], equipment: null });
-    const lift = (daysAgo: number, sets: [string, number][]) =>
+    const lift = (daysAgo: number, sets: [string, number, number][]) =>
       replaceStrengthSets(
         db,
         'tonal',
         workout(db, 'tonal', daysAgo, 2400, null),
-        sets.map(([movementId, volumeKg]) => ({ movementId, startedAt: noon(daysAgo).toISOString(), weightKg: 1, volumeKg, reps: 1, oneRepMaxKg: null, durationS: 60 })),
+        sets.map(([movementId, volumeKg, durationS]) => ({ movementId, startedAt: noon(daysAgo).toISOString(), weightKg: 1, volumeKg, reps: 1, oneRepMaxKg: null, durationS })),
       );
-    lift(3, [['b', 500], ['c', 100]]);
-    lift(40, [['b', 2000], ['r', 1000]]);
-    const row = (html: string, name: string) => html.match(new RegExp(`<li class="muscle-row"><span class="strength-name">${name}</span>.*?</li>`))?.[0] ?? '';
-    const mark = (html: string) => html.match(/class="fill" width="([\d.]+%)"[^>]*><\/rect><rect class="mark" x="([\d.]+%)"/)?.slice(1);
+    lift(3, [['b', 500, 60], ['c', 100, 60]]);
+    lift(40, [['b', 2000, 120], ['r', 1000, 60]]);
 
     const month = section(render(db, ['tonal'], { range: '30d' }), 'Muscles');
-    expect(text(month)).toContain('Mark: volume in the 30 days before');
-    // The previous volume is the largest, so it sets the scale.
-    expect(mark(row(month, 'Chest'))).toEqual(['25%', '100%']);
-    expect(text(row(month, 'Chest'))).toContain('Volume 500.0 kg , previous 30 days 2K kg');
-    // Nothing now, but something before: the bar is there, empty, to carry the mark.
-    expect(mark(row(month, 'Back'))).toEqual(['0%', '50%']);
-    expect(text(row(month, 'Back'))).toContain('Volume — , previous 30 days 1K kg');
-    expect(mark(row(month, 'Biceps'))).toBeUndefined();
-    for (const range of ['90d', 'all'] as const) {
-      const html = section(render(db, ['tonal'], { range }), 'Muscles');
-      expect(html).not.toContain('class="mark"');
-      expect(text(html)).not.toMatch(/Mark:|previous/);
-    }
+    expect(text(month)).not.toContain('Mark:');
+    // The previous figures are the largest, so they set each column's scale.
+    expect(barsOf(month, 'Chest')).toEqual([
+      {
+        label: 'Chest · Time: Last 30 days: 1 min · 50%, 30 days before: 2 min, The mark is the 30 days before',
+        tabindex: '0',
+        fill: '50%',
+        mark: '100%',
+      },
+      {
+        label: 'Chest · Volume: Last 30 days: 500.0 kg, 30 days before: 2K kg, The mark is the 30 days before',
+        tabindex: '-1',
+        fill: '25%',
+        mark: '100%',
+      },
+    ]);
+    // Nothing now, but something before: the bars are there, empty, to carry the marks.
+    expect(barsOf(month, 'Back').map((b) => [b.fill, b.mark])).toEqual([['0%', '50%'], ['0%', '50%']]);
+    expect(barsOf(month, 'Back')[0]?.label).toBe('Back · Time: Last 30 days: 0 min · 0%, 30 days before: 1 min, The mark is the 30 days before');
+    // Something now and nothing before: no mark, and the tip says the period before had none.
+    expect(barsOf(month, 'Biceps')).toEqual([
+      { label: 'Biceps · Time: Last 30 days: 1 min · 50%, 30 days before: —', tabindex: '-1', fill: '50%', mark: undefined },
+      { label: 'Biceps · Volume: Last 30 days: 100.0 kg, 30 days before: —', tabindex: '-1', fill: '5%', mark: undefined },
+    ]);
+    // A muscle with nothing either time has its time's empty bar (0%) and no volume bar.
+    expect(barsOf(month, 'Quads').map((b) => [b.fill, b.mark])).toEqual([['0%', undefined]]);
+
+    const all = section(render(db, ['tonal'], { range: 'all' }), 'Muscles');
+    expect(all).not.toContain('class="mark"');
+    expect(barsOf(all, 'Chest').map((b) => b.label)).toEqual(['Chest · Time: All time: 3 min · 60%', 'Chest · Volume: All time: 2.5K kg']);
+  });
+
+  test('the bars are one Tab stop: the first bar of the top row', () => {
+    const db = tempDb();
+    tonal(db);
+    const all = bars(section(render(db, ['tonal']), 'Muscles'));
+    expect(all.length).toBeGreaterThan(1);
+    expect(all.map((b) => b.tabindex)).toEqual(all.map((_, i) => (i === 0 ? '0' : '-1')));
+    expect(all[0]?.label).toStartWith('Chest · Time: ');
   });
 
   test('with no set duration at all every time is a dash with no bar', () => {
@@ -280,7 +328,7 @@ describe('Strength', () => {
     const set = { movementId: 'b', startedAt: noon(3).toISOString(), weightKg: 1, volumeKg: 400, reps: 1, oneRepMaxKg: null, durationS: null };
     replaceStrengthSets(db, 'tonal', workout(db, 'tonal', 3, 600, 500), [set]);
     const card = section(render(db, ['tonal']), 'Muscles');
-    expect(text(card)).toContain('Chest Time — Volume 400.0 kg');
+    expect(text(card)).toContain('Chest Time — 400.0 kg');
     expect(card.match(/<svg class="strength-bar"/g)).toHaveLength(1);
   });
 

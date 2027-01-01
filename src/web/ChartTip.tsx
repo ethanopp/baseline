@@ -1,4 +1,13 @@
-import { type Dispatch, type KeyboardEvent, type PointerEvent, type SetStateAction, useId, useState } from 'react';
+import {
+  type Dispatch,
+  type FocusEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  type SetStateAction,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { nearestIndex } from './chart';
 
 /**
@@ -82,6 +91,38 @@ export function useChartTip(
     }),
   };
   return { active, follows: chosen !== null && chosen.by !== by, show, hide, svgProps };
+}
+
+/**
+ * The tip of a chart whose points are their own focusable elements (the heatmap's days, Strength's
+ * muscle bars): the element-anchored counterpart of `useChartTip`, drawn with the same `ChartTip`.
+ * Put `box` on the element that holds both the points and the `ChartTip`, and spread
+ * `anchorProps(content)` on each point. A pointer entering or focus shows the point's tip just above
+ * its centre; only a mouse leaving hides it (a tap's stays until focus moves), as does a touch the
+ * browser took over to scroll (no tap) and focus leaving. Nothing here clicks.
+ */
+export function useAnchoredTip() {
+  const box = useRef<HTMLDivElement>(null);
+  const [tip, setTip] = useState<{ point: TipPoint; width: number } | null>(null);
+  const hide = () => setTip(null);
+  const anchorProps = (content: Pick<TipPoint, 'title' | 'lines'>) => {
+    const show = (e: PointerEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
+      const outer = box.current?.getBoundingClientRect();
+      if (!outer) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      setTip({ point: { x: r.left + r.width / 2 - outer.left, y: r.top - outer.top, ...content }, width: outer.width });
+    };
+    return {
+      onPointerEnter: show,
+      onFocus: show,
+      onPointerLeave: (e: PointerEvent<HTMLElement>) => {
+        if (e.pointerType === 'mouse') hide();
+      },
+      onPointerCancel: hide,
+      onBlur: hide,
+    };
+  };
+  return { box, tip, anchorProps, hide };
 }
 
 /** Half of `.chart-tip`'s max-width. */

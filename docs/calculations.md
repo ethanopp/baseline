@@ -210,6 +210,8 @@ Overall, upper body, lower body and core are Tonal's own scores. Each day keeps 
 
 These cover every connected source's counted strength workouts in the range, not only Tonal's. Training time adds up their durations. Volume adds up the volume of those that report one. A strength class titled as a warm-up or cool-down is not a strength workout here: it has [a type of its own](#workout-types-and-excluded-workouts).
 
+Each shows its percent change against the same figure over the period of the same length just before, as the Overview's [workout totals](#workout-totals) do. The change is a dash when that period has none of the figure, or has zero. All time has no period before, so it shows no change. A range with no strength workout shows a dash for every figure, Sessions included.
+
 *Origin: the figures are Vendor. What is counted is Baseline's choice.*
 
 ### Set weight and volume
@@ -235,7 +237,7 @@ Each muscle's time and volume in the range, from the same workouts as the totals
 
 **The percent** is a muscle's share of all muscles' time added together. Because of the half credits, that sum is not the same as the training time above it.
 
-**The mark on the volume bar** is the muscle's volume in the period of the same length just before. All time has none.
+**The marks on the bars.** The mark on the time bar is the muscle's time in the period of the same length just before, credited the same way, so time from classes without sets counts. The mark on the volume bar is its volume in that period. A muscle with nothing in the range but something before still gets a bar, empty, to carry the mark. All time has no period before, so it has no marks. Each bar's tip gives the figure for the range and the one for the period before.
 
 **Names Baseline does not know, or that you chose to ignore.** In recorded sets, such a name keeps a row of its own here, under the source's name. In a class's reported shares it gets no row: it is [left out, and its time goes to the class's other muscles](#which-muscles-a-workout-works).
 

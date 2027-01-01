@@ -1,13 +1,15 @@
-import { type ReactNode, useState } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
+import type { KpiTile } from '../server/analytics/overview';
 import { type CardRange, inRange, type RangeId } from '../server/analytics/ranges';
-import type { MuscleRow, RegionId, ScorePoint, StrengthPage, TrainingFigures } from '../server/analytics/strength';
+import type { MuscleRow, RegionId, ScorePoint, StrengthPage } from '../server/analytics/strength';
 import type { Units } from '../server/settings';
-import { changeSuffix } from './DateFilter';
-import { changeTone, formatChange } from './KpiBar';
+import { ChartTip, type TipPoint, tipLabel, useAnchoredTip } from './ChartTip';
+import { changeSuffix, periodLabel } from './DateFilter';
+import { changeTone, formatChange, KpiTiles } from './KpiBar';
 import { seriesTone } from './chart';
 import { SeriesPills, toggleShown } from './SeriesPills';
 import { TrendChart } from './TrendChart';
-import { formatHours, formatTrainingTime, formatWeightCompact } from './units';
+import { formatTrainingTime, formatWeightCompact } from './units';
 
 const whole = (n: number) => String(Math.round(n));
 
@@ -36,92 +38,164 @@ function Bar({ value, max, mark = null }: { value: number; max: number; mark?: n
   );
 }
 
-/** One of a row's two figures behind its bar, named for screen readers. */
-function Measure({ name, bar, children }: { name: string; bar: ReactNode; children: ReactNode }) {
-  return (
-    <span className="muscle-measure">
-      {bar}
-      <span className="strength-value">
-        <span className="visually-hidden">{`${name} `}</span>
-        {children}
-      </span>
-    </span>
-  );
+const COLUMNS = ['time', 'volume'] as const;
+type Column = (typeof COLUMNS)[number];
+
+/** A weight as the list prints it: "2K kg". */
+function weightText(kg: number, units: Units): string {
+  const { value, unit } = formatWeightCompact(kg, units);
+  return `${value} ${unit}`;
+}
+
+/** A muscle's figure in a column, as the row prints it; a missing one is a dash. */
+function measureText(m: MuscleRow, column: Column, units: Units): string {
+  if (column === 'time') return m.timePct === null ? '—' : `${formatTrainingTime(m.timeS)} · ${m.timePct}%`;
+  return m.volumeKg === null ? '—' : weightText(m.volumeKg, units);
+}
+
+/** A muscle's figure in a column in the period of the same length before; null when it had none, and for all time. */
+const previousOf = (m: MuscleRow, column: Column) => (column === 'time' ? m.previousTimeS : m.previousVolumeKg);
+
+/** A column has a bar when there is a figure now, or one before to mark. */
+const hasBar = (m: MuscleRow, column: Column) =>
+  (column === 'time' ? m.timePct !== null : m.volumeKg !== null) || previousOf(m, column) !== null;
+
+/**
+ * A bar's tip, which is also its button's name: the figure over the range, the one over the period
+ * before (not for all time, which has none) and, where it is drawn, what the mark is.
+ */
+function barTip(m: MuscleRow, column: Column, range: CardRange, units: Units): Pick<TipPoint, 'title' | 'lines'> {
+  const previous = previousOf(m, column);
+  const before = previous === null ? '—' : column === 'time' ? formatTrainingTime(previous) : weightText(previous, units);
+  return {
+    title: `${m.label} · ${column === 'time' ? 'Time' : 'Volume'}`,
+    lines: [
+      `${periodLabel(range)}: ${measureText(m, column, units)}`,
+      ...(range.since === null ? [] : [`${range.label} before: ${before}`]),
+      ...(previous === null ? [] : [`The mark is the ${range.label.toLowerCase()} before`]),
+    ],
+  };
 }
 
 /**
  * A range's muscles in the server's order, most time first, each with its time (and its share of all
- * muscles' time) and its volume, marked at its volume in the period before. A missing figure is a
- * dash; it has a bar only to carry a mark.
+ * muscles' time) and its volume, each bar marked at its figure in the period before. A missing figure
+ * is a dash; it has a bar only to carry a mark. A bar is a button whose tip (hover, tap or focus) says
+ * what its figures and mark are; the bars are one Tab stop, and the arrow keys move between them.
  */
 function MuscleList({ muscles, units, range }: { muscles: MuscleRow[]; units: Units; range: CardRange }) {
   const period = range.label.toLowerCase();
-  const topTime = Math.max(...muscles.map((m) => m.timeS));
+  const topTime = Math.max(...muscles.flatMap((m) => [m.timeS, m.previousTimeS ?? 0]));
   const topVolume = Math.max(...muscles.flatMap((m) => [m.volumeKg ?? 0, m.previousVolumeKg ?? 0]));
-  const weight = (kg: number) => {
-    const { value, unit } = formatWeightCompact(kg, units);
-    return `${value} ${unit}`;
+  const { box, tip, anchorProps, hide } = useAnchoredTip();
+  // The one bar in the Tab order (a roving tabindex): the last one focused, else the first.
+  const [focused, setFocused] = useState<{ key: string; column: Column } | null>(null);
+  const bars = useRef(new Map<string, HTMLButtonElement>());
+  const first = muscles.flatMap((m) => COLUMNS.filter((c) => hasBar(m, c)).map((column) => ({ key: m.key, column })))[0];
+  const tabbable = focused ?? first;
+
+  // Up/Down go to the next row up or down with a bar in the same column, Left/Right to the row's other bar.
+  const move = (e: KeyboardEvent<HTMLOListElement>) => {
+    const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: 0, ArrowRight: 0 }[e.key];
+    if (step === undefined || !tabbable) return;
+    e.preventDefault();
+    const at = muscles.findIndex((m) => m.key === tabbable.key);
+    const column = step !== 0 ? tabbable.column : e.key === 'ArrowLeft' ? 'time' : 'volume';
+    const rows = step === 0 ? muscles.slice(at, at + 1) : step < 0 ? muscles.slice(0, at).reverse() : muscles.slice(at + 1);
+    const row = rows.find((m) => hasBar(m, column));
+    const to = row && { key: row.key, column };
+    if (!to) return;
+    setFocused(to);
+    const button = bars.current.get(`${to.key}/${to.column}`);
+    button?.focus();
+    button?.scrollIntoView({ block: 'nearest' });
   };
+
+  const measure = (m: MuscleRow, column: Column) => {
+    const name = column === 'time' ? 'Time' : 'Volume';
+    const text = measureText(m, column, units);
+    if (!hasBar(m, column)) {
+      return (
+        <span className="muscle-measure">
+          <span className="strength-value">
+            <span className="visually-hidden">{`${name} `}</span>
+            {text}
+          </span>
+        </span>
+      );
+    }
+    const id = `${m.key}/${column}`;
+    const content = barTip(m, column, range, units);
+    const anchor = anchorProps(content);
+    return (
+      <button
+        type="button"
+        className="muscle-measure"
+        aria-label={tipLabel(content)}
+        tabIndex={tabbable?.key === m.key && tabbable.column === column ? 0 : -1}
+        ref={(el) => {
+          if (el) bars.current.set(id, el);
+          else bars.current.delete(id);
+        }}
+        {...anchor}
+        onFocus={(e) => {
+          setFocused({ key: m.key, column });
+          anchor.onFocus(e);
+        }}
+      >
+        {column === 'time' ? (
+          <Bar value={m.timeS} max={topTime} mark={m.previousTimeS} />
+        ) : (
+          <Bar value={m.volumeKg ?? 0} max={topVolume} mark={m.previousVolumeKg} />
+        )}
+        <span className="strength-value">{text}</span>
+      </button>
+    );
+  };
+
   return (
-    <>
-      {muscles.some((m) => m.previousVolumeKg !== null) && <p className="note">{`Mark: volume in the ${period} before`}</p>}
-      <div className="muscle-list fill-scroll" role="group" aria-label={`Muscles over ${period}, most time first`} tabIndex={0}>
+    <div className="muscle-list-box" ref={box}>
+      <div
+        className="muscle-list fill-scroll"
+        role="group"
+        aria-label={`Muscles over ${period}, most time first`}
+        tabIndex={0}
+        onScroll={hide}
+      >
         <div className="muscle-row muscle-list-head label" aria-hidden="true">
           <span className="strength-name" />
           <span>Time</span>
           <span>Volume</span>
         </div>
-        <ol>
+        <ol onKeyDown={move}>
           {muscles.map((m) => (
             <li key={m.key} className="muscle-row">
               <span className="strength-name">{m.label}</span>
-              <Measure name="Time" bar={m.timePct !== null && <Bar value={m.timeS} max={topTime} />}>
-                {m.timePct === null ? '—' : `${formatTrainingTime(m.timeS)} · ${m.timePct}%`}
-              </Measure>
-              <Measure
-                name="Volume"
-                bar={(m.volumeKg !== null || m.previousVolumeKg !== null) && <Bar value={m.volumeKg ?? 0} max={topVolume} mark={m.previousVolumeKg} />}
-              >
-                {m.volumeKg === null ? '—' : weight(m.volumeKg)}
-                {m.previousVolumeKg !== null && <span className="visually-hidden">{`, previous ${period} ${weight(m.previousVolumeKg)}`}</span>}
-              </Measure>
+              {measure(m, 'time')}
+              {measure(m, 'volume')}
             </li>
           ))}
         </ol>
       </div>
-    </>
+      <ChartTip point={tip?.point ?? null} width={tip?.width ?? 0} />
+    </div>
   );
 }
 
 /** The totals over the page's range from every connected source, and its muscles. */
 function MusclesCard({ figures, muscles, units, range }: {
-  figures: TrainingFigures | null;
+  figures: KpiTile[] | null;
   muscles: MuscleRow[];
   units: Units;
   range: CardRange;
 }) {
-  const volume = figures?.volumeKg == null ? null : formatWeightCompact(figures.volumeKg, units);
-  const hours = figures?.trainingS == null ? null : formatHours(figures.trainingS);
   return (
     <section className="card strength-card" aria-label="Muscles">
       <h2 className="label">Muscles</h2>
       {figures === null ? (
         <p className="note">No strength workouts yet</p>
       ) : (
-        <ul className="strength-tiles">
-          <li className="kpi">
-            <h3 className="label">Sessions</h3>
-            <Figure value={String(figures.sessions)} />
-          </li>
-          <li className="kpi">
-            <h3 className="label">Training time</h3>
-            <Figure value={hours?.value ?? '—'} unit={hours?.unit} />
-          </li>
-          <li className="kpi">
-            <h3 className="label">Volume</h3>
-            <Figure value={volume?.value ?? '—'} unit={volume?.unit} />
-          </li>
-        </ul>
+        <KpiTiles tiles={figures} range={range} units={units} />
       )}
       {/* Keyed by the range, so a changed list opens at its top. */}
       {muscles.length > 0 && <MuscleList key={range.id} muscles={muscles} units={units} range={range} />}
