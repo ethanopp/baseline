@@ -102,11 +102,34 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  /* The title's and subtitle's line heights, which the logo's height adds up (26 and 14 px). */
+  --title-lh: 1.625rem;
+  --subtitle-lh: 0.875rem;
 }
 
 .topbar h1 {
   margin: 0;
   font-size: 1.4rem;
+  line-height: var(--title-lh);
+}
+
+.topbar .label {
+  line-height: var(--subtitle-lh);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* As tall as the two lines together, at every width. */
+.brand-logo {
+  flex: none;
+  display: block;
+  height: calc(var(--title-lh) + var(--subtitle-lh));
+  width: auto;
+  aspect-ratio: 1;
 }
 
 .settings-link {
@@ -121,6 +144,19 @@ body {
 .settings-link:hover,
 .settings-link[aria-current='page'] {
   color: #fff;
+}
+
+/* On a phone the logo leaves no room for the word beside the title, so Settings is its icon there, the
+   word still read by a screen reader (as .visually-hidden). */
+@media (max-width: 599px) {
+  .settings-link span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* The tabs, with the page's filters at the row's right end: the date filter last, on Cardio after the
