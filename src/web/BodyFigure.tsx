@@ -25,7 +25,6 @@ const SHAPES: Record<MuscleId, Partial<Record<View, Shape>>> = {
   shoulders: { front: { side: [SHOULDER] }, back: { side: [SHOULDER] } },
   biceps: { front: { side: [UPPER_ARM] } },
   triceps: { back: { side: [UPPER_ARM] } },
-  forearms: { front: { side: [FOREARM] }, back: { side: [FOREARM] } },
   abs: {
     front: {
       side: ['M43,54 L49.5,54 L49.5,63 L43,63 Z', 'M43,65 L49.5,65 L49.5,74 L43,74 Z', 'M43,76 L49.5,76 L49.5,92 C46,90 44,88 43,86 Z'],
@@ -70,13 +69,17 @@ const SHAPES: Record<MuscleId, Partial<Record<View, Shape>>> = {
   },
 };
 
-/** What is not a muscle, the same front and back: head and neck, then a side's hand, knee and foot, mirrored. */
+/**
+ * What is not a muscle, the same front and back: head and neck, then a side's forearm, hand, knee
+ * and foot, mirrored. Tonal tracks no forearms, so they are body, never a muscle.
+ */
 const BODY: Shape = {
   center: [
     'M50,4 C56,4 60,9 60,15 C60,21 56,26 50,26 C44,26 40,21 40,15 C40,9 44,4 50,4 Z',
     'M45,24 L55,24 L56,31 L44,31 Z',
   ],
   side: [
+    FOREARM,
     'M16,95 L25,95 L24,104 C22,108 17,108 15,104 Z',
     'M37,150 L46,150 L45.5,156 L38,156 Z',
     'M39,189 L45,189 L46,199 L36,199 Z',

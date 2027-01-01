@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ALL_MUSCLES, MUSCLES, muscleChoiceOf, muscleOf, musclesInTitle, sharesOf, withChoice } from './muscles';
+import { ALL_MUSCLES, MUSCLES, muscleChoiceOf, muscleOf, musclesInTitle, sharesOf, storedChoice, withChoice } from './muscles';
 import { displayName, kindKey, kindLabel, muscleLoads, WARM_UP_KEY, workoutType } from './workout-types';
 
 test('an activity maps to its workout type whatever its spelling; unknown kinds are other', () => {
@@ -29,6 +29,7 @@ test("a warm-up's Settings entry is the one warm-up key; any other record's is i
 
 test('an activity loads its muscles from the same table; strength loads every muscle, unknown kinds none', () => {
   expect(muscleLoads('Running').muscles).toEqual(['quads', 'hamstrings', 'glutes', 'calves']);
+  expect(muscleLoads('Jumping rope').muscles).toEqual(['calves', 'quads', 'shoulders']);
   expect(muscleLoads('strength_training').muscles).toEqual(ALL_MUSCLES);
   expect(muscleLoads('yoga').muscles).toEqual([]);
 });
@@ -95,14 +96,41 @@ test('a choice equal to the shipped mapping is not stored; any other is, by name
   expect(withChoice({ core: 'obliques' }, 'core', 'biceps')).toEqual({ core: 'biceps' });
 });
 
-test("Tonal's twelve muscles and no others: inner and outer thigh names, old adductors too, are glutes", () => {
+test("Tonal's eleven muscles and no others: inner and outer thigh names, old adductors too, are glutes", () => {
   expect(MUSCLES.map((m) => m.label)).toEqual([
-    'Chest', 'Shoulders', 'Biceps', 'Triceps', 'Forearms', 'Abs', 'Obliques', 'Quads', 'Back', 'Glutes', 'Hamstrings', 'Calves',
+    'Chest', 'Shoulders', 'Biceps', 'Triceps', 'Abs', 'Obliques', 'Quads', 'Back', 'Glutes', 'Hamstrings', 'Calves',
   ]);
   for (const name of ['adductors', 'Adductor', 'inner_thighs', 'abductors', 'Abductor', 'hips']) expect(muscleOf(name, {})).toBe('glutes');
 });
 
-const UPPER = ['chest', 'shoulders', 'biceps', 'triceps', 'forearms', 'back'];
+test('a forearm name counts toward no muscle, as an ignored name: its share goes to the other muscles', () => {
+  for (const name of ['Forearms', 'forearm', 'FOREARM']) {
+    expect(muscleChoiceOf(name, {})).toBe('ignore');
+    expect(muscleOf(name, {})).toBeNull();
+  }
+  expect(sharesOf([{ name: 'forearms', weight: 50 }, { name: 'biceps', weight: 30 }, { name: 'back', weight: 10 }], {})).toEqual({
+    biceps: 0.75,
+    back: 0.25,
+  });
+  expect(musclesInTitle('Forearm Burner')).toEqual([]);
+  // Ignoring it is the shipped mapping, so choosing ignore stores nothing.
+  expect(withChoice({}, 'Forearms', 'ignore')).toEqual({});
+  // The owner may still map a forearm name to a muscle.
+  expect(muscleOf('Forearms', { forearms: 'biceps' })).toBe('biceps');
+});
+
+test('a choice stored as forearms, before it was retired, reads as ignored; stored data is not rewritten', () => {
+  expect(storedChoice('forearms')).toBe('ignore');
+  expect(storedChoice('chest')).toBe('chest');
+  expect(storedChoice('ignore')).toBe('ignore');
+  for (const bad of ['nope', 'Chest', 'toString', null, 3]) expect(storedChoice(bad)).toBeNull();
+  const owner = { grip: 'forearms', pecs: 'biceps' } as const;
+  expect(muscleChoiceOf('Grip', owner)).toBe('ignore');
+  expect(muscleOf('Pecs', owner)).toBe('biceps');
+  expect(sharesOf([{ name: 'grip', weight: 1 }, { name: 'pecs', weight: 1 }], owner)).toEqual({ biceps: 1 });
+});
+
+const UPPER = ['chest', 'shoulders', 'biceps', 'triceps', 'back'];
 const LOWER = ['quads', 'glutes', 'hamstrings', 'calves'];
 /** In MUSCLES order, as musclesInTitle returns them. */
 const ordered = (ids: string[]) => ALL_MUSCLES.filter((m) => ids.includes(m));
@@ -114,10 +142,10 @@ test('each title word names its muscles', () => {
     ['Legs', LOWER],
     ['Leg Day', LOWER],
     ['Push', ['chest', 'shoulders', 'triceps']],
-    ['Pull', ['back', 'biceps', 'forearms']],
+    ['Pull', ['back', 'biceps']],
     ['Core', ['abs', 'obliques']],
-    ['Arms', ['biceps', 'triceps', 'forearms']],
-    ['Arm Blast', ['biceps', 'triceps', 'forearms']],
+    ['Arms', ['biceps', 'triceps']],
+    ['Arm Blast', ['biceps', 'triceps']],
     ['Full Body', [...ALL_MUSCLES]],
     ['Total Body', [...ALL_MUSCLES]],
     ['20 min Barre', [...LOWER, 'abs']],
@@ -127,14 +155,14 @@ test('each title word names its muscles', () => {
 
 test("several words in a title combine, a muscle's own name counts, and two words are read before one", () => {
   expect(musclesInTitle('Upper Body Push')).toEqual(ordered(UPPER));
-  expect(musclesInTitle('Core & Arms')).toEqual(['biceps', 'triceps', 'forearms', 'abs', 'obliques']);
+  expect(musclesInTitle('Core & Arms')).toEqual(['biceps', 'triceps', 'abs', 'obliques']);
   expect(musclesInTitle('Glutes and Hamstrings')).toEqual(['glutes', 'hamstrings']);
   expect(musclesInTitle('Lower Back Rescue')).toEqual(['back']);
   expect(musclesInTitle('Power Hour')).toEqual([]);
 });
 
 test('a strength workout loads the muscles its title names, else every muscle; cardio ignores its title', () => {
-  expect(muscleLoads('Strength training', 'Push & Pull').muscles).toEqual(ordered(['chest', 'shoulders', 'triceps', 'back', 'biceps', 'forearms']));
+  expect(muscleLoads('Strength training', 'Push & Pull').muscles).toEqual(ordered(['chest', 'shoulders', 'triceps', 'back', 'biceps']));
   expect(muscleLoads('Strength training', 'Power Hour').muscles).toEqual(ALL_MUSCLES);
   expect(muscleLoads('Strength training', null).muscles).toEqual(ALL_MUSCLES);
   expect(muscleLoads('Running', 'Legs and Arms').muscles).toEqual(muscleLoads('Running').muscles);

@@ -85,7 +85,7 @@ One square a day for the current week and the 51 before it. The shade is the day
 
 ### Muscle load
 
-Each of twelve muscles is **fresh**, **recovering** or **fatigued**. The level comes from Tonal's reading or from Baseline's estimate, never a blend.
+Each of eleven muscles is **fresh**, **recovering** or **fatigued**. The level comes from Tonal's reading or from Baseline's estimate, never a blend.
 
 **Tonal's reading comes first.** Tonal scores each muscle's readiness from 0 to 100, where 100 is recovered. Baseline uses it while it is no more than 24 hours old:
 
@@ -142,17 +142,17 @@ Baseline uses the first of these that applies:
 
 | Words in the title | Muscles |
 | --- | --- |
-| Upper body | Chest, shoulders, back, biceps, triceps, forearms |
+| Upper body | Chest, shoulders, back, biceps, triceps |
 | Lower body, leg, legs | Quads, glutes, hamstrings, calves |
 | Push | Chest, shoulders, triceps |
-| Pull | Back, biceps, forearms |
+| Pull | Back, biceps |
 | Core | Abs, obliques |
-| Arm, arms | Biceps, triceps, forearms |
+| Arm, arms | Biceps, triceps |
 | Barre | Quads, glutes, hamstrings, calves, abs |
-| Full body, total body | All twelve |
+| Full body, total body | All eleven |
 | A muscle's own name | That muscle |
 
-Several matches are combined. Two words are read together first, so "Lower Back" means back. A strength title with no such word loads all twelve muscles.
+Several matches are combined. Two words are read together first, so "Lower Back" means back. A strength title with no such word loads all eleven muscles.
 
 *Origin: the sets and shares are Vendor, unofficial. The word list is Baseline's choice, checked against Peloton's class titles. The activity table is a Draft.*
 
@@ -481,7 +481,7 @@ The activity's name decides a workout's type, and the muscles it loads when noth
 
 | Activity | Type | Muscles |
 | --- | --- | --- |
-| Strength, strength training, weightlifting, weights, functional training, cross training, CrossFit, bodyweight | Strength | All twelve |
+| Strength, strength training, weightlifting, weights, functional training, cross training, CrossFit, bodyweight | Strength | All eleven |
 | Running, treadmill running, walking, hiking, stair climbing, StairMaster, elliptical | Cardio | Quads, hamstrings, glutes, calves |
 | Cycling, indoor cycling, mountain biking | Cardio | Quads, glutes, calves |
 | Rowing, Peloton Row and Row bootcamp | Cardio | Back, quads, glutes, hamstrings, biceps |
@@ -490,7 +490,7 @@ The activity's name decides a workout's type, and the muscles it loads when noth
 | Cross-country skiing | Cardio | Quads, glutes, hamstrings, back, triceps, abs |
 | Dancing | Cardio | Quads, glutes, calves |
 | Boxing | Cardio | Shoulders, chest, triceps, abs, obliques, calves |
-| Jumping rope | Cardio | Calves, quads, shoulders, forearms |
+| Jumping rope | Cardio | Calves, quads, shoulders |
 | Anything else | Other | None |
 
 *Origin: Draft.*
@@ -511,7 +511,7 @@ With neither, there are no heart rate zones, cardio gets no effort score, and st
 
 ### Muscle names
 
-Each source has its own names for muscles. Baseline reads them all as Tonal's twelve: chest, shoulders, biceps, triceps, forearms, abs, obliques, quads, back, glutes, hamstrings and calves. Spelling, capitals and spaces do not matter. Besides obvious short forms such as "quad" or "pecs":
+Each source has its own names for muscles. Baseline reads them all as Tonal's eleven: chest, shoulders, biceps, triceps, abs, obliques, quads, back, glutes, hamstrings and calves. Spelling, capitals and spaces do not matter. Besides obvious short forms such as "quad" or "pecs":
 
 | Name | Counts as |
 | --- | --- |
@@ -519,8 +519,9 @@ Each source has its own names for muscles. Baseline reads them all as Tonal's tw
 | Core, abdominals | Abs |
 | Traps, trapezius, lats, latissimus dorsi, rhomboids, and upper, mid, lower or low back | Back |
 | Hips, adductors, abductors, inner thighs | Glutes |
+| Forearm, forearms | Nothing: ignored, as Tonal tracks no forearms |
 
-You can move any name to another muscle, or ignore it, and past workouts follow. A name that is new to Baseline is not counted in muscle load until you choose a muscle for it. On the Strength page, a name from recorded sets [keeps a row of its own](#muscles) instead. A new or ignored name in a class's reported shares is left out on both, and [the other muscles take its part](#which-muscles-a-workout-works).
+You can move any name to another muscle, or ignore it, and past workouts follow. Forearms was once a muscle of its own: a name you moved to it before reads as ignored, and your saved choices are kept as they were. A name that is new to Baseline is not counted in muscle load until you choose a muscle for it. On the Strength page, a name from recorded sets [keeps a row of its own](#muscles) instead. A new or ignored name in a class's reported shares is left out on both, and [the other muscles take its part](#which-muscles-a-workout-works).
 
 "Core" is read differently in a workout's title, where it means abs and obliques.
 

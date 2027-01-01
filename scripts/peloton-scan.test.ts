@@ -94,7 +94,7 @@ describe('the Peloton library scan', () => {
 
     // Counted once per title, with what musclesInTitle reads today.
     expect(note).toContain('| legs | 2 | quads, glutes, hamstrings, calves |');
-    expect(note).toContain('| upper body | 3 | chest, shoulders, biceps, triceps, forearms, back |');
+    expect(note).toContain('| upper body | 3 | chest, shoulders, biceps, triceps, back |');
     expect(note).toContain('| basics | 2 | — |');
     expect(note).toContain('- Library: 2 of 10 titles (20%) name no muscle today.');
     // The invented field on every other class's details, and the owner's stored strength class.

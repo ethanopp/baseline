@@ -59,7 +59,7 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
   const strength = strengthPage(db, CONNECTED, NOW);
   expect(strength.scores?.tiles).toHaveLength(4);
   const muscles = strength.muscles['30d'];
-  expect(muscles).toHaveLength(12);
+  expect(muscles).toHaveLength(11);
   for (const m of muscles) expect([m.key, m.timeS > 0, m.volumeKg !== null, m.previousVolumeKg !== null]).toEqual([m.key, true, true, true]);
   expect(new Set(muscles.map((m) => m.timePct)).size).toBeGreaterThan(4);
   expect(effortByMovement(db, CONNECTED, NOW)?.movements).toHaveLength(40);

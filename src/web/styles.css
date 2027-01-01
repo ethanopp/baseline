@@ -792,7 +792,7 @@ button:disabled {
 }
 
 @media (min-width: 1240px) {
-  /* Slim tags: however the twelve muscles fall into the levels, all marked estimate but one, the card
+  /* Slim tags: however the eleven muscles fall into the levels, all marked estimate but one, the card
      needed at most 385 px at 1440 wide with a note under its title, which it no longer has, and its row
      has 396 px at 1440x900. */
   .page.wide .muscle-tags {

@@ -10,9 +10,10 @@ export function nameKey(name: string): string {
 }
 
 /**
- * The one list of muscles the app knows, in display order: Tonal's twelve and no others; every
- * other name from any source maps into one of them through ALIASES or the owner's choice, on read
- * (`muscleOf`). `MuscleId` is derived from it; the soreness figure (web/MuscleMap.tsx; where each
+ * The one list of muscles the app knows, in display order: Tonal's eleven and no others; every
+ * other name from any source maps into one of them, or into nothing, through ALIASES or the owner's
+ * choice, on read (`muscleOf`). Tonal tracks no forearms (docs/tonal-field-note.md), so neither does
+ * Baseline. `MuscleId` is derived from it; the soreness figure (web/MuscleMap.tsx; where each
  * is drawn is web/BodyFigure.tsx) and the activity loads use these ids.
  */
 export const MUSCLES = [
@@ -20,7 +21,6 @@ export const MUSCLES = [
   { id: 'shoulders', label: 'Shoulders' },
   { id: 'biceps', label: 'Biceps' },
   { id: 'triceps', label: 'Triceps' },
-  { id: 'forearms', label: 'Forearms' },
   { id: 'abs', label: 'Abs' },
   { id: 'obliques', label: 'Obliques' },
   { id: 'quads', label: 'Quads' },
@@ -35,19 +35,29 @@ export type MuscleId = (typeof MUSCLES)[number]['id'];
 /** Every muscle id, in order: what a whole-body activity loads. */
 export const ALL_MUSCLES: readonly MuscleId[] = MUSCLES.map((m) => m.id);
 
+/** What a muscle name counts toward: one of the eleven, or nothing when it is ignored. */
+export type MuscleChoice = MuscleId | 'ignore';
+
+/**
+ * Muscle ids Baseline once had, with what a name or a stored choice of one reads as now. Forearms
+ * was a muscle until Baseline took Tonal's eleven; stored data keeps it, and it reads as ignored.
+ */
+const RETIRED = { forearms: 'ignore' } as const satisfies Record<string, MuscleChoice>;
+
 /**
  * The shipped mapping: what a vendor's muscle name means, keyed like the activity table (lowercase
- * letters and digits only). Each id's own normalized name also matches. The owner's overrides live
- * in the `muscleNames` setting and win over it (`muscleChoiceOf`).
+ * letters and digits only). Each id's own normalized name, and each retired id, also matches. The
+ * owner's overrides live in the `muscleNames` setting and win over it (`muscleChoiceOf`).
  */
-const ALIASES: Readonly<Record<string, MuscleId>> = {
+const ALIASES: Readonly<Record<string, MuscleChoice>> = {
   pecs: 'chest',
   pectorals: 'chest',
   delts: 'shoulders',
   deltoids: 'shoulders',
   bicep: 'biceps',
   tricep: 'triceps',
-  forearm: 'forearms',
+  // Tonal tracks no forearms: a source's forearm name counts toward nothing.
+  forearm: 'ignore',
   core: 'abs',
   abdominals: 'abs',
   oblique: 'obliques',
@@ -80,19 +90,27 @@ const ALIASES: Readonly<Record<string, MuscleId>> = {
   calf: 'calves',
 };
 
-const BY_NAME: Readonly<Record<string, MuscleId>> = {
+const BY_NAME: Readonly<Record<string, MuscleChoice>> = {
   ...Object.fromEntries(MUSCLES.map((m) => [nameKey(m.id), m.id])),
+  ...RETIRED,
   ...ALIASES,
 };
 
-/** What a muscle name counts toward: one of the twelve, or nothing when the owner ignores it. */
-export type MuscleChoice = MuscleId | 'ignore';
+/**
+ * What a stored choice means: 'ignore' or a muscle id as is, a retired id as what it reads as now
+ * (RETIRED); null for anything else. Stored choices are never rewritten, only read through this.
+ */
+export function storedChoice(value: unknown): MuscleChoice | null {
+  if (value === 'ignore' || ALL_MUSCLES.includes(value as MuscleId)) return value as MuscleChoice;
+  return typeof value === 'string' && Object.hasOwn(RETIRED, value) ? RETIRED[value as keyof typeof RETIRED] : null;
+}
 
 /**
  * The owner's choices for source muscle names, keyed by `nameKey`: only where they differ from the
- * shipped mapping (`withChoice`), so later fixes to the shipped mapping still reach the owner.
+ * shipped mapping (`withChoice`), so later fixes to the shipped mapping still reach the owner. A
+ * choice saved before a muscle was retired may still hold its id; `storedChoice` reads it.
  */
-export type MuscleNames = Readonly<Record<string, MuscleChoice>>;
+export type MuscleNames = Readonly<Record<string, MuscleChoice | keyof typeof RETIRED>>;
 
 /** A source's muscle names as it reported them, each with its weight (Peloton's class muscle scores). */
 export type ReportedMuscles = Record<string, number>;
@@ -103,7 +121,7 @@ export type ReportedMuscles = Record<string, number>;
  */
 export function muscleChoiceOf(name: string, owner: MuscleNames): MuscleChoice | null {
   const key = nameKey(name);
-  return (Object.hasOwn(owner, key) ? owner[key] : undefined) ?? BY_NAME[key] ?? null;
+  return (Object.hasOwn(owner, key) ? storedChoice(owner[key]) : null) ?? BY_NAME[key] ?? null;
 }
 
 /** The muscle a source's muscle name counts toward, whatever its spelling; null for an unknown or ignored name. */
@@ -116,7 +134,7 @@ export function muscleOf(name: string, owner: MuscleNames): MuscleId | null {
 export function withChoice(owner: MuscleNames, name: string, choice: MuscleChoice): MuscleNames {
   const key = nameKey(name);
   const { [key]: _, ...rest } = owner;
-  return choice === muscleOf(name, {}) ? rest : { ...rest, [key]: choice };
+  return choice === muscleChoiceOf(name, {}) ? rest : { ...rest, [key]: choice };
 }
 
 /** The share of a workout each muscle took; the shares sum to 1. */
@@ -140,7 +158,7 @@ export function sharesOf(named: readonly { name: string; weight: number }[], own
 }
 
 const LOWER_BODY: readonly MuscleId[] = ['quads', 'glutes', 'hamstrings', 'calves'];
-const ARMS: readonly MuscleId[] = ['biceps', 'triceps', 'forearms'];
+const ARMS: readonly MuscleId[] = ['biceps', 'triceps'];
 
 /**
  * The one table of words in a workout's title that name the muscles it trains, keyed by
@@ -152,12 +170,12 @@ const ARMS: readonly MuscleId[] = ['biceps', 'triceps', 'forearms'];
  * duration keeps its estimate small, and 'Upper Body Warm Up' maps by its region).
  */
 const TITLE_WORDS: Readonly<Record<string, readonly MuscleId[]>> = {
-  upperbody: ['chest', 'shoulders', 'back', 'biceps', 'triceps', 'forearms'],
+  upperbody: ['chest', 'shoulders', 'back', 'biceps', 'triceps'],
   lowerbody: LOWER_BODY,
   legs: LOWER_BODY,
   leg: LOWER_BODY,
   push: ['chest', 'shoulders', 'triceps'],
-  pull: ['back', 'biceps', 'forearms'],
+  pull: ['back', 'biceps'],
   core: ['abs', 'obliques'],
   arms: ARMS,
   arm: ARMS,
@@ -171,7 +189,7 @@ const wordMuscles = (key: string): readonly MuscleId[] | null => {
   const muscles = TITLE_WORDS[key];
   if (muscles) return muscles;
   const muscle = BY_NAME[key];
-  return muscle ? [muscle] : null;
+  return muscle && muscle !== 'ignore' ? [muscle] : null;
 };
 
 /**
