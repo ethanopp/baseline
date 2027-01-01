@@ -15,7 +15,8 @@ import { MUSCLES, type ReportedMuscles } from '../muscles';
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import type { WorkoutType } from '../workout-types';
-import { type MuscleRow, strengthPage } from './strength';
+import type { RangeId } from './ranges';
+import { type MuscleRow, type StrengthPage, strengthPage } from './strength';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -100,6 +101,10 @@ function scoreHistory(db: Database) {
   upsertDailyScores(db, { source: 'tonal', day: dayAgo(2), strength: 480, strengthUpper: 520 });
 }
 
+/** A range's totals as [sessions, training time, volume] values, or as [value, change] pairs. */
+const totals = (page: StrengthPage, range: RangeId) => page.training?.[range].map((t) => t.value);
+const changes = (page: StrengthPage, range: RangeId) => page.training?.[range].map((t) => [t.value, t.change, t.against]);
+
 /** The rows with any figure in the range. */
 const worked = (rows: MuscleRow[]) => rows.filter((r) => r.timeS > 0 || r.volumeKg !== null);
 
@@ -113,8 +118,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     for (const [i, id] of IDS.entries()) workout(db, id, 5, { durationS: 600, volumeKg: 100, hour: i });
     scoreHistory(db);
     const page = strengthPage(db, connected, NOW);
-    expect(page.training?.all.sessions ?? 0).toBe(connected.length);
-    expect(page.training?.all.trainingS ?? null).toBe(connected.length ? 600 * connected.length : null);
+    expect(totals(page, 'all')).toEqual(connected.length ? [connected.length, 600 * connected.length, 100 * connected.length] : undefined);
     expect(page.scores !== null).toBe(connected.includes('tonal'));
     for (const rows of Object.values(page.muscles)) {
       expect(rows).toHaveLength(connected.length ? MUSCLES.length : 0);
@@ -136,12 +140,12 @@ describe('training', () => {
       ['1y', dayAgo(364)],
       ['all', null],
     ]);
-    const figures = Object.entries(page.training ?? {}).map(([id, f]) => [id, f.sessions, f.trainingS, f.volumeKg]);
-    expect(figures).toEqual([
-      ['30d', 2, 3000, 1000],
-      ['90d', 3, 6600, 1000],
-      ['1y', 4, 9000, 1500],
-      ['all', 5, 9600, 1500],
+    expect(page.training?.['30d'].map((t) => t.label)).toEqual(['Sessions', 'Training time', 'Volume']);
+    expect(page.ranges.map((r) => [r.id, totals(page, r.id)])).toEqual([
+      ['30d', [2, 3000, 1000]],
+      ['90d', [3, 6600, 1000]],
+      ['1y', [4, 9000, 1500]],
+      ['all', [5, 9600, 1500]],
     ]);
     expect(page.scores).toBeNull();
   });
@@ -151,7 +155,28 @@ describe('training', () => {
     workout(db, 'oura', 3, { durationS: 5000, type: 'cardio' });
     expect(strengthPage(db, ['oura'], NOW).training).toBeNull();
     workout(db, 'oura', 4);
-    expect(strengthPage(db, ['oura'], NOW).training?.['30d']).toEqual({ sessions: 1, trainingS: null, volumeKg: null });
+    expect(totals(strengthPage(db, ['oura'], NOW), '30d')).toEqual([1, null, null]);
+  });
+
+  test("each total's change is against the period of the same length just before; all time has none", () => {
+    const db = tempDb();
+    workout(db, 'oura', 5, { durationS: 1800, volumeKg: 200 });
+    workout(db, 'oura', 10, { durationS: 1200 });
+    // The 30 days before the last 30: days 30 to 59 ago.
+    workout(db, 'oura', 40, { durationS: 2000, volumeKg: 400 });
+    const page = strengthPage(db, ['oura'], NOW);
+    const previous = (value: number | null, change: number | null) => [value, change, 'previous' as const];
+    expect(changes(page, '30d')).toEqual([previous(2, 100), previous(3000, 50), previous(200, -50)]);
+    // Nothing in the 90 days before the last 90.
+    expect(changes(page, '90d')).toEqual([previous(3, null), previous(5000, null), previous(600, null)]);
+    expect(changes(page, 'all')).toEqual([previous(3, null), previous(5000, null), previous(600, null)]);
+  });
+
+  test('a range with no strength workout is a dash for every total, sessions included, with no change', () => {
+    const db = tempDb();
+    workout(db, 'oura', 40, { durationS: 2000, volumeKg: 400 });
+    const page = strengthPage(db, ['oura'], NOW);
+    expect(changes(page, '30d')).toEqual([[null, null, 'previous'], [null, null, 'previous'], [null, null, 'previous']]);
   });
 
   test('an unticked kind leaves sessions, training time and volume by muscle, sets included; ticking brings it back', () => {
@@ -173,12 +198,12 @@ describe('training', () => {
     replaceStrengthSets(db, 'tonal', legs, [set('s', 1000, 4)]);
     const month = () => {
       const page = strengthPage(db, ['tonal'], NOW);
-      return { ...page.training?.['30d'], muscles: worked(page.muscles['30d']).map((r) => [r.label, r.timeS, r.volumeKg]) };
+      return { totals: totals(page, '30d'), muscles: worked(page.muscles['30d']).map((r) => [r.label, r.timeS, r.volumeKg]) };
     };
     const before = month();
-    expect(before).toEqual({ sessions: 2, trainingS: 3000, volumeKg: 1300, muscles: [['Legs', 40, 1000], ['Chest', 40, 300]] });
+    expect(before).toEqual({ totals: [2, 3000, 1300], muscles: [['Legs', 40, 1000], ['Chest', 40, 300]] });
     writeSettings(db, { excludedKinds: ['legday'] });
-    expect(month()).toEqual({ sessions: 1, trainingS: 1800, volumeKg: 300, muscles: [['Chest', 40, 300]] });
+    expect(month()).toEqual({ totals: [1, 1800, 300], muscles: [['Chest', 40, 300]] });
     writeSettings(db, { excludedKinds: [] });
     expect(month()).toEqual(before);
   });
@@ -260,7 +285,7 @@ describe('muscles', () => {
     workout(db, 'oura', 10, { durationS: 5000, name: 'Lower Body Strength' });
     writeSettings(db, { measureSources: { workoutName: ['oura'] } });
     const page = strengthPage(db, ['tonal', 'oura'], NOW);
-    expect(page.training?.all.sessions).toBe(1);
+    expect(totals(page, 'all')?.[0]).toBe(1);
     expect(figures(page.muscles.all)).toEqual([['Chest', 40, 100, 300]]);
   });
 
@@ -297,6 +322,21 @@ describe('muscles', () => {
     expect(chest(by['30d'])).toEqual([['Chest', 3, 30], ['Triceps', 1.5, 15], ['Serratus', null, 8]]);
     expect(chest(by['90d'])).toEqual([['Chest', 433, null]]);
     expect(chest(by.all)).toEqual([['Chest', 433, null]]);
+  });
+
+  test('the previous time is that of the same number of days just before the range, classes without sets included; all time has none', () => {
+    const db = tempDb();
+    movements(db, { press: ['Chest', 'Triceps'] });
+    lift(db, 5, [['press', 60, 100]]);
+    lift(db, 35, [['press', 40, 50]]);
+    // A class without sets, 40 days ago: its 1200 s spread evenly over the twelve muscles.
+    workout(db, 'peloton', 40, { durationS: 1200, name: '20 min Strength' });
+    const time = (rows: MuscleRow[]) => rows.filter((r) => r.key === 'chest' || r.key === 'triceps' || r.key === 'quads').map((r) => [r.label, r.timeS, r.previousTimeS, r.previousVolumeKg]);
+    const by = muscles(db, ['tonal', 'peloton']);
+    expect(time(by['30d'])).toEqual([['Chest', 60, 140, 50], ['Triceps', 30, 120, 25], ['Quads', 0, 100, null]]);
+    // The 90 days before the last 90 had nothing.
+    expect(time(by['90d']).map((r) => r[2])).toEqual([null, null, null]);
+    expect(time(by.all).map((r) => r[2])).toEqual([null, null, null]);
   });
 });
 
