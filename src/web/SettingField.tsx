@@ -6,10 +6,13 @@ export type Commit<T> = { kind: 'none' } | { kind: 'clear' } | { kind: 'save'; v
 /**
  * What to do with the text in a setting's field, the one rule for every typed setting: the saved
  * value unchanged does nothing, an empty field clears the setting, and otherwise the value read from
- * the text is saved when `valid` accepts it and refused when not. `savedText` is what the field
- * shows for the saved value, '' when none.
+ * the text is saved when `valid` accepts it and refused when not. `text` is null when the browser
+ * cannot read what was typed (a half-typed date, "-" in a number field), which it would otherwise
+ * report as empty: that is refused, never a clear. `savedText` is what the field shows for the saved
+ * value, '' when none.
  */
-export function commitOf<T>(text: string, savedText: string, parse: (text: string) => T, valid: (value: T) => boolean): Commit<T> {
+export function commitOf<T>(text: string | null, savedText: string, parse: (text: string) => T, valid: (value: T) => boolean): Commit<T> {
+  if (text === null) return { kind: 'invalid' };
   const typed = text.trim();
   if (typed === savedText) return { kind: 'none' };
   if (typed === '') return { kind: 'clear' };
@@ -51,8 +54,8 @@ export function SettingField<T>({ id, label, type, inputMode, min, max, savedTex
       setInvalid(false);
     }
   }
-  const commit = () => {
-    const c = commitOf(text, savedText, parse, valid);
+  const commit = (input: HTMLInputElement) => {
+    const c = commitOf(input.validity.badInput ? null : text, savedText, parse, valid);
     setInvalid(c.kind === 'invalid');
     if (c.kind === 'save') onSave(c.value);
     else if (c.kind === 'clear') onClear();
@@ -72,11 +75,11 @@ export function SettingField<T>({ id, label, type, inputMode, min, max, savedTex
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? whyId : undefined}
         onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
+        onBlur={(e) => commit(e.currentTarget)}
         onKeyDown={(e) => {
           if (e.key !== 'Enter') return;
           e.preventDefault();
-          commit();
+          commit(e.currentTarget);
         }}
       />
       {invalid && (

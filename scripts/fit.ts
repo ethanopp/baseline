@@ -67,8 +67,8 @@
 // settings button with a name and a tip; or when, on Settings at those sizes, the action buttons are not
 // all one height or a form's buttons do not sit side by side, or in its open source dialog its buttons
 // are not one compact height; or when a typed max heart rate, birthday or minimum workout length is not
-// saved when left or on Enter, not cleared when emptied, or one that is not valid is saved or does not
-// say why; or when, on any page or Settings at
+// saved when left or on Enter, not cleared when emptied, or one that is not valid (a part-erased date
+// or "-" included) is saved, clears it or does not say why; or when, on any page or Settings at
 // 1440x900, 2000x1650 or 390 px, the logo in the top bar does not load, is not square and as tall as
 // the title and subtitle together, or is not left of them with Settings to their right, a card's
 // title is not 17 px in from its card's corner, the totals beside the heatmap have a label over
@@ -1307,6 +1307,7 @@ async function main(): Promise<number> {
     const field = (id: string) =>
       page.evaluate<{ value: string; invalid: boolean; why: string }>(`(() => {
         const el = document.querySelector('#${id}');
+        if (!el) return { value: 'no field', invalid: false, why: '' };
         return { value: el.value, invalid: el.getAttribute('aria-invalid') === 'true', why: document.getElementById(el.getAttribute('aria-describedby'))?.textContent ?? '' };
       })()`);
     const expectSaved = async (what: string, test: string) => {
@@ -1337,6 +1338,23 @@ async function main(): Promise<number> {
     await expectSaved('181 bpm when left', `s.maxHeartRate?.bpm === 181`);
     const shown = await field('max-hr-bpm');
     if (shown.value !== '181' || shown.invalid) failures.push(`${name}: after saving 181 bpm the field shows ${JSON.stringify(shown)}`);
+    // What the browser cannot read, which it reports as empty ("-" in a number field, a date with a
+    // part erased), is refused with why and keeps the saved value: it is not a clear.
+    // Emptied without leaving it, then "-" typed.
+    await page.evaluate(`(() => {
+      const el = document.querySelector('#max-hr-bpm');
+      el.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '-', code: 'Minus', text: '-' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '-', code: 'Minus' });
+    await page.evaluate(`document.querySelector('#max-hr-bpm').blur()`);
+    await Bun.sleep(300);
+    const minus = await field('max-hr-bpm');
+    const afterMinus = await saved();
+    if (!minus.invalid || !minus.why.startsWith('Enter a whole number')) failures.push(`${name}: "-" in the max heart rate shows ${JSON.stringify(minus)}, not why it is refused`);
+    if ((afterMinus.maxHeartRate as { bpm?: number } | null)?.bpm !== 181) failures.push(`${name}: "-" in the max heart rate left ${JSON.stringify(afterMinus.maxHeartRate)} saved, not 181 bpm`);
     await type('max-hr-bpm', '', 'blur');
     await expectSaved('the max heart rate cleared when emptied', `s.maxHeartRate === null`);
 
@@ -1349,7 +1367,24 @@ async function main(): Promise<number> {
     await type('min-workout-minutes', '', 'blur');
     await expectSaved('the minimum length back to 3 when emptied', `s.minWorkoutMinutes === 3`);
     await until(page, `${name}: the emptied minimum length showing 3`, `document.querySelector('#min-workout-minutes').value === '3'`);
-    lines.push(`${name.padEnd(30)} refuses 2999-01-01, 300 bpm and 61 minutes with why; saves 187 on Enter, 181 when left, 10 minutes; emptying clears`);
+
+    await page.evaluate(`document.querySelector('input[name="max-hr-kind"][value="birthday"]').click()`);
+    await until(page, 'the birthday field', `!!document.querySelector('#max-hr-birthday')`);
+    await type('max-hr-birthday', '1985-03-02', 'blur');
+    await expectSaved('a birthday when left', `s.maxHeartRate?.date === '1985-03-02'`);
+    await page.evaluate(`document.querySelector('#max-hr-birthday').focus()`);
+    await press('Backspace', 8);
+    const erased = await page.evaluate<boolean>(`document.querySelector('#max-hr-birthday').validity.badInput`);
+    await page.evaluate(`document.querySelector('#max-hr-birthday').blur()`);
+    await Bun.sleep(300);
+    const partBirthday = await field('max-hr-birthday');
+    const afterErase = await saved();
+    if (!erased) failures.push(`${name}: Backspace in the birthday did not leave a part-erased date, so that case is not checked`);
+    if (!partBirthday.invalid || !partBirthday.why.startsWith('Enter a date from'))
+      failures.push(`${name}: a part-erased birthday shows ${JSON.stringify(partBirthday)}, not why it is refused`);
+    if ((afterErase.maxHeartRate as { date?: string } | null)?.date !== '1985-03-02')
+      failures.push(`${name}: a part-erased birthday left ${JSON.stringify(afterErase.maxHeartRate)} saved, not 1985-03-02`);
+    lines.push(`${name.padEnd(30)} refuses 2999-01-01, 300 bpm, "-", 61 minutes and a part-erased birthday with why; saves 187 on Enter, 181 when left, 10 minutes; emptying clears`);
     await windowShot('settings-typed-values');
   }
 
