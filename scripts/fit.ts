@@ -9,7 +9,8 @@
 // tip without a row and a coloured dot for each line that day; when the Overview scrolls down at 1440x900 or 2000x1650
 // (either page, and Body and Strength, at All time too), or at 2000x1650
 // is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
-// their card empty; when, at 1440x900, the muscle load card has a note under its title or its
+// their card empty; when, at 1440x900, 2000x1650 or 390x844, the muscle load card has hover text or a
+// figure in a muscle's label; when, at 1440x900, the muscle load card has a note under its title or its
 // Fresh, Recovering and Fatigued groups, beside the figures, do not split its body's height; when Body, Strength, Workout
 // History, Strength without its score card, Cardio (also without its effort and body signals cards) or Settings, at
 // either size, scrolls down or sideways, is narrower than the window less its padding, leaves its bottom
@@ -33,7 +34,8 @@
 // sideways on a 390 px phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
 // chart, or tapping one shows no values (or the wrong ones); when, at 390x844, a swipe up from a Body
-// chart or the fitness trend does not scroll the page or leaves a tip; or when the heatmap has no January
+// chart, the fitness trend or a heatmap day does not scroll the page or leaves a tip, or a sideways swipe
+// from a heatmap day does not scroll its grid, scrolls the page or leaves a tip; or when the heatmap has no January
 // label, or scrolls sideways at 1440x900, or cuts off its newest week at 390 px or 800 px (on load,
 // after a reload, or after the window narrows from 1440 px), or hides its weekday labels, or covers
 // its newest week or a day moved to with the arrow keys with them, at 390 px or 800 px; or when, on
@@ -354,21 +356,39 @@ async function main(): Promise<number> {
       await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, modifiers, ...(type === 'keyDown' && text ? { text } : {}) });
     await Bun.sleep(100);
   };
-  /** Swipes a finger up 200 px from `from` (touch emulation on); fails unless the page scrolls and no chart is left showing a tip. */
-  const swipeUp = async (name: string, from: { x: number; y: number }) => {
-    const scrolled = () => page.evaluate<number>('Math.round(scrollY)');
-    const start = await scrolled();
+  /**
+   * Swipes a finger from `from` by `dx`, `dy` px (touch emulation on); fails unless a tip showed when
+   * the finger touched down, `scroller` (a selector; the page when absent) scrolls, the page does not
+   * when another scroller is named, and no chart is left showing a tip.
+   */
+  const swipe = async (name: string, from: { x: number; y: number }, { dx = 0, dy = 0 }, scroller?: string) => {
+    const at = (selector?: string) =>
+      page.evaluate<number>(
+        selector
+          ? `(() => { const el = document.querySelector(${JSON.stringify(selector)}); return Math.round(el.scrollLeft + el.scrollTop); })()`
+          : 'Math.round(scrollX + scrollY)',
+      );
+    const tipsShown = () => page.evaluate<number>(`document.querySelectorAll('.chart-tip:not([hidden])').length`);
+    const start = await at(scroller);
+    const pageStart = await at();
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    // A moment for the touch's tip to be drawn.
+    await Bun.sleep(50);
+    const shown = await tipsShown();
     for (let step = 1; step <= 10; step++) {
-      await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y: from.y - step * 20 }] });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (step * dx) / 10, y: from.y + (step * dy) / 10 }] });
       await Bun.sleep(16);
     }
     await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await Bun.sleep(400);
-    const moved = (await scrolled()) - start;
-    const tips = await page.evaluate<number>(`document.querySelectorAll('.chart-tip:not([hidden])').length`);
-    lines.push(`${name.padEnd(30)} page scrolled ${moved} px, ${tips} tips left`);
-    if (moved <= 0) failures.push(`${name}: the page does not scroll`);
+    const moved = Math.abs((await at(scroller)) - start);
+    const pageMoved = scroller ? Math.abs((await at()) - pageStart) : 0;
+    const tips = await tipsShown();
+    const what = scroller ?? 'page';
+    lines.push(`${name.padEnd(30)} ${what} scrolled ${moved} px${scroller ? ` (page ${pageMoved} px)` : ''}, tip at touch ${shown ? 'shown' : 'none'}, ${tips} tips left`);
+    if (!shown) failures.push(`${name}: no tip showed when the finger touched down`);
+    if (moved <= 0) failures.push(`${name}: ${scroller ? `${scroller} does not scroll` : 'the page does not scroll'}`);
+    if (pageMoved > 0) failures.push(`${name}: the page scrolls too`);
     if (tips > 0) failures.push(`${name}: ${tips} chart tips stay after the scroll`);
   };
   /** What has focus: a name for it, and whether it is in the open dialog (the dialog itself or a control in it). */
@@ -745,7 +765,7 @@ async function main(): Promise<number> {
       const r = svg.getBoundingClientRect();
       return { x: r.left + r.width * 0.1, y: r.top + r.height / 2 };
     })()`);
-  await swipeUp('Cardio 390x844 swipe', await onTrend());
+  await swipe('Cardio 390x844 swipe', await onTrend(), { dy: -200 });
   await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await onTrend()] });
   await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await Bun.sleep(300);
@@ -860,6 +880,23 @@ async function main(): Promise<number> {
   await Bun.sleep(100);
   await until(page, 'the overview page after a reload', LOADED.overview);
   await newestWeek('Overview 390x844 reloaded');
+  // A swipe from a day with workouts scrolls the page (up) or the heatmap's grid (sideways, back from
+  // its newest week) and leaves no tip.
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  const onDay = () =>
+    page.evaluate<{ x: number; y: number }>(`(() => {
+      const scroller = document.querySelector('.heatmap-scroll');
+      scroller.scrollIntoView({ block: 'center' });
+      const box = scroller.getBoundingClientRect();
+      const left = document.querySelector('.heatmap-labels').getBoundingClientRect().right;
+      const days = [...scroller.querySelectorAll('button.day:not(.l0)')].map((d) => d.getBoundingClientRect())
+        .filter((r) => r.left >= left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom);
+      const r = days.find((r) => r.right <= box.right - 60) ?? days[0];
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+  await swipe('Overview 390x844 heatmap swipe up', await onDay(), { dy: -200 });
+  await swipe('Overview 390x844 heatmap swipe sideways', await onDay(), { dx: 120 }, '.heatmap-scroll');
+  await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await open('overview', 800, 1100, false);
   report('Overview 800x1100', await shot('800x1100'), 'width');
   await newestWeek('Overview 800x1100');
@@ -997,7 +1034,7 @@ async function main(): Promise<number> {
     else if (box.left < 0 || box.right > box.width) failures.push(`${name}: the tip is out of the window sideways`);
     await page.evaluate('document.activeElement.blur()');
     await Bun.sleep(100);
-    await swipeUp(`${name} swipe`, await barAt(`.muscle-list li:nth-child(4) button.muscle-measure`));
+    await swipe(`${name} swipe`, await barAt(`.muscle-list li:nth-child(4) button.muscle-measure`), { dy: -200 });
     await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   }
 
@@ -1069,7 +1106,7 @@ async function main(): Promise<number> {
   await open('body', 390, 844, true);
   await Bun.sleep(400);
   await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  await swipeUp('Body 390x844 swipe', await onChart(0, 0.25));
+  await swipe('Body 390x844 swipe', await onChart(0, 0.25), { dy: -200 });
   const tappedDays: string[] = [];
   for (const [n, part] of [[0, 0.25], [1, 0.6]] as const) {
     await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await onChart(n, part)] });
@@ -1360,6 +1397,10 @@ async function main(): Promise<number> {
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
     const size = `${width}x${height}`;
     await open('overview', width, height, mobile, pagedUrl);
+    const figures = await page.evaluate<boolean>(
+      `!!document.querySelector('.muscles title, .muscles [title]') || [...document.querySelectorAll('.muscles g.muscle')].some((g) => /\\d/.test(g.getAttribute('aria-label') ?? ''))`,
+    );
+    if (figures) failures.push(`Overview ${size}: the muscle load card has hover text or a figure in a label`);
     await opensFrom(`Muscle tag ${size}`, '.muscles .muscle-tag', 'click');
     await opensFrom(`Muscle region ${size}`, '.muscles g.muscle', 'Enter');
     await opensFrom(`Overview week ${size}`, '.cardio .week-target', 'click', true);

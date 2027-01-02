@@ -3,7 +3,7 @@ import type { HistoryWorkout, WorkoutHistory } from '../server/analytics/workout
 import type { Units } from '../server/settings';
 import type { SourceId } from '../server/sources';
 import { TYPE_LABELS, WORKOUT_TYPES, type WorkoutType } from '../server/workout-types';
-import { formatDay, formatMinutes, formatWeight } from './units';
+import { formatDay, formatDistance, formatHeartRate, formatMinutes, formatWeight } from './units';
 
 const ago = (days: number) => (days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`);
 
@@ -32,6 +32,8 @@ function Row({ w, units, onOpen }: { w: HistoryWorkout; units: Units; onOpen: (i
           <span className="chip">{TYPE_LABELS[w.workoutType]}</span>
           {w.excluded && <span className="chip workout-excluded">Excluded</span>}
           {w.durationS !== null && <span className="workout-duration">{formatMinutes(w.durationS)}</span>}
+          {w.distanceM !== null && <span className="workout-distance">{formatDistance(w.distanceM, units)}</span>}
+          {w.avgHr !== null && <span className="workout-hr">{formatHeartRate(w.avgHr)}</span>}
           {w.exerciseCount !== null && (
             <span className="workout-exercises">{`${w.exerciseCount} exercise${w.exerciseCount === 1 ? '' : 's'}`}</span>
           )}

@@ -8,7 +8,7 @@ import { ZoneTimes } from './CardioZones';
 import { Modal } from './Modal';
 import { PelotonPerformance } from './PelotonPerformance';
 import { TonalWorkout } from './TonalWorkout';
-import { formatDay, formatDistance, formatMinutes } from './units';
+import { formatDay, formatDistance, formatHeartRate, formatMinutes } from './units';
 
 type Measure = MergeDetail['used'][number]['measure'];
 
@@ -24,7 +24,7 @@ const MEASURE_LABEL: Record<Measure, string> = {
 function formatFigure(measure: Measure, value: number, units: Units): string {
   switch (measure) {
     case 'heartRate':
-      return `${Math.round(value)} bpm`;
+      return formatHeartRate(value);
     case 'calories':
       return `${Math.round(value)} kcal`;
     case 'duration':

@@ -34,8 +34,9 @@ On this page:
 Each page has one filter: 30 days, 90 days, 1 year (365 days) or all time. It opens on 90 days. Today is one of the days counted.
 
 - **Days and weeks.** A day starts and ends at midnight in the server's time zone. A week runs from Sunday to Saturday. A workout belongs to the day it started.
-- **Totals and averages** cover the days in the range. Their change compares them with the period of the same length just before. All time has nothing before it, so it shows no change.
-- **Latest readings** (scores, body measures, body signals, a movement's current value) are compared with the last reading before the range began. If there is none, they are compared with the first reading in the range. For all time, that is the first reading ever.
+- **Totals and averages** (workouts, training time, volume, distance, output, average heart rate, muscle rows) cover the days in the range. Their change is against the period of the same length just before. All time has nothing before it, so it shows no change.
+- **Measurements** (scores, weight and body composition, resting heart rate, HRV, one-rep max and heaviest set) change from where they stood when the range began: the last reading before it, else the first in it. For all time, that is the first reading ever.
+- **A new figure** follows one of these two rules. The [fitness trend](#fitness-trend) and [distance this year](#distance-this-year) keep their own.
 - **How changes are shown.** Changes are in whole percent. Body fat is already a percentage, so its change is in percentage points, to one decimal. A dash means there is nothing to compare with. That includes a comparison with zero.
 - **Colours.** Up is green and down is orange. For body fat and resting heart rate it is the other way round. Weight and average heart rate have no good or bad direction.
 
@@ -86,7 +87,7 @@ One square a day for the current week and the 51 before it. The shade is the day
 
 ### Muscle load
 
-Each of Tonal's eleven muscles, every muscle but forearms, is **fresh**, **recovering** or **fatigued**. The level comes from Tonal's reading or from Baseline's estimate, never a blend. Forearms stays a muscle everywhere else, and a workout's sets are still split over it as below, but the card gives it no level, as Tonal's fatigue chart shows none.
+Each of Tonal's eleven muscles, every muscle but forearms, is **fresh**, **recovering** or **fatigued**. The level comes from Tonal's reading or from Baseline's estimate, never a blend. Forearms stays a muscle everywhere else, and a workout's sets are still split over it as below, but the card gives it no level, as Tonal's fatigue chart shows none. The card shows each muscle's level only: Tonal's score and the set count below decide the level but are not shown, not on hover and not in screen-reader labels.
 
 **Tonal's reading comes first.** Tonal scores each muscle's readiness from 0 to 100, where 100 is recovered. Baseline uses it while it is no more than 24 hours old:
 
@@ -126,7 +127,7 @@ If two of Tonal's names mean the same muscle, the lower score is used. Tonal onl
    | 80% to under 90% | 4 |
    | 90% or more | 5 |
 
-3. **Length.** 60 points for every 30 minutes. Oura marks workouts easy, moderate or hard: easy earns half, hard one and a half times. A workout with no mark counts as moderate, and one with no length counts as 30 minutes. A merged workout uses only the mark of [the source that names it](#one-session-two-sources). By default that is Tonal or Peloton, which send no mark, so it counts as moderate even if Oura marked it hard.
+3. **Length.** 60 points for every 30 minutes. Oura marks workouts easy, moderate or hard: easy earns half, hard one and a half times. A workout with no mark counts as moderate, and one with no length counts as 30 minutes. A [merged workout](#one-session-two-sources) keeps Oura's mark, whichever source names it, so a Peloton ride Oura marked hard counts as hard.
 
 From a birthday, max heart rate here is 220 minus your age, a common but approximate formula.
 
@@ -201,7 +202,7 @@ A made-up example: resting 60, max 180, and 30 minutes at a steady 132 with a sa
 
 > effort = the table's value × (minutes ÷ 30) ^ 0.77
 
-A workout without Oura's mark counts as moderate. Running is any activity the [activity table](#activity-table) puts in the Run family; every other cardio activity uses the walking row. A made-up 60-minute hard walk would get 52 × 2^0.77, about 89; a 45-minute ride with no mark, 20 × 1.5^0.77, about 27. A merged workout uses the mark of the record that names it. *Origin: Reverse engineered from Oura.*
+A workout without Oura's mark counts as moderate. Running is any activity the [activity table](#activity-table) puts in the Run family; every other cardio activity uses the walking row. A made-up 60-minute hard walk would get 52 × 2^0.77, about 89; a 45-minute ride with no mark, 20 × 1.5^0.77, about 27. A merged workout keeps Oura's mark, whichever record names it. *Origin: Reverse engineered from Oura.*
 
 **Not scored.** A cardio or strength workout with no length gets a dash, never a zero or a guess. Without a max heart rate or birthday, cardio is estimated, but the card still asks for one when a cardio workout has heart rate, since heart rate cannot score it without one.
 
@@ -247,7 +248,7 @@ Overall, upper body, lower body and core are Tonal's own scores. Each day keeps 
 
 These cover every connected source's counted strength workouts in the range, not only Tonal's. Training time adds up their durations. Volume adds up the volume of those that report one. A strength class titled as a warm-up or cool-down is not a strength workout here: it has [a type of its own](#workout-types-and-excluded-workouts).
 
-Each shows its percent change against the same figure over the period of the same length just before, as the Overview's [workout totals](#workout-totals) do. The change is a dash when that period has none of the figure, or has zero. All time has no period before, so it shows no change. A range with no strength workout shows a dash for every figure, Sessions included.
+Each shows its percent change as [the date filter](#the-date-filter)'s totals do. The change is a dash when the period before has none of the figure, or has zero. A range with no strength workout shows a dash for every figure, Sessions included.
 
 *Origin: the figures are Vendor. What is counted is Baseline's choice.*
 
@@ -287,8 +288,8 @@ This list comes from Tonal's sets. It is ordered by the day each movement was la
 - **Est. 1RM** (estimated one-rep max) is Tonal's estimate of the most you could lift once. It is used if any set of the movement has one. Its unit is unconfirmed; Baseline reads it as pounds.
 - **Heaviest** is used for a movement with no such estimate. It is the highest set weight, [on one cable](#set-weight-and-volume).
 - **A movement's value** is its current one: the highest estimate (or heaviest set) in its latest workout that has one, not its highest ever. A made-up example: 65 kg two months ago and 60 kg in the latest workout shows 60 kg.
-- **Its change** follows [the date filter](#the-date-filter) as a latest reading does: the value against the latest workout before the range, else the first workout in it (for all time, the first ever). With no workout in the range, or only one workout to compare, there is no change.
-- **The chart** has one point per workout, the highest value in that workout. **Range** is the lowest and highest point in the chosen dates. **Change** is the last point minus the first, and needs two workouts.
+- **Its change** follows [the date filter](#the-date-filter)'s rule for measurements, with each workout's value as a reading. With no workout in the range, or only one workout to compare, there is no change.
+- **The chart** has one point per workout, the highest value in that workout. **Range** is the lowest and highest point in the chosen dates. **Change** is the list row's change, shown as a weight, so the two never disagree. It can be measured from a workout before the chart's first point.
 
 Warm-up sets count. The list and its values use **every Tonal set ever stored**, including workouts of an unticked type, workouts shorter than your minimum, and workouts since deleted in Tonal.
 
@@ -414,6 +415,7 @@ A **custom** mark means Tonal's workout type is not one of its catalogue types. 
 - **Average heart rate** is the source's own. When Oura sends none with a workout, it is the average of Oura's samples during it.
 - **Calories** and **distance** are the source's own. Tonal supplies neither, nor heart rate.
 - **Output** is Peloton's total work, in kilojoules.
+- **In the list**, each row shows the workout's distance (in km, or miles when weights are in lb, to two decimals) and average heart rate (whole bpm): the same figures as the workout window, from the source merging chose. A row shows neither when no source has one, or when the chosen source's figure is 0, which sources send for what they did not measure.
 
 *Origin: Vendor (Tonal's and Peloton's unofficial).*
 
@@ -465,7 +467,7 @@ A merged workout never holds two records from one source. Sessions done back to 
 - An original always beats an imported copy, whatever the order in Settings.
 - After that, each figure comes from the highest source in [Measure sources](#measure-sources) that has it. One workout can take its duration from Peloton and its heart rate from Oura.
 - The heart rate samples, which the effort score, the heart rate zones and the muscle load read, come from the record whose samples cover the largest share of the workout, originals first. The order in Measure sources decides only between records that cover the same share. Average and max heart rate still follow Measure sources, so they can come from another record than the samples.
-- Workout name has its own row in Measure sources. The highest source in it supplies the name, the start and end times, the type, any muscle shares, Oura's easy, moderate or hard mark, and Tonal's custom mark, program and exercise count. If another source has one of these, it is not used.
+- Workout name has its own row in Measure sources. The highest source in it supplies the name, the start and end times, the type, any muscle shares, and Tonal's custom mark, program and exercise count. If another source has one of these, it is not used. Oura's easy, moderate or hard mark is the exception: the workout keeps it whichever source names it, since only Oura sends one.
 
 **By hand.** The workout window can merge a workout with one from another source that starts within 12 hours of it, or split a merged one. Your choice always wins over these rules, and later syncs keep it.
 

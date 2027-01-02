@@ -477,7 +477,7 @@ describe('movements', () => {
     const byDefault = (await (await app.request('/api/movements/bench')).json()) as MovementProgress;
     expect([byDefault.range, byDefault.sessions, byDefault.changeKg]).toEqual(['90d', 2, 5]);
     const month = (await (await app.request('/api/movements/bench?range=30d')).json()) as MovementProgress;
-    expect([month.range, month.sessions, month.changeKg]).toEqual(['30d', 1, null]);
+    expect([month.range, month.sessions, month.changeKg]).toEqual(['30d', 1, 5]);
   });
 
   test('GET /api/movements?region= keeps the region of the first listed muscle; any other value is every region', async () => {
