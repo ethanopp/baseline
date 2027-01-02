@@ -289,7 +289,7 @@ This list comes from Tonal's sets. It is ordered by the day each movement was la
 - **Heaviest** is used for a movement with no such estimate. It is the highest set weight, [on one cable](#set-weight-and-volume).
 - **A movement's value** is its current one: the highest estimate (or heaviest set) in its latest workout that has one, not its highest ever. A made-up example: 65 kg two months ago and 60 kg in the latest workout shows 60 kg.
 - **Its change** follows [the date filter](#the-date-filter)'s rule for measurements, with each workout's value as a reading. With no workout in the range, or only one workout to compare, there is no change.
-- **The chart** has one point per workout, the highest value in that workout. **Range** is the lowest and highest point in the chosen dates. **Change** is the list row's change, shown as a weight, so the two never disagree. It can be measured from a workout before the chart's first point.
+- **The chart** has one point per workout, the highest value in that workout. **Range** is the lowest and highest point in the chosen dates. **Change** is the list row's change, shown as a weight with the row's percent beside it, for example "+5.0 lb (12%)", so the two never disagree. The percent is the row's figure, written without a sign because the weight's sign gives the direction. With no percent (a starting value of 0) only the weight is shown. It can be measured from a workout before the chart's first point.
 
 Warm-up sets count. The list and its values use **every Tonal set ever stored**, including workouts of an unticked type, workouts shorter than your minimum, and workouts since deleted in Tonal.
 

@@ -308,9 +308,10 @@ function ProgressChart({ progress, units }: { progress: MovementProgress; units:
   );
 }
 
-const changeText = (kg: number, units: Units) => {
+/** The weight with the list row's percent beside it, unsigned as the weight's sign gives the direction. */
+const changeText = (kg: number, pct: number | null, units: Units) => {
   const w = formatWeight(kg, units);
-  return `${kg > 0 ? '+' : ''}${w.value} ${w.unit}`;
+  return `${kg > 0 ? '+' : ''}${w.value} ${w.unit}${pct === null ? '' : ` (${Math.abs(pct)}%)`}`;
 };
 
 /**
@@ -326,7 +327,7 @@ export function MovementProgressCard({
   effort: MovementEffort | null;
   units: Units;
 }) {
-  const { lowKg, highKg, changeKg } = progress;
+  const { lowKg, highKg, changeKg, changePct } = progress;
   return (
     <section className="card movement-progress" aria-label="Progression">
       <h2 className="label">{`${movementName(progress)} ${TITLE[progress.basis]}`}</h2>
@@ -343,7 +344,7 @@ export function MovementProgressCard({
           <div>
             <dt>Change</dt>
             <dd className={changeKg === null || changeKg === 0 ? undefined : changeKg > 0 ? 'change up' : 'change down'}>
-              {changeKg === null ? '—' : changeText(changeKg, units)}
+              {changeKg === null ? '—' : changeText(changeKg, changePct, units)}
             </dd>
           </div>
         </dl>

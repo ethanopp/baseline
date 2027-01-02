@@ -171,15 +171,18 @@ describe('a movement over a range', () => {
     expect(summary('deadlift', '1y')).toEqual({ sessions: 2, low: 100, high: 110, change: 10, values: [100, 110] });
   });
 
-  test("its change is its list row's, as a weight: the same direction, and none where the row has none", () => {
+  test("its change is its list row's, as a weight and its percent: the same direction and figure, and none where the row has none", () => {
     const db = fixtures();
     // Both of row's workouts are in the last 30 days: 42 against the first in it, 45.
-    expect(movementProgress(db, ['tonal'], 'row', NOW, '30d')?.changeKg).toBe(-3);
+    expect(movementProgress(db, ['tonal'], 'row', NOW, '30d')).toMatchObject({ changeKg: -3, changePct: -7 });
+    // 110 against 100, the day before the 90-day range began.
+    expect(movementProgress(db, ['tonal'], 'deadlift', NOW, '90d')).toMatchObject({ changeKg: 10, changePct: 10 });
     for (const m of movementList(db, ['tonal'], NOW)) {
       for (const range of ['30d', '90d', '1y', 'all'] as const) {
-        const kg = movementProgress(db, ['tonal'], m.id, NOW, range)?.changeKg ?? null;
+        const p = movementProgress(db, ['tonal'], m.id, NOW, range);
+        const kg = p?.changeKg ?? null;
         const pct = m.change[range].change;
-        expect([m.id, range, kg === null ? null : Math.sign(kg)]).toEqual([m.id, range, pct === null ? null : Math.sign(pct)]);
+        expect([m.id, range, kg === null ? null : Math.sign(kg), p?.changePct ?? null]).toEqual([m.id, range, pct === null ? null : Math.sign(pct), pct]);
       }
     }
   });
