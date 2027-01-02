@@ -66,6 +66,7 @@ export type Placements = ReadonlyMap<string, string>;
 /**
  * One real-world workout: its lead record's columns, each resolved column taken from the best-ranked
  * member that has a value, and `<column>_source` naming that member's source (null when none has one).
+ * Its `intensity` is the lead's, else that of the next member by the Workout name rank that has one.
  */
 export type MergedWorkout = MergeRecord & {
   /** `${source}:${vendorId}` of the member that started first; a ranking change never changes it. */
@@ -258,7 +259,8 @@ function fullestSeries(ranked: readonly MergeRecord[], durationS: number | null)
  * whose identity (source, times, kind, name, muscles, excluded) the workout takes, is the best by
  * the Workout name measure, its own row in Measure sources: with shipped defaults Tonal, then
  * Peloton's own recordings, then Oura and the rest, then imported copies, whatever the figures'
- * ranks. A workout of one record is that record as it is.
+ * ranks. Its intensity mark (only Oura reports one) is the lead's, else that of the best-ranked
+ * member by the same rank that has one. A workout of one record is that record as it is.
  *
  * The person's manual merges and splits come in as `placements`. A placed record is grouped exactly
  * as stored, with the other present records of its group, and detection never moves it; records
@@ -332,6 +334,9 @@ export function mergeWorkouts(
       out.hr_series = fullest.hr_series;
       out.hr_series_source = fullest.source;
     }
+    // Oura's easy/moderate/hard mark: the lead's, else the next member by the Workout name rank that
+    // has one (PRD "Keep Oura's mark on merged workouts").
+    out.intensity = ranked(members, 'workoutName').find((m) => m.intensity != null)?.intensity ?? null;
     return out as MergedWorkout;
   });
 }

@@ -127,7 +127,7 @@ If two of Tonal's names mean the same muscle, the lower score is used. Tonal onl
    | 80% to under 90% | 4 |
    | 90% or more | 5 |
 
-3. **Length.** 60 points for every 30 minutes. Oura marks workouts easy, moderate or hard: easy earns half, hard one and a half times. A workout with no mark counts as moderate, and one with no length counts as 30 minutes. A merged workout uses only the mark of [the source that names it](#one-session-two-sources). By default that is Tonal or Peloton, which send no mark, so it counts as moderate even if Oura marked it hard.
+3. **Length.** 60 points for every 30 minutes. Oura marks workouts easy, moderate or hard: easy earns half, hard one and a half times. A workout with no mark counts as moderate, and one with no length counts as 30 minutes. A [merged workout](#one-session-two-sources) keeps Oura's mark, whichever source names it, so a Peloton ride Oura marked hard counts as hard.
 
 From a birthday, max heart rate here is 220 minus your age, a common but approximate formula.
 
@@ -202,7 +202,7 @@ A made-up example: resting 60, max 180, and 30 minutes at a steady 132 with a sa
 
 > effort = the table's value × (minutes ÷ 30) ^ 0.77
 
-A workout without Oura's mark counts as moderate. Running is any activity the [activity table](#activity-table) puts in the Run family; every other cardio activity uses the walking row. A made-up 60-minute hard walk would get 52 × 2^0.77, about 89; a 45-minute ride with no mark, 20 × 1.5^0.77, about 27. A merged workout uses the mark of the record that names it. *Origin: Reverse engineered from Oura.*
+A workout without Oura's mark counts as moderate. Running is any activity the [activity table](#activity-table) puts in the Run family; every other cardio activity uses the walking row. A made-up 60-minute hard walk would get 52 × 2^0.77, about 89; a 45-minute ride with no mark, 20 × 1.5^0.77, about 27. A merged workout keeps Oura's mark, whichever record names it. *Origin: Reverse engineered from Oura.*
 
 **Not scored.** A cardio or strength workout with no length gets a dash, never a zero or a guess. Without a max heart rate or birthday, cardio is estimated, but the card still asks for one when a cardio workout has heart rate, since heart rate cannot score it without one.
 
@@ -468,7 +468,7 @@ A merged workout never holds two records from one source. Sessions done back to 
 - An original always beats an imported copy, whatever the order in Settings.
 - After that, each figure comes from the highest source in [Measure sources](#measure-sources) that has it. One workout can take its duration from Peloton and its heart rate from Oura.
 - The heart rate samples, which the effort score, the heart rate zones and the muscle load read, come from the record whose samples cover the largest share of the workout, originals first. The order in Measure sources decides only between records that cover the same share. Average and max heart rate still follow Measure sources, so they can come from another record than the samples.
-- Workout name has its own row in Measure sources. The highest source in it supplies the name, the start and end times, the type, any muscle shares, Oura's easy, moderate or hard mark, and Tonal's custom mark, program and exercise count. If another source has one of these, it is not used.
+- Workout name has its own row in Measure sources. The highest source in it supplies the name, the start and end times, the type, any muscle shares, and Tonal's custom mark, program and exercise count. If another source has one of these, it is not used. Oura's easy, moderate or hard mark is the exception: the workout keeps it whichever source names it, since only Oura sends one.
 
 **By hand.** The workout window can merge a workout with one from another source that starts within 12 hours of it, or split a merged one. Your choice always wins over these rules, and later syncs keep it.
 
