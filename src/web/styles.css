@@ -859,6 +859,7 @@ button:disabled {
   font-size: 0.8rem;
   color: var(--text);
   background: var(--muscle-fresh);
+  cursor: pointer;
 }
 
 .muscle-tag.recovering {
