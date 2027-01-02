@@ -36,7 +36,7 @@ function formatFigure(measure: Measure, value: number, units: Units): string {
   }
 }
 
-/** Baseline's effort score, whole, with "Est." when estimated from the workout's length. */
+/** Baseline's effort score, whole, with "Est." when estimated without enough heart rate (`workoutEffort`). */
 export function EffortFigure({ effort }: { effort: Effort }) {
   return (
     <>
@@ -44,7 +44,7 @@ export function EffortFigure({ effort }: { effort: Effort }) {
       {effort.estimated && (
         <>
           {' '}
-          <abbr className="est" title="Estimated from the workout's length">
+          <abbr className="est" title="Estimated: not enough heart rate to score it">
             Est.
           </abbr>
         </>

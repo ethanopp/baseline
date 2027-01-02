@@ -12,6 +12,7 @@ Each rule ends with where its numbers come from:
 | **Published** | A scientific or other published source, linked. |
 | **Community** | Another project's work, linked. Not official. |
 | **Fitted by the owner** | Calibrated by this project's owner. Not checked on anyone else. |
+| **Reverse engineered from Oura** | Fitted by the owner to figures Oura gave. Not Oura's formula, so it can differ from Oura's own figures. To be replaced by Oura's values once Oura's API offers them. |
 | **Draft** | A first guess, to tune as more data is compared. |
 | **Baseline's choice** | A deliberate rule or default, with no outside source recorded. |
 
@@ -160,6 +161,8 @@ Several matches are combined. Two words are read together first, so "Lower Back"
 
 Effort is Baseline's own score for how hard a workout was, from your heart rate and its length. Longer and harder both raise it, and hard minutes count for much more than easy ones. It is an estimate, not a vendor's score. The same score appears here, on the Cardio page and in the workout window.
 
+**Reverse engineered, for now.** For cardio, both the heart rate formula below and the estimate for cardio without enough heart rate are Baseline's attempt to reverse engineer Oura's Cardio Effort, fitted on estimates Oura gave for test entries (2027-01-02). They are not Oura's formula, and their figures can differ from Oura's. Once Oura's API offers its own values ([issue #88](https://github.com/ethanopp/baseline/issues/88)), Baseline will show those instead, and keep this only for workouts Oura does not cover.
+
 Only cardio and strength workouts are scored.
 
 **The score, step by step:**
@@ -177,18 +180,30 @@ Written out:
 
 A made-up example: resting 60, max 180, and 30 minutes at a steady 132 with a sample every few seconds. The reserve is 0.6 and the effort is about 31.
 
-*Origin: Fitted by the owner.*
+*Origin: Reverse engineered from Oura.*
 
 **What goes into it:**
 
 - **How long a sample lasts.** Until the next sample, but at most 60 seconds, and never past the end of the workout. Samples far apart therefore cover only part of a workout, and it scores lower. *Origin: Draft.*
-- **Resting heart rate.** The median of your last 14 daily readings up to the day of the workout, or 60 if there are none. *Origin: part of the formula Fitted by the owner.*
+- **Resting heart rate.** The median of your last 14 daily readings up to the day of the workout, or 60 if there are none. *Origin: part of the formula Reverse engineered from Oura.*
 - **Max heart rate.** The number set in [Settings](#max-heart-rate-or-birthday). With a birthday instead, it is 208 − 0.7 × your age on that day. *Origin: Published, [Tanaka and others, 2001](https://pubmed.ncbi.nlm.nih.gov/11153730/). It is an average across people, so your own maximum can differ.*
-- **Workouts without heart rate of their own.** With Oura connected, they take the samples Oura recorded through the day between the workout's start and end. The average heart rate comes from those samples too, if the workout had none. *Origin: Baseline's choice.*
+- **Workouts without heart rate of their own.** With Oura connected, they take the samples Oura recorded through the day between the workout's start and end. The average heart rate comes from those samples too, if the workout had none. These samples count toward the quarter a cardio workout needs, and the half a strength workout needs, to be scored from heart rate. *Origin: Baseline's choice.*
+- **A workout two sources recorded** is scored from the heart rate of whichever record covers most of it (see [One session, two sources](#one-session-two-sources)).
 
 **Strength without enough heart rate, marked "Est."** If the samples cover less than half of a strength workout, or no heart rate score can be made, its effort is estimated from its length: 0.56 × minutes + 2.7. A made-up 40-minute workout would get about 25. *Origin: Fitted by the owner.*
 
-**Not scored.** Cardio without heart rate gets a dash, never a zero or a guess. So does cardio when no max heart rate or birthday is set, and the card then asks for one. A max heart rate that is not above your resting one cannot give a score either.
+**Cardio without enough heart rate, marked "Est."** If the samples cover less than a quarter of a cardio workout, or it has none, or no heart rate score can be made (no max heart rate or birthday, or a max not above your resting one), its effort is estimated from its type, Oura's easy, moderate or hard mark, and its length. It counts in the weekly chart like any other score. The table gives the effort of a 30-minute workout:
+
+| Type | Easy | Moderate | Hard |
+| --- | --- | --- | --- |
+| Running | 45 | 46 | 52 |
+| Walking, cycling and any other cardio | 11 | 20 | 52 |
+
+> effort = the table's value × (minutes ÷ 30) ^ 0.77
+
+A workout without Oura's mark counts as moderate. Running is any activity the [activity table](#activity-table) puts in the Run family; every other cardio activity uses the walking row. A made-up 60-minute hard walk would get 52 × 2^0.77, about 89; a 45-minute ride with no mark, 20 × 1.5^0.77, about 27. A merged workout uses the mark of the record that names it. *Origin: Reverse engineered from Oura.*
+
+**Not scored.** A cardio or strength workout with no length gets a dash, never a zero or a guess. Without a max heart rate or birthday, cardio is estimated, but the card still asks for one when a cardio workout has heart rate, since heart rate cannot score it without one.
 
 **The weekly chart** adds up the week's cardio and strength scores. It starts at the first week with a score, and shows every week with a day in the range.
 
@@ -450,6 +465,7 @@ A merged workout never holds two records from one source. Sessions done back to 
 
 - An original always beats an imported copy, whatever the order in Settings.
 - After that, each figure comes from the highest source in [Measure sources](#measure-sources) that has it. One workout can take its duration from Peloton and its heart rate from Oura.
+- The heart rate samples, which the effort score, the heart rate zones and the muscle load read, come from the record whose samples cover the largest share of the workout, originals first. The order in Measure sources decides only between records that cover the same share. Average and max heart rate still follow Measure sources, so they can come from another record than the samples.
 - Workout name has its own row in Measure sources. The highest source in it supplies the name, the start and end times, the type, any muscle shares, Oura's easy, moderate or hard mark, and Tonal's custom mark, program and exercise count. If another source has one of these, it is not used.
 
 **By hand.** The workout window can merge a workout with one from another source that starts within 12 hours of it, or split a merged one. Your choice always wins over these rules, and later syncs keep it.
@@ -527,7 +543,7 @@ Workouts shorter than this, from start to end, are [ignored](#records-that-are-i
 
 You can enter your max heart rate (100 to 230) or your birthday. A number is used as it is everywhere. A birthday gives your age in whole years on the day of each workout, and then different formulas apply: [208 − 0.7 × age for effort, the same rounded down to whole bpm for zones, and 220 − age for muscle load](#rules-that-look-alike).
 
-With neither, there are no heart rate zones, cardio gets no effort score, and strength effort is estimated from length.
+With neither, there are no heart rate zones, cardio effort is estimated from type, Oura's mark and length, and strength effort is estimated from length.
 
 *Origin: the 100 to 230 limits are Baseline's choice. The formulas are Published, as linked in their sections.*
 
@@ -568,6 +584,7 @@ Some figures sound the same but follow different rules:
 | --- | --- | --- |
 | Max heart rate from a birthday | Effort score: 208 − 0.7 × age; heart rate zones: the same, rounded down | Muscle load: 220 − age |
 | Heart rate bands | Heart rate zones: 50, 60, 70, 80 and 90% of max, rounded down to whole bpm | Muscle load: 50, 60, 70, 80 and 90% of max, not rounded |
+| Effort estimated without enough heart rate | Strength: under half covered, from length | Cardio: under a quarter covered, from type, Oura's mark and length |
 | Time a heart rate sample stands for | Effort and zones: until the next sample, at most 60 seconds | Muscle load: an equal share of the workout |
 | Heart rate borrowed from Oura's day | Effort and zones: yes | Muscle load: no |
 | Credit for a set's muscles | Strength page: the first muscle in full, the others half | Muscle load: a full set for each muscle |

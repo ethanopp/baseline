@@ -1,11 +1,13 @@
 import { localDate } from '../db';
 import type { MaxHeartRate } from '../settings';
+import { sampleSeconds } from './hr-samples';
 import { AGE_MAX_HR_TANAKA, maxHrOn } from './muscles';
 
 /**
- * The heart rate zones (the Cardio page's Heart rate zones card and a workout's sheet) and how long each heart-rate sample
- * counts for, in one place (engineering.md: constants in one place). The effort score
- * (cardio-effort.ts) reads `sampleSeconds`; the muscle map's zones (muscle-load.ts) are a separate scale.
+ * The heart rate zones (the Cardio page's Heart rate zones card and a workout's sheet), in one place
+ * (engineering.md: constants in one place). How long each sample counts for is hr-samples.ts's
+ * `sampleSeconds`, which the effort score reads too; the muscle map's zones (muscle-load.ts) are a
+ * separate scale.
  */
 
 /**
@@ -31,13 +33,6 @@ export function zoneBounds(maxHr: number): number[] {
   return CARDIO_ZONES.map((z) => Math.floor((maxHr * z.from) / 100));
 }
 
-/**
- * The longest time one heart-rate sample stands for, in seconds; a longer gap to the next sample is
- * not filled. Peloton's graph samples every 5 s, so it never reaches this; Oura's samples may be
- * sparser. A draft, to confirm on real data (docs/peloton-field-note.md).
- */
-export const HR_SAMPLE_MAX_S = 60;
-
 type Series = readonly (readonly [number, number])[];
 
 /** The index of the highest zone whose lower bound (`zoneBounds`) `bpm` reaches. */
@@ -47,18 +42,6 @@ export function zoneOf(bpm: number, bounds: readonly number[]): number {
     if (bpm >= from) zone = i;
   });
   return zone;
-}
-
-/**
- * The seconds each heart-rate sample ([seconds from start, bpm], in time order as every source
- * stores them) stands for, in order. Each sample counts from its own time until the next sample, at
- * most HR_SAMPLE_MAX_S and never past `durationS`; time before the first sample is not counted.
- */
-export function sampleSeconds(series: Series, durationS: number | null): number[] {
-  return series.map(([t], i) => {
-    const end = Math.min(series[i + 1]?.[0] ?? Number.POSITIVE_INFINITY, t + HR_SAMPLE_MAX_S, durationS ?? Number.POSITIVE_INFINITY);
-    return Math.max(0, end - t);
-  });
 }
 
 /** Seconds in each CARDIO_ZONES entry, in its order, from the samples (`sampleSeconds`). */
