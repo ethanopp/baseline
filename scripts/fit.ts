@@ -9,7 +9,8 @@
 // tip without a row and a coloured dot for each line that day; when the Overview scrolls down at 1440x900 or 2000x1650
 // (either page, and Body and Strength, at All time too), or at 2000x1650
 // is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
-// their card empty; when, at 1440x900, the muscle load card has a note under its title or its
+// their card empty; when, at 1440x900, 2000x1650 or 390x844, the muscle load card has hover text or a
+// figure in a muscle's label; when, at 1440x900, the muscle load card has a note under its title or its
 // Fresh, Recovering and Fatigued groups, beside the figures, do not split its body's height; when Body, Strength, Workout
 // History, Strength without its score card, Cardio (also without its effort and body signals cards) or Settings, at
 // either size, scrolls down or sideways, is narrower than the window less its padding, leaves its bottom
@@ -1360,6 +1361,10 @@ async function main(): Promise<number> {
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
     const size = `${width}x${height}`;
     await open('overview', width, height, mobile, pagedUrl);
+    const figures = await page.evaluate<boolean>(
+      `!!document.querySelector('.muscles title, .muscles [title]') || [...document.querySelectorAll('.muscles g.muscle')].some((g) => /\\d/.test(g.getAttribute('aria-label') ?? ''))`,
+    );
+    if (figures) failures.push(`Overview ${size}: the muscle load card has hover text or a figure in a label`);
     await opensFrom(`Muscle tag ${size}`, '.muscles .muscle-tag', 'click');
     await opensFrom(`Muscle region ${size}`, '.muscles g.muscle', 'Enter');
     await opensFrom(`Overview week ${size}`, '.cardio .week-target', 'click', true);

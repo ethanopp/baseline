@@ -53,27 +53,39 @@ const loadWith = (readiness: LoadInput['readiness']) =>
   });
 const data = loadWith(null);
 
-/** The run's share on each muscle running loads, as the card shows it. */
+/** The run's share, in sets, on each muscle running loads. */
 const run = Math.round((MODERATE_POINTS / POINTS_PER_SET / muscleLoads('running').muscles.length) * 10) / 10;
 
 const html = renderToString(<MuscleMapCard data={data} />);
 const text = (h: string) => h.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 /** Each muscle region's label and level class, by aria-label. */
 const regions = [...html.matchAll(/<g class="muscle (\w+)"[^>]*aria-label="([^"]+)"/g)].map((m) => [m[2], m[1]]);
+/** The card shows no figures: nothing on hover, and no score or set count in any label. */
+const noFigures = (h: string) => {
+  expect(h).not.toContain('<title>');
+  expect(h).not.toContain(' title="');
+  const labels = [...h.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]);
+  expect(labels.length).toBeGreaterThan(0);
+  for (const label of labels) expect(label).not.toMatch(/\d|\bsets?\b|readiness/i);
+};
 
 describe('the muscle load card', () => {
-  test('each muscle is shaded by the level the server gives it, with its set count in its label', () => {
+  test('each muscle is shaded by the level the server gives it, and labelled by its name and level', () => {
     // The fixtures sit either side of the thresholds, whatever they are tuned to.
     expect(4).toBeLessThanOrEqual(LEVELS.recovering);
     expect(7).toBeGreaterThan(LEVELS.recovering);
     expect(7).toBeLessThanOrEqual(LEVELS.fatigued);
     expect(11).toBeGreaterThan(LEVELS.fatigued);
     expect(run).toBeLessThanOrEqual(LEVELS.recovering);
-    expect(regions).toContainEqual(['Chest: 4 sets, fresh', 'fresh']);
-    expect(regions).toContainEqual(['Back: 7 sets, recovering', 'recovering']);
-    expect(regions).toContainEqual([`Quads: ${11 + run} sets, fatigued`, 'fatigued']);
-    expect(regions).toContainEqual([`Calves: ${run} sets, fresh`, 'fresh']);
-    expect(regions).toContainEqual(['Biceps: 0 sets, fresh', 'fresh']);
+    expect(regions).toContainEqual(['Chest: fresh', 'fresh']);
+    expect(regions).toContainEqual(['Back: recovering', 'recovering']);
+    expect(regions).toContainEqual(['Quads: fatigued', 'fatigued']);
+    expect(regions).toContainEqual(['Calves: fresh', 'fresh']);
+    expect(regions).toContainEqual(['Biceps: fresh', 'fresh']);
+  });
+
+  test('shows no figures: no hover text, and no score or set count in any label', () => {
+    noFigures(html);
   });
 
   test('Fresh, Recovering and Fatigued each list exactly their muscles as tags, in order', () => {
@@ -183,39 +195,41 @@ describe("with Tonal connected, Tonal's reading", () => {
   const tags = (h: string) =>
     Object.fromEntries([...h.matchAll(/<button[^>]*class="muscle-tag[^"]*"([^>]*)>([^<]+)<\/button>/g)].map((t) => [t[2]?.split(' · ')[0], [t[2], t[1]?.match(/title="([^"]+)"/)?.[1] ?? null]]));
 
-  test('read for every muscle: no note, and each region its score', () => {
+  test('read for every muscle: no note, and each region its read level', () => {
     const h = render(cases.every as MuscleMap);
     noNote(h);
-    expect(h).toContain('aria-label="Quads: Tonal readiness 90, fresh"');
-    expect(h).toContain('<title>Quads: Tonal readiness 90, fresh</title>');
-    expect(h).toContain(`aria-label="Chest: Tonal readiness ${LOW}, fatigued"`);
+    expect(h).toContain('aria-label="Quads: fresh"');
+    expect(h).toContain('aria-label="Chest: fatigued"');
     expect(h).not.toContain('estimate');
   });
 
-  test('read for some muscles: those without a score are marked estimate, on the tag and the region', () => {
+  test('read for some muscles: the tags of those without a score are marked estimate, with no hover text', () => {
     const map = cases.some as MuscleMap;
     const h = render(map);
     expect(h).toMatch(/<h2 class="label">Muscle load<\/h2><div class="muscle-body">/);
     expect(text(h)).not.toContain('From Tonal');
     const t = tags(h);
-    expect(t.Chest).toEqual(['Chest · estimate', 'No Tonal reading: an estimate from the last four days of workouts']);
+    expect(t.Chest).toEqual(['Chest · estimate', null]);
     expect(t.Back?.[0]).toBe('Back · estimate');
     expect(t.Quads).toEqual(['Quads', null]);
     expect(t.Calves).toEqual(['Calves', null]);
-    expect(h).toContain('aria-label="Back: 7 sets, recovering, estimate"');
-    expect(h).toContain('aria-label="Quads: Tonal readiness 90, fresh"');
+    expect(h).toContain('aria-label="Back: recovering"');
+    expect(h).toContain('aria-label="Quads: fresh"');
   });
 
   test('no reading, or a stale one: every level is the estimate, with no note', () => {
     for (const map of [cases.none, cases.stale] as MuscleMap[]) {
       const h = render(map);
       noNote(h);
-      expect(h).toContain('aria-label="Quads: ');
-      expect(h).toContain(`aria-label="Quads: ${11 + run} sets, fatigued, estimate"`);
-      expect(h).not.toContain('readiness 90');
-      // Every muscle is an estimate, so no tag is marked: the regions' labels say it.
-      expect(h).not.toContain(' · estimate</button>');
+      expect(h).toContain('aria-label="Quads: fatigued"');
+      expect(h).not.toContain('readiness');
+      // Every muscle is an estimate, so nothing is marked: no tag, and no region's label.
+      expect(h).not.toContain('estimate');
     }
+  });
+
+  test('shows no figures, whatever Tonal read', () => {
+    for (const map of Object.values(cases)) noFigures(render(map));
   });
 });
 

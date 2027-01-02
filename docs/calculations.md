@@ -86,7 +86,7 @@ One square a day for the current week and the 51 before it. The shade is the day
 
 ### Muscle load
 
-Each of Tonal's eleven muscles, every muscle but forearms, is **fresh**, **recovering** or **fatigued**. The level comes from Tonal's reading or from Baseline's estimate, never a blend. Forearms stays a muscle everywhere else, and a workout's sets are still split over it as below, but the card gives it no level, as Tonal's fatigue chart shows none.
+Each of Tonal's eleven muscles, every muscle but forearms, is **fresh**, **recovering** or **fatigued**. The level comes from Tonal's reading or from Baseline's estimate, never a blend. Forearms stays a muscle everywhere else, and a workout's sets are still split over it as below, but the card gives it no level, as Tonal's fatigue chart shows none. The card shows each muscle's level only: Tonal's score and the set count below decide the level but are not shown, not on hover and not in screen-reader labels.
 
 **Tonal's reading comes first.** Tonal scores each muscle's readiness from 0 to 100, where 100 is recovered. Baseline uses it while it is no more than 24 hours old:
 
