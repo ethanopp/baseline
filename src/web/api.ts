@@ -6,6 +6,7 @@ import type { EffortByMovement } from '../server/analytics/effort-by-movement';
 import type { MeasureId, MeasureSources } from '../server/analytics/measures';
 import type { MovementProgress, MovementRow } from '../server/analytics/movements';
 import type { MuscleMap, MuscleName } from '../server/analytics/muscles';
+import type { Region } from '../server/muscles';
 import type { KpiFigures } from '../server/analytics/overview';
 import type { RangeId } from '../server/analytics/ranges';
 import type { StrengthPage } from '../server/analytics/strength';
@@ -122,6 +123,14 @@ export function shownMovement(chosen: string | null, list: readonly MovementRow[
 const read = <T>(name: string, path: string) =>
   queryOptions({ queryKey: [name], queryFn: ({ signal }) => getJson<T>(path, { signal }) });
 
+/** A Strength read narrowed to one body region, keyed by it, with `?region=` only when there is one. */
+const byRegion = <T>(name: string, path: string, region: Region | null) =>
+  queryOptions({
+    queryKey: [name, region],
+    queryFn: ({ signal }) => getJson<T>(region === null ? path : `${path}?${new URLSearchParams({ region })}`, { signal }),
+    placeholderData: keepPreviousData,
+  });
+
 /**
  * Every read the screen makes, one cache entry per key, so data several cards show is fetched once.
  * A key's first part is the endpoint's name.
@@ -143,11 +152,8 @@ export const queries = {
   cardioEffort: read<CardioEffort | null>('cardioEffort', '/api/cardio-effort'),
   cardioSignals: read<CardioSignals | null>('cardioSignals', '/api/cardio-signals'),
   activity: read<ActivityYear | null>('activity', '/api/activity'),
-  strength: read<StrengthPage>('strength', '/api/strength'),
   body: read<BodyPage>('body', '/api/body'),
   muscles: read<MuscleMap | null>('muscles', '/api/muscles'),
-  movements: read<MovementRow[]>('movements', '/api/movements'),
-  effortByMovement: read<EffortByMovement | null>('effortByMovement', '/api/effort-by-movement'),
   // Each movement and range, each Cardio type, and each history query, is its own key: only the latest one asked
   // for is shown, so a slow answer for an earlier one is dropped. The earlier answer stays on
   // screen until the new one arrives.
@@ -166,6 +172,11 @@ export const queries = {
       queryFn: ({ signal }) => getJson<CardioPage>(type === null ? '/api/cardio' : `/api/cardio?${new URLSearchParams({ type })}`, { signal }),
       placeholderData: keepPreviousData,
     }),
+  // The Strength page's reads for one body region (null: every region); the server answers which it applied.
+  strength: (region: Region | null) => byRegion<StrengthPage>('strength', '/api/strength', region),
+  movements: (region: Region | null) => byRegion<MovementRow[]>('movements', '/api/movements', region),
+  effortByMovement: (region: Region | null) =>
+    byRegion<EffortByMovement | null>('effortByMovement', '/api/effort-by-movement', region),
   workouts: (query: HistoryQuery) =>
     queryOptions({
       queryKey: ['workouts', query],

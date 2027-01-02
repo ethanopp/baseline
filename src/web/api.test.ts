@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { QueryObserver } from '@tanstack/react-query';
 import type { MeasureSources } from '../server/analytics/measures';
+import type { MovementRow } from '../server/analytics/movements';
 import type { Settings } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import {
@@ -15,6 +16,7 @@ import {
   saveMeasureOrder,
   saveSettings,
   showStatuses,
+  shownMovement,
   syncEnded,
 } from './api';
 
@@ -218,4 +220,29 @@ test('the Cardio page asks for every type, or one, each its own read; a sync re-
   unsubscribe();
   await refreshData(client);
   expect(client.getQueryState(queries.cardio('bike').queryKey)?.isInvalidated).toBe(true);
+});
+
+test("the Strength page's reads ask for every region, or one, each its own read", () => {
+  const held = heldFetch();
+  const client = createQueryClient();
+  for (const region of [null, 'lower'] as const) {
+    void client.prefetchQuery(queries.strength(region));
+    void client.prefetchQuery(queries.movements(region));
+    void client.prefetchQuery(queries.effortByMovement(region));
+  }
+  expect(held.map((h) => h.url)).toEqual([
+    '/api/strength',
+    '/api/movements',
+    '/api/effort-by-movement',
+    '/api/strength?region=lower',
+    '/api/movements?region=lower',
+    '/api/effort-by-movement?region=lower',
+  ]);
+});
+
+test("the movement shown is the chosen one while it is in the region's list, else that list's first", () => {
+  const row = (id: string) => ({ id }) as MovementRow;
+  expect(shownMovement('curl', [row('squat'), row('curl')])).toBe('curl');
+  expect(shownMovement('bench', [row('squat'), row('lunge')])).toBe('squat');
+  expect(shownMovement('bench', [])).toBeNull();
 });

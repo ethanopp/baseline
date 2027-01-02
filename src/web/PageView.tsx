@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import type { RangeId } from '../server/analytics/ranges';
 import type { WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
+import type { Region } from '../server/muscles';
 import type { CardioFamily } from '../server/workout-types';
 import {
   chooseByHand,
@@ -63,22 +64,24 @@ type Props = {
   range: RangeId;
   /** The workout type the Cardio page is asked for; null for every type. */
   cardioType: CardioFamily | null;
+  /** The body region the Strength page is asked for; null for every region. */
+  strengthRegion: Region | null;
   report: Report;
 };
 
 /**
  * The view for each page, its dated charts, figures and Workout History's list over `range`, Cardio's
- * for `cardioType`. Each card reads only what it shows, so a page asks only for its own data, and its
+ * for `cardioType`, Strength's for `strengthRegion`. Each card reads only what it shows, so a page asks only for its own data, and its
  * reads run together. A page added to PAGES fails the type check here until it has one.
  */
-export function PageView({ id, range, cardioType, report }: Props) {
+export function PageView({ id, range, cardioType, strengthRegion, report }: Props) {
   switch (id) {
     case 'overview':
       return <OverviewView range={range} report={report} />;
     case 'body':
       return <BodyView range={range} />;
     case 'strength':
-      return <StrengthPageView range={range} />;
+      return <StrengthPageView range={range} region={strengthRegion} />;
     case 'cardio':
       return <CardioView range={range} type={cardioType} report={report} />;
     case 'workouts':
@@ -150,15 +153,17 @@ function BodyView({ range }: { range: RangeId }) {
  * The Strength page's two rows, each with its own reads, so a failure in one leaves the other: the
  * scores beside the muscles, then the movements with the chosen one's progression, whose own read
  * loads and fails in its place. Without a movement (no Tonal, or no sets yet) there is no second row.
+ * Every read but the chosen movement's is narrowed to `region` by the server, the scores excepted.
  */
-function StrengthPageView({ range }: { range: RangeId }) {
+function StrengthPageView({ range, region }: { range: RangeId; region: Region | null }) {
   // The movement the person chose; null until they do.
   const [chosen, setChosen] = useState<string | null>(null);
-  const strength = useQuery(queries.strength);
-  const movements = useQuery(queries.movements);
-  const effort = useQuery(queries.effortByMovement);
+  const strength = useQuery(queries.strength(region));
+  const movements = useQuery(queries.movements(region));
+  const effort = useQuery(queries.effortByMovement(region));
   const settings = useQuery(queries.settings);
-  // The chosen movement's progression; with none chosen, the most recently trained one's.
+  // The chosen movement's progression; with none chosen, or one outside the region's list, the
+  // list's most recently trained one's.
   const selected = shownMovement(chosen, movements.data ?? []);
   const progress = useQuery(queries.movement(selected, range));
   return (

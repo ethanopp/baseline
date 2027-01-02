@@ -1,6 +1,15 @@
 import type { Database } from 'bun:sqlite';
-import { localDate, type Region } from '../db';
-import { MUSCLES, type MuscleNames, muscleOf, nameKey } from '../muscles';
+import { localDate } from '../db';
+import {
+  bodyRegion,
+  MUSCLES,
+  type MuscleNames,
+  movementRegion,
+  muscleOf,
+  nameKey,
+  type Region,
+  regionOf,
+} from '../muscles';
 import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { recordKey } from './merge';
@@ -37,12 +46,12 @@ export const REGIONS = [
 
 export type RegionId = (typeof REGIONS)[number]['id'];
 
-/** One muscle's training time and volume in a range (see `credits` for what each counts). */
+/** One muscle's training time and volume in a range (see `workoutParts` for what each counts). */
 export type MuscleRow = {
   key: string;
   label: string;
   timeS: number;
-  /** Whole percent of every muscle's time in the range added up; null when none has any. */
+  /** Whole percent of the shown rows' time in the range added up; null when none has any. */
   timePct: number | null;
   /** Null when no volume in the range. */
   volumeKg: number | null;
@@ -63,11 +72,13 @@ export type ScoreTile = {
 };
 
 export type StrengthPage = {
+  /** The body region the totals, muscles and movements are narrowed to; null for every region. The scores never are. */
+  region: Region | null;
   /** The range choices, each with its server-local first day (null for all time). */
   ranges: CardRange[];
   /** Sessions, training time and volume (STRENGTH_FIGURES) per range; null when no connected source has a strength workout. */
   training: Record<RangeId, KpiTile[]> | null;
-  /** Every range, most time first, then by volume, then by label; empty when there is no strength workout at all. */
+  /** Every range, most time first, then by volume, then by label; only the region's muscles when narrowed; empty when there is no strength workout at all. */
   muscles: Record<RangeId, MuscleRow[]>;
   /** Null unless SCORE_SOURCE is connected and has a score. */
   scores: {
@@ -138,8 +149,7 @@ export const STRENGTH_FIGURES = [
  * data in the range is null and its change null without any in the period before; all time has no
  * period before. One slim row, so no per-source split.
  */
-function training(workouts: readonly StrengthWorkout[], ranges: StrengthPage['ranges'], today: string): StrengthPage['training'] {
-  if (workouts.length === 0) return null;
+function training(workouts: readonly StrengthWorkout[], ranges: StrengthPage['ranges'], today: string): Record<RangeId, KpiTile[]> {
   return perRange(ranges, (range) =>
     STRENGTH_FIGURES.map((spec) => {
       const readings = workouts.flatMap((w): Reading[] => {
@@ -176,71 +186,119 @@ function movementTotals(db: Database, connected: readonly SourceId[]): Map<strin
 
 const LABELS = new Map(MUSCLES.map((m) => [m.id, m.label]));
 
+/** A row a movement or share credits: a muscle (with its region), or a source's own name (no region). */
+type Row = { key: string; label: string; region: Region | null };
+
 /**
  * The row a source's muscle name belongs to: the muscle it means (`muscleOf`, with the owner's
  * choices), else, for an unknown or ignored name, one under the source's own name, so no figure is
  * dropped. The two kinds of key never meet: an ignored `Chest` stays apart from the muscle Chest.
  */
-function rowOf(name: string, owner: MuscleNames): { key: string; label: string } {
+function rowOf(name: string, owner: MuscleNames): Row {
   const id = muscleOf(name, owner);
-  return id ? { key: id, label: LABELS.get(id) ?? id } : { key: `name:${nameKey(name)}`, label: name };
+  return id
+    ? { key: id, label: LABELS.get(id) ?? id, region: regionOf(id) }
+    : { key: `name:${nameKey(name)}`, label: name, region: null };
 }
 
 /** What a set gives each muscle its movement lists after the first, which gets the whole set: the owner's rule for this card. */
 const OTHER_MUSCLE_CREDIT = 0.5;
 
 /** The rows a movement's muscle names credit, each once, and how much of the movement's time and volume each gets. */
-function creditedRows(names: readonly string[], owner: MuscleNames): { key: string; label: string; weight: number }[] {
+function creditedRows(names: readonly string[], owner: MuscleNames): (Row & { weight: number })[] {
   const rows = new Map(names.map((name) => rowOf(name, owner)).map((r) => [r.key, r]));
   return [...rows.values()].map((r, i) => ({ ...r, weight: i === 0 ? 1 : OTHER_MUSCLE_CREDIT }));
 }
 
-/** Time and volume one workout gave one muscle. */
-type Credit = { day: string; key: string; label: string; timeS: number; volumeKg: number | null };
+/**
+ * One piece of a workout: one movement's sets, or, for a workout without sets, one muscle's
+ * estimated share of it. Its region decides which filter counts its time and volume toward the
+ * totals; its rows, which muscles it credits and by how much.
+ */
+type Part = { region: Region | null; timeS: number | null; volumeKg: number | null; rows: (Row & { weight: number })[] };
+
+type WorkoutParts = { workout: StrengthWorkout; parts: Part[] };
 
 /**
- * What each workout gave each muscle. A workout with recorded sets, whichever of its members has
- * them, gives its sets' own time and volume (`creditedRows`); any other gives its whole duration,
- * spread by the muscle map's `estimatedShares`, and no volume.
+ * Each workout split into its parts. A workout with recorded sets, whichever of its members has
+ * them, has one part per movement: its sets' own time and volume, in the movement's region
+ * (`movementRegion`), crediting `creditedRows`. Any other has one part per muscle of the muscle
+ * map's `estimatedShares`: that share of its duration, no volume, in the muscle's region.
  */
-function credits(db: Database, connected: readonly SourceId[], workouts: readonly StrengthWorkout[]): Credit[] {
+function workoutParts(db: Database, connected: readonly SourceId[], workouts: readonly StrengthWorkout[]): WorkoutParts[] {
   const owner = readSettings(db).muscleNames;
   const recorded = movementTotals(db, connected);
-  return workouts.flatMap((w): Credit[] => {
-    const { day } = w;
+  return workouts.map((w) => {
     const movements = w.members.flatMap((m) => recorded.get(recordKey(m.source, m.vendorId)) ?? []);
     if (movements.length > 0) {
-      return movements.flatMap((m) =>
-        creditedRows(m.muscleGroups, owner).map(({ key, label, weight }) => ({
-          day,
-          key,
-          label,
-          timeS: (m.timeS ?? 0) * weight,
-          volumeKg: m.volumeKg === null ? null : m.volumeKg * weight,
+      return {
+        workout: w,
+        parts: movements.map((m) => ({
+          region: movementRegion(m.muscleGroups, owner),
+          timeS: m.timeS,
+          volumeKg: m.volumeKg,
+          rows: creditedRows(m.muscleGroups, owner),
         })),
-      );
+      };
     }
     const estimate = estimatedShares({ ...w, muscleShares: parseShares(w.muscleShares, owner) });
-    return [...(estimate?.shares ?? [])].map(([id, share]) => ({
-      day,
-      key: id,
-      label: LABELS.get(id) ?? id,
-      timeS: (w.durationS ?? 0) * share,
-      volumeKg: null,
-    }));
+    return {
+      workout: w,
+      parts: [...(estimate?.shares ?? [])].map(([id, share]) => ({
+        region: regionOf(id),
+        timeS: w.durationS === null ? null : w.durationS * share,
+        volumeKg: null,
+        rows: [{ key: id, label: LABELS.get(id) ?? id, region: regionOf(id), weight: 1 }],
+      })),
+    };
   });
 }
 
-/** Per range, a row for each of the twelve muscles, trained or not, and for each other name with a figure. */
+/**
+ * The workouts the totals count. Every region: each workout as it is, its own duration and
+ * volume. One region: each workout with a part in it, its duration and volume only those parts'.
+ */
+function narrowed(entries: readonly WorkoutParts[], region: Region | null): StrengthWorkout[] {
+  if (region === null) return entries.map((e) => e.workout);
+  return entries.flatMap(({ workout, parts }) => {
+    const inRegion = parts.filter((p) => p.region === region);
+    if (inRegion.length === 0) return [];
+    return [{ ...workout, durationS: sumOrNull(inRegion.map((p) => p.timeS)), volumeKg: sumOrNull(inRegion.map((p) => p.volumeKg)) }];
+  });
+}
+
+/** Time and volume one workout gave one row. */
+type Credit = Row & { day: string; timeS: number; volumeKg: number | null };
+
+/** What each workout's parts gave each row: the part's time and volume times the row's weight. */
+function credits(entries: readonly WorkoutParts[]): Credit[] {
+  return entries.flatMap(({ workout: { day }, parts }) =>
+    parts.flatMap((p) =>
+      p.rows.map(({ weight, ...row }) => ({
+        ...row,
+        day,
+        timeS: (p.timeS ?? 0) * weight,
+        volumeKg: p.volumeKg === null ? null : p.volumeKg * weight,
+      })),
+    ),
+  );
+}
+
+/**
+ * Per range, a row for each muscle, trained or not, and for each other name with a figure. With a
+ * region, only that region's muscles, with the same figures as for every region.
+ */
 function muscles(
-  db: Database,
-  connected: readonly SourceId[],
-  workouts: readonly StrengthWorkout[],
+  entries: readonly WorkoutParts[],
+  region: Region | null,
   ranges: StrengthPage['ranges'],
   today: string,
 ): StrengthPage['muscles'] {
-  if (workouts.length === 0) return perRange(ranges, () => []);
-  const all = credits(db, connected, workouts).filter((c) => c.timeS > 0 || c.volumeKg !== null);
+  if (entries.length === 0) return perRange(ranges, () => []);
+  const all = credits(entries).filter(
+    (c) => (c.timeS > 0 || c.volumeKg !== null) && (region === null || c.region === region),
+  );
+  const seeded = region === null ? MUSCLES : MUSCLES.filter((m) => m.region === region);
   return perRange(ranges, (range) => {
     const rows = new Map<string, MuscleRow>();
     const row = ({ key, label }: { key: string; label: string }): MuscleRow => {
@@ -256,7 +314,7 @@ function muscles(
       rows.set(key, r);
       return r;
     };
-    for (const m of MUSCLES) row({ key: m.id, label: m.label });
+    for (const m of seeded) row({ key: m.id, label: m.label });
     const w = windowsOf(range, today);
     for (const c of all) {
       switch (windowOf(c.day, w)) {
@@ -307,16 +365,20 @@ function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPa
 /**
  * The Strength page's scores, totals and muscles from stored data: every connected source's strength
  * workouts, with the time and volume each muscle got, and, with SCORE_SOURCE connected, its strength
- * scores. Every range's figures come at once. The page's movements are movements.ts'.
+ * scores. Every range's figures come at once. `region` (a `?region=` value, `bodyRegion`) narrows
+ * the totals and muscles, never the scores. The page's movements are movements.ts'.
  */
-export function strengthPage(db: Database, connected: readonly SourceId[], now: Date): StrengthPage {
+export function strengthPage(db: Database, connected: readonly SourceId[], now: Date, region: string | null = null): StrengthPage {
   const today = localDate(now);
   const ranges = cardRanges(today);
+  const applied = bodyRegion(region);
   const workouts = strengthWorkouts(db, connected);
+  const entries = workoutParts(db, connected, workouts);
   return {
+    region: applied,
     ranges,
-    training: training(workouts, ranges, today),
-    muscles: muscles(db, connected, workouts, ranges, today),
+    training: workouts.length === 0 ? null : training(narrowed(entries, applied), ranges, today),
+    muscles: muscles(entries, applied, ranges, today),
     scores: scores(db, connected, ranges),
   };
 }

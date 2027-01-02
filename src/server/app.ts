@@ -141,8 +141,9 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   // The Cardio page's body signals; JSON null when no connected source reports any of them.
   app.get('/api/cardio-signals', (c) => c.json(cardioSignals(db, connectedIds(), ctx.now())));
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
-  // The Strength page: every range's figures at once, from stored data only.
-  app.get('/api/strength', (c) => c.json(strengthPage(db, connectedIds(), ctx.now())));
+  // The Strength page: every range's figures at once, from stored data only, narrowed to `?region=`
+  // (upper, lower or core) when it is one; any other value is every region. The scores never narrow.
+  app.get('/api/strength', (c) => c.json(strengthPage(db, connectedIds(), ctx.now(), c.req.query('region') ?? null)));
   // The Body page: weight, body fat, muscle mass and bone mass trends, resolved per day through the ranking.
   app.get('/api/body', (c) => c.json(bodyPage(db, connectedIds(), ctx.now())));
   // Weekly figures: the last 12 weeks of the connected sources' figures, side by side; no page reads them, the assistant's tools will.
@@ -178,10 +179,14 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
     return done.ok ? c.json(done) : c.json({ error: done.error }, done.status);
   });
 
-  // Movements: Tonal's movements with their current values and changes, and one movement's progression over a range.
-  app.get('/api/movements', (c) => c.json(movementList(db, connectedIds(), ctx.now())));
-  // Effort by movement over its window (effort-zones.ts); JSON null when there is nothing to show.
-  app.get('/api/effort-by-movement', (c) => c.json(effortByMovement(db, connectedIds(), ctx.now())));
+  // Movements: Tonal's movements with their current values and changes, narrowed to `?region=` as
+  // /api/strength, and one movement's progression over a range.
+  app.get('/api/movements', (c) => c.json(movementList(db, connectedIds(), ctx.now(), c.req.query('region') ?? null)));
+  // Effort by movement over its window (effort-zones.ts), narrowed to `?region=` as /api/strength;
+  // JSON null when there is nothing to show.
+  app.get('/api/effort-by-movement', (c) =>
+    c.json(effortByMovement(db, connectedIds(), ctx.now(), c.req.query('region') ?? null)),
+  );
   app.get('/api/movements/:id', (c) => {
     const q = parseRange(c.req.query('range'));
     if (!q.ok) return c.json({ error: q.error }, 400);

@@ -395,9 +395,9 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 **Strength: an All / Upper / Lower / Core filter for the whole page**
 
-- [ ] Beside the date filter, All / Upper / Lower / Core buttons, as on Cardio, narrow every figure on the Strength page: sessions, training time, volume, muscle rows and percentages, the movements list and the selected movement.
-- [ ] Upper is chest, back, shoulders, biceps, triceps and forearms; lower is glutes, quads, hamstrings and calves; core is abs and obliques. A movement belongs to the region of its first listed muscle.
-- [ ] The strength score card keeps all four lines and figures whatever is chosen; its line pills are removed.
+- [x] Beside the date filter, All / Upper / Lower / Core buttons, as on Cardio, narrow every figure on the Strength page: sessions, training time, volume, muscle rows and percentages, the movements list and the selected movement.
+- [x] Upper is chest, back, shoulders, biceps, triceps and forearms; lower is glutes, quads, hamstrings and calves; core is abs and obliques. A movement belongs to the region of its first listed muscle.
+- [x] The strength score card keeps all four lines and figures whatever is chosen; its line pills are removed.
 
 **Modals: wider, scroll inside, close on a click outside**
 

@@ -1,6 +1,7 @@
 import { type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { DEFAULT_RANGE, type RangeId } from '../server/analytics/ranges';
+import type { Region } from '../server/muscles';
 import type { CardioFamily } from '../server/workout-types';
 import { queries } from './api';
 import { PageFilters } from './PageFilters';
@@ -35,6 +36,8 @@ function Screen() {
   const [range, setRange] = useState<RangeId>(DEFAULT_RANGE);
   // The Cardio page's chosen workout type (null: every type), kept the same way.
   const [cardioType, setCardioType] = useState<CardioFamily | null>(null);
+  // The Strength page's chosen body region (null: every region), kept the same way.
+  const [strengthRegion, setStrengthRegion] = useState<Region | null>(null);
 
   useEffect(() => {
     const onHash = () => setHash(window.location.hash);
@@ -72,7 +75,7 @@ function Screen() {
       <Shell
         tabs={tabs}
         view={view}
-        filter={filtered && <PageFilters view={view} range={range} onRange={setRange} type={cardioType} onType={setCardioType} />}
+        filter={filtered && <PageFilters view={view} range={range} onRange={setRange} type={cardioType} onType={setCardioType} region={strengthRegion} onRegion={setStrengthRegion} />}
       >
         {connectError !== null && (
           <section className="card error" role="alert">
@@ -86,7 +89,7 @@ function Screen() {
             <p>{error.message}</p>
           </section>
         )}
-        {view === 'settings' ? <SettingsView report={setError} /> : <PageView id={view} range={range} cardioType={cardioType} report={setError} />}
+        {view === 'settings' ? <SettingsView report={setError} /> : <PageView id={view} range={range} cardioType={cardioType} strengthRegion={strengthRegion} report={setError} />}
       </Shell>
     </main>
   );

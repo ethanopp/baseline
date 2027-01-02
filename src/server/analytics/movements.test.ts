@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localDate, openDb, replaceStrengthSets, upsertMovement } from '../db';
+import { writeSettings } from '../settings';
 import { movementList, movementProgress } from './movements';
 
 const dirs: string[] = [];
@@ -112,6 +113,24 @@ describe('the movement list', () => {
     workout(db, 'b', 1, [{ weightKg: 10 }]);
     workout(db, 'z', 1, [{ weightKg: 10 }]);
     expect(movementList(db, ['tonal'], NOW).map((m) => m.id)).toEqual(['z', 'b']);
+  });
+
+  test("a region keeps the movements whose first listed muscle is in it; one with no muscles shows under every region only", () => {
+    const ids = (region: string | null) => movementList(fixtures(), ['tonal'], NOW, region).map((m) => m.id);
+    // bench is chest then triceps, row back, curl biceps, deadlift hamstrings; squat has no record.
+    expect(ids('upper')).toEqual(['curl', 'row', 'bench']);
+    expect(ids('lower')).toEqual(['deadlift']);
+    expect(ids('core')).toEqual([]);
+    expect(ids('bogus')).toEqual(ids(null));
+    expect(ids(null)).toContain('squat');
+  });
+
+  test("the first name is read with the owner's choices: an ignored one leaves the movement under every region only", () => {
+    const db = fixtures();
+    writeSettings(db, { muscleNames: { hamstrings: 'calves', biceps: 'ignore' } });
+    const ids = (region: string) => movementList(db, ['tonal'], NOW, region).map((m) => m.id);
+    expect(ids('lower')).toEqual(['deadlift']);
+    expect(ids('upper')).toEqual(['row', 'bench']);
   });
 
   test('is empty while Tonal is not connected', () => {
