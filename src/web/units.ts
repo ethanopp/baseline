@@ -80,3 +80,8 @@ export function formatDistance(m: number, units: Units): string {
   const { value, unit } = formatDistanceParts(m, units);
   return `${value} ${unit}`;
 }
+
+/** An average or resting heart rate as one string ("142 bpm"), whole. */
+export function formatHeartRate(bpm: number): string {
+  return `${Math.round(bpm)} bpm`;
+}

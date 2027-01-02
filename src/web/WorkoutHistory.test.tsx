@@ -21,6 +21,8 @@ const base: HistoryWorkout = {
   exerciseCount: null,
   volumeKg: null,
   output: null,
+  distanceM: null,
+  avgHr: null,
   startedAt: '2026-06-15T10:00:00.000Z',
   day: '2026-06-15',
   daysAgo: 0,
@@ -164,8 +166,8 @@ describe('Workout History', () => {
 
   test('a field the record lacks leaves nothing in its place', () => {
     const programWorkout = { ...FULL, id: 'tonal:d', custom: false };
-    const [full, bare, notCustom] = rows(render(of([FULL, base, programWorkout])));
-    for (const cls of ['workout-custom', 'workout-program', 'workout-exercises', 'workout-volume']) {
+    const [full, bare, notCustom] = rows(render(of([{ ...FULL, distanceM: 1000, avgHr: 120 }, base, programWorkout])));
+    for (const cls of ['workout-custom', 'workout-program', 'workout-exercises', 'workout-volume', 'workout-distance', 'workout-hr']) {
       expect(full).toContain(`class="${cls}"`);
       expect(bare).not.toContain(`class="${cls}"`);
     }
@@ -175,6 +177,17 @@ describe('Workout History', () => {
     const [noDuration] = rows(render(of([OTHER])));
     expect(noDuration).not.toContain('workout-duration');
     expect(noDuration).not.toContain('—');
+  });
+
+  test('a row shows its distance in the chosen unit and its average heart rate after the duration, each only when it has one', () => {
+    const both = { ...base, distanceM: 5000, avgHr: 141.6 };
+    const [kmRow, distanceOnly, hrOnly] = rows(render(of([both, { ...base, distanceM: 5000 }, { ...base, avgHr: 142 }])));
+    expect(text(kmRow ?? '')).toMatch(/45 min\s*5\.00 km\s*142 bpm/);
+    expect(distanceOnly).toContain('class="workout-distance"');
+    expect(distanceOnly).not.toContain('class="workout-hr"');
+    expect(hrOnly).toContain('class="workout-hr"');
+    expect(hrOnly).not.toContain('class="workout-distance"');
+    expect(text(render(of([both]), { units: 'lb' }))).toContain('3.11 mi');
   });
 
   test('"Show more" appears only when there are more, and waits while loading', () => {
