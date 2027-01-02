@@ -415,7 +415,7 @@ A **custom** mark means Tonal's workout type is not one of its catalogue types. 
 - **Average heart rate** is the source's own. When Oura sends none with a workout, it is the average of Oura's samples during it.
 - **Calories** and **distance** are the source's own. Tonal supplies neither, nor heart rate.
 - **Output** is Peloton's total work, in kilojoules.
-- **In the list**, each row shows the workout's distance (in km, or miles when weights are in lb, to two decimals) and average heart rate (whole bpm): the same figures as the workout window, from the source merging chose. A row shows neither when no source has one, or when the chosen source's figure is 0, which sources send for what they did not measure.
+- **In the list**, each row shows the workout's distance (in km, or miles when weights are in lb, to two decimals) and average heart rate (whole bpm): the same figures as the workout window, from the source merging chose. A row shows neither when no source has one; a source's 0 is [no figure](#one-session-two-sources).
 
 *Origin: Vendor (Tonal's and Peloton's unofficial).*
 
@@ -449,7 +449,7 @@ Two records from the same source are copies of one session when their starts are
 
 Peloton can also hold a copy it imported from another app. A copy with no such match joins the Peloton original it overlaps most, if the overlap is at least half of the shorter one.
 
-One record is kept: an original before an imported copy, then the one with more figures, then the longer, then the earlier. Figures it lacks are filled in from the others.
+One record is kept: an original before an imported copy, then the one with more figures (a 0 heart rate or distance is [none](#one-session-two-sources)), then the longer, then the earlier. Figures it lacks are filled in from the others.
 
 *Origin: Draft.*
 
@@ -466,6 +466,7 @@ A merged workout never holds two records from one source. Sessions done back to 
 
 - An original always beats an imported copy, whatever the order in Settings.
 - After that, each figure comes from the highest source in [Measure sources](#measure-sources) that has it. One workout can take its duration from Peloton and its heart rate from Oura.
+- A source's average or max heart rate or distance of 0 counts as no figure, since sources send 0 for what they did not measure, so the next source that has one supplies it, whatever the order. A workout only one source recorded then has none, in the list, the workout window and the Cardio page alike. Other figures, such as output and calories, keep a 0.
 - The heart rate samples, which the effort score, the heart rate zones and the muscle load read, come from the record whose samples cover the largest share of the workout, originals first. The order in Measure sources decides only between records that cover the same share. Average and max heart rate still follow Measure sources, so they can come from another record than the samples.
 - Workout name has its own row in Measure sources. The highest source in it supplies the name, the start and end times, the type, any muscle shares, and Tonal's custom mark, program and exercise count. If another source has one of these, it is not used. Oura's easy, moderate or hard mark is the exception: the workout keeps it whichever source names it, since only Oura sends one.
 

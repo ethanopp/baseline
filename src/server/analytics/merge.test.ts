@@ -165,6 +165,25 @@ describe('each measure', () => {
     });
   });
 
+  test("a source's 0 heart rate or distance is no figure, so the next source's real one wins even ranked below; a 0 output is kept", () => {
+    const peloton = rec('peloton', 'p', 0, 30, { avg_hr: 0, max_hr: 0, distance_m: 0, output: 0 });
+    const oura = rec('oura', 'o', 0, 30, { avg_hr: 148, max_hr: 171, distance_m: 5200, output: 120 });
+    const overrides: Overrides = { heartRate: ['peloton', 'oura'], distance: ['peloton', 'oura'], output: ['peloton', 'oura'] };
+    const [w] = merge([peloton, oura], overrides);
+    expect(w).toMatchObject({
+      avg_hr: 148,
+      avg_hr_source: 'oura',
+      max_hr: 171,
+      max_hr_source: 'oura',
+      distance_m: 5200,
+      distance_m_source: 'oura',
+      output: 0,
+      output_source: 'peloton',
+    });
+    expect(w?.members.find((m) => m.source === 'peloton')?.figures).toMatchObject({ avg_hr: null, max_hr: null, distance_m: null, output: 0 });
+    expect(peloton).toMatchObject({ avg_hr: 0, max_hr: 0, distance_m: 0 });
+  });
+
   test('with no override, the lead is Tonal, then Peloton’s own recording, then Oura, then an imported copy', () => {
     const lead = (records: MergeRecord[]) => merge(records)[0]?.source;
     const tonal = rec('tonal', 't', 0, 30);

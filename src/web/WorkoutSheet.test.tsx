@@ -175,6 +175,31 @@ describe("a workout's sheet", () => {
     expect(figureRows(render(RIDE)).Effort).toBeUndefined();
   });
 
+  test("a source's 0 heart rate or distance, which the merge makes no figure, shows no 0 bpm or 0.00 km", () => {
+    // As the merge gives it: Peloton ranked first sent 0 for both, so Oura's heart rate is used and Peloton has none.
+    const zeroed = {
+      ...RUN,
+      merge: {
+        ...MERGE,
+        members: MERGE.members.map((m) => (m.source === 'peloton' ? { ...m, figures: { ...m.figures, avg_hr: null } } : m)),
+      },
+    };
+    expect(figureRows(render(zeroed))['Heart rate']).toBe('148 bpm from Oura');
+    // A lone source's 0s: nothing used for either.
+    const none = {
+      ...RUN,
+      merge: {
+        ...MERGE,
+        members: MERGE.members.map((m) => ({ ...m, figures: { ...m.figures, avg_hr: null, distance_m: null } })),
+        used: MERGE.used.map((u) => (u.measure === 'heartRate' || u.measure === 'distance' ? { ...u, value: null, source: null, sourceLabel: null } : u)),
+      },
+    };
+    const html = render(none);
+    expect(figureRows(html)).not.toHaveProperty('Heart rate');
+    expect(figureRows(html)).not.toHaveProperty('Distance');
+    expect(text(html)).not.toMatch(/\b0 bpm|0\.00 km/);
+  });
+
   test('an imported copy is marked so', () => {
     const copy = { ...RUN, merge: { ...MERGE, members: MERGE.members.map((m) => (m.source === 'peloton' ? { ...m, imported: true } : m)) } };
     expect(figureRows(render(copy))['Heart rate']).toBe('148 bpm from Oura Peloton (imported): 150 bpm');

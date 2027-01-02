@@ -180,6 +180,31 @@ describe('workoutHistory', () => {
     expect(used).toMatchObject({ distance: row?.distanceM, heartRate: row?.avgHr });
   });
 
+  test("a source's 0 heart rate loses to another source's real one though ranked first, on the row and the sheet alike", () => {
+    const db = tempDb();
+    workout(db, 'peloton', 1, { workoutType: 'cardio', avgHr: 0 });
+    workout(db, 'oura', 1, { workoutType: 'cardio', avgHr: 148 });
+    writeSettings(db, { measureSources: { heartRate: ['peloton', 'oura'] } });
+    const [row] = workoutHistory(db, ['oura', 'peloton'], NOW, all).workouts;
+    expect(row).toMatchObject({ avgHr: 148 });
+    const merge = workoutDetail(db, ['oura', 'peloton'], row?.id ?? '')?.merge;
+    expect(merge?.used.find((u) => u.measure === 'heartRate')).toMatchObject({ value: 148, sourceLabel: 'Oura' });
+    expect(merge?.members.map((m) => [m.source, m.figures.avg_hr])).toEqual([
+      ['oura', 148],
+      ['peloton', null],
+    ]);
+  });
+
+  test("a lone source's 0 heart rate and distance are no figures on the sheet, as on the row", () => {
+    const db = tempDb();
+    workout(db, 'peloton', 1, { workoutType: 'cardio', distanceM: 0, avgHr: 0 });
+    workout(db, 'oura', 3, { workoutType: 'cardio' });
+    const used = Object.fromEntries(
+      (workoutDetail(db, ['oura', 'peloton'], 'peloton:peloton-1')?.merge?.used ?? []).map((u) => [u.measure, u.value]),
+    );
+    expect(used).toMatchObject({ heartRate: null, distance: null });
+  });
+
   test('a workout of an unticked kind is still listed, marked excluded, also under its type filter', () => {
     const db = tempDb();
     workout(db, 'oura', 1, { kind: 'running', workoutType: 'cardio' });
