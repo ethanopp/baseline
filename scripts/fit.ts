@@ -75,8 +75,10 @@
 // once the page has opened (which must not scroll the page or move the focus), Workout History's after a
 // reload or a change of address, the Overview's after going Back, or Body's when tabs before it come
 // late, or Body's and Workout History's after turning to 844x390 and back or after opening at 844x390
-// and turning upright (which must not scroll the page or move the focus); or when new data moves a tab
-// bar scrolled by hand; or when, at 1440x900, 2000x1650 or 390 px,
+// and turning upright (which must not scroll the page or move the focus); or when, at 844x390 or
+// 932x430, opened there or turned there from upright and back, a Strength card's content is taller than
+// a card that does not scroll inside itself, or two Strength cards overlap (upright again too); or when
+// new data moves a tab bar scrolled by hand; or when, at 1440x900, 2000x1650 or 390 px,
 // choosing a muscle (a tag by click, a figure's region by Enter) or a cardio effort week (by click, on
 // the Overview and on Cardio) opens no workout sheet, opens one not on its first workout, draws a list
 // under the card, or closing it does not give focus back to what opened it.
@@ -1758,6 +1760,37 @@ async function main(): Promise<number> {
     await open(id, 844, 390, true, fullUrl);
     await turn(390, 844);
     await turnedInView(`${label} opened turned, upright`, id);
+  }
+
+  // Turned sideways, the Strength cards stack: each must hold its content or scroll inside itself.
+  /** Fails when a Strength card that does not scroll inside itself is shorter than its content, or two
+      cards overlap. A card inside another (a movement's chart under its row on a phone) is its card's content. */
+  const cardsApart = async (name: string) => {
+    await Bun.sleep(400);
+    const cards = await page.evaluate<{ label: string; top: number; bottom: number; left: number; right: number; over: number; overflow: string }[]>(`
+      [...document.querySelectorAll('.strength-page .card')].filter((c) => c.getBoundingClientRect().width > 0 && !c.parentElement.closest('.card')).map((c) => {
+        const r = c.getBoundingClientRect();
+        return { label: c.getAttribute('aria-label') ?? c.querySelector('h2')?.textContent ?? '?', top: r.top + scrollY, bottom: r.bottom + scrollY, left: r.left, right: r.right, over: c.scrollHeight - c.clientHeight, overflow: getComputedStyle(c).overflowY };
+      })`);
+    lines.push(`${name.padEnd(30)} ${cards.map((c) => `${c.label} ${c.top.toFixed(0)}-${c.bottom.toFixed(0)}`).join(', ')}`);
+    for (const c of cards) if (c.over > 1 && c.overflow === 'visible') failures.push(`${name}: the ${c.label} card's content is ${c.over} px taller than the card`);
+    for (const [i, a] of cards.entries())
+      for (const b of cards.slice(i + 1))
+        if (Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5)
+          failures.push(`${name}: the ${a.label} and ${b.label} cards overlap`);
+  };
+  for (const [w, h] of [[844, 390], [932, 430]] as const) {
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await open('strength', w, h, true, fullUrl);
+    await cardsApart(`Strength opened at ${w}x${h}`);
+    await openAfresh('strength');
+    await turn(w, h);
+    await cardsApart(`Strength turned to ${w}x${h}`);
+    await turn(390, 844);
+    await turn(w, h);
+    await cardsApart(`Strength turned back and forth at ${w}x${h}`);
+    await turn(390, 844);
+    await cardsApart(`Strength turned upright from ${w}x${h}`);
   }
 
   // The workout types answer late, so Strength's and Cardio's tabs come after Body's and push it along.

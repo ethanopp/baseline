@@ -512,7 +512,7 @@ Owner's review, 2027-01-02. Where this differs from an earlier line, this sectio
 - [ ] With Upper, Lower or Core chosen, the strength score card shows only that region's figure and line; All shows all four. This replaces the earlier line that kept all four.
 - [ ] The muscle load card's muscle pills show a pointer cursor, as the figure does.
 - [x] Settings does not scroll down at 1440x900 or 2000x1650 however long its lists are; a long list scrolls inside its card. `bun run fit` checks it with long lists.
-- [ ] At 844x390 and 932x430 every Strength card is as tall as its content or scrolls inside itself, and none overlaps another, after a rotation too. `bun run fit` checks it.
+- [x] At 844x390 and 932x430 every Strength card is as tall as its content or scrolls inside itself, and none overlaps another, after a rotation too. `bun run fit` checks it.
 
 ### Movement change as weight and percent (before Phase 8)
 

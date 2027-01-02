@@ -1891,7 +1891,8 @@ button:disabled {
 }
 
 /* The muscles' list and the tip of its bars, which sits outside the scroller so a top row's is not
-   clipped. On a computer it takes the card's height left (.fill-scroll inside it). */
+   clipped. On a computer it takes the card's height left, never below its list's floor (.fill-scroll
+   inside it), so a short window scrolls the page, not the card. */
 .muscle-list-box {
   position: relative;
   display: flex;
@@ -1912,7 +1913,6 @@ button:disabled {
 @media (min-width: 600px) {
   .page.wide .muscle-list-box {
     flex: 1 1 0;
-    min-height: 0;
   }
 
   .page.wide .muscle-list {
