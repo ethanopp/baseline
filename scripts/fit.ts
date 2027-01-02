@@ -30,7 +30,8 @@
 // #movements address does not open the Strength page; when Body's cards are not each a full-width row,
 // or a day hovered, clicked (after another chart was) or, on a phone, tapped on one of its charts is not
 // shown at one place on all four, with "No reading" where there is none, or stays once the mouse leaves, or
-// a Body card has a line of its readings; when a page scrolls
+// a sideways drag on one does not move it, or a tip left by that drag does not clear when a card title is
+// tapped, or a Body card has a line of its readings; when a page scrolls
 // sideways on a 390 px phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
 // chart, or tapping one shows no values (or the wrong ones); when, at 390x844, a swipe up from a Body
@@ -1123,6 +1124,33 @@ async function main(): Promise<number> {
   await press('End', 35);
   tappedDays.push((await sameDay('Body 390x844 End')).date);
   if (new Set(tappedDays).size !== 3) failures.push(`Body 390x844: tapping one chart then another, then End, shows ${tappedDays.join(', ')}`);
+  // A sideways drag along a chart moves the tip and leaves it once the finger lifts, and a tap on a card
+  // title clears it, as after a tap. Nothing has the focus to begin with, so the drag alone must give it.
+  await page.evaluate(`document.activeElement?.blur()`);
+  const from = await onChart(0, 0.25);
+  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+  await Bun.sleep(50);
+  const pressedOn = (await bodyTips())[0]?.date ?? '';
+  for (let step = 1; step <= 10; step++) {
+    await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + step * 12, y: from.y }] });
+    await Bun.sleep(16);
+  }
+  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await Bun.sleep(300);
+  const dragged = await sameDay('Body 390x844 drag');
+  if (!pressedOn || dragged.date === pressedOn) failures.push(`Body 390x844: a sideways drag does not move the tip (${pressedOn || 'no tip'} at the press, ${dragged.date} after)`);
+  const title = await page.evaluate<{ x: number; y: number }>(`(() => {
+    const h = document.querySelector('.body-grid > .card .card-head h2');
+    h.scrollIntoView({ block: 'nearest' });
+    const r = h.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [title] });
+  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await Bun.sleep(300);
+  const afterTitle = await bodyTips();
+  lines.push(`${'Body 390x844 title tap'.padEnd(30)} ${afterTitle.map((t) => t.date || 'no tip').join(' | ')}`);
+  if (afterTitle.some((t) => t.date)) failures.push('Body 390x844: a tip left by a sideways drag stays after a tap elsewhere');
   await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
 
   // The one date filter, every card's title in one place and dates under every line chart.

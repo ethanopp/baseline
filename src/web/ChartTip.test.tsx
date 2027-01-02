@@ -130,6 +130,17 @@ describe('a chosen point shared by two charts', () => {
     expect(draw().shown).toEqual([undefined, undefined]);
   });
 
+  test("a finger lifting without a scroll gives the chart focus, as a tap's click would, so a dragged point clears when focus leaves", () => {
+    const draw = page();
+    const lift = (pointerType: string) => {
+      const focused: unknown[] = [];
+      draw().a.svgProps.onPointerUp?.({ pointerType, currentTarget: { focus: (o: unknown) => focused.push(o) } } as never);
+      return focused;
+    };
+    expect(lift('touch')).toEqual([{ preventScroll: true, focusVisible: false }]);
+    expect(lift('mouse')).toEqual([]);
+  });
+
   test('a chart that follows is not announced', () => {
     expect(renderToString(<ChartTip point={points[0] ?? null} width={300} />)).toContain('aria-live="polite"');
     expect(renderToString(<ChartTip point={points[0] ?? null} width={300} follows />)).toContain('aria-live="off"');
