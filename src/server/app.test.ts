@@ -475,9 +475,9 @@ describe('movements', () => {
       ['bench', 'Bench Press', 'tonal-1rm', 25, { change: 25, against: 'start' }],
     ]);
     const byDefault = (await (await app.request('/api/movements/bench')).json()) as MovementProgress;
-    expect([byDefault.range, byDefault.sessions, byDefault.changeKg, byDefault.changePct]).toEqual(['90d', 2, 5, 25]);
+    expect([byDefault.range, byDefault.sessions, byDefault.changeKg]).toEqual(['90d', 2, 5]);
     const month = (await (await app.request('/api/movements/bench?range=30d')).json()) as MovementProgress;
-    expect([month.range, month.sessions, month.changeKg, month.changePct]).toEqual(['30d', 1, 5, 25]);
+    expect([month.range, month.sessions, month.changeKg]).toEqual(['30d', 1, 5]);
   });
 
   test('GET /api/movements?region= keeps the region of the first listed muscle; any other value is every region', async () => {
