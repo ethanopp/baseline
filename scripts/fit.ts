@@ -11,7 +11,7 @@
 // is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
 // their card empty; when, at 1440x900, the muscle load card has a note under its title or its
 // Fresh, Recovering and Fatigued groups, beside the figures, do not split its body's height; when Body, Strength, Workout
-// History, Strength without its score card or Cardio (also without its effort and body signals cards), at
+// History, Strength without its score card, Cardio (also without its effort and body signals cards) or Settings, at
 // either size, scrolls down or sideways, is narrower than the window less its padding, leaves its bottom
 // empty under any card of its last row or under a card's chart, or (at 1440x900) has a long list that is
 // not cut by its card, or on a phone has a list that is, or leaves more than a little under the last row
@@ -45,7 +45,9 @@
 // dialog leaves the window, scrolls sideways, lets Tab out, does not close by Escape with focus back on
 // the button, hides a refused sign-in's error (in it, or on the page once the person has gone Back from
 // Settings) or keeps its password, or Disconnect does not close it
-// and leave the row "Not connected"; or when, on any page or Settings at
+// and leave the row "Not connected"; or when, on Settings or in its open source dialog at those sizes, the
+// action buttons are not all one height or a form's buttons do not sit side by side, or a heart rate
+// the server refuses stays in the form; or when, on any page or Settings at
 // 1440x900, 2000x1650 or 390 px, the logo in the top bar does not load, is not square and as tall as
 // the title and subtitle together, or is not left of them with Settings to their right, a card's
 // title is not 17 px in from its card's corner, the totals beside the heatmap have a label over
@@ -129,7 +131,7 @@ const LOADED = {
   workouts: `!!document.querySelector('.workout-open') && ${NOT_BUSY}`,
   body: `!!document.querySelector('.body-grid .card') && ${NOT_BUSY}`,
   strength: `!!document.querySelector('.strength-page .movement-row') && ${NOT_BUSY}`,
-  settings: `document.querySelectorAll('main .card').length > 3 && ${NOT_BUSY}`,
+  settings: `!!document.querySelector('.settings-page .muscle-names') && ${NOT_BUSY}`,
 } as const;
 
 /** Rows measured on each page, by selector, for the report. */
@@ -139,7 +141,7 @@ const ROWS: Record<keyof typeof LOADED, Record<string, string>> = {
   workouts: { list: '.workout-list' },
   body: { cards: '.body-grid' },
   strength: { top: '.strength-top', movements: '.movements', muscles: '.muscle-list', list: '.movement-rows' },
-  settings: {},
+  settings: { grid: '.settings-page' },
 };
 
 /** The pages whose tab row has the date filter: those with a chart of dated values, and Workout History, whose list it narrows. */
@@ -190,6 +192,7 @@ const FILLED: readonly {
   { view: 'workouts', label: 'Workout History', fills: '.workouts', last: '.workouts', lists: ['.workout-list'] },
   { view: 'cardio', label: 'Cardio', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [] },
   { view: 'cardio', label: 'Cardio, no effort or signals', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], fixture: 'bare' },
+  { view: 'settings', label: 'Settings', fills: '.settings-page', last: '.settings-column > :last-child', lists: ['.rankings'] },
 ];
 
 /** The frame's padding, both sides. */
@@ -389,6 +392,35 @@ async function main(): Promise<number> {
     if (!shots) return;
     const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
+  };
+  /**
+   * Fails unless every action button in the page (Settings, and its source dialog, which renders inside
+   * main) is one height, the muscle-move row's too (opened by pressing the first name's pill), and a
+   * form's buttons sit side by side. Muscle pills and tags are toggle chips, not action buttons.
+   */
+  const sameButtons = async (name: string) => {
+    const r = await page.evaluate<{ heights: Record<string, string[]>; stacked: string[] }>(`(async () => {
+      const pill = document.querySelector('main .muscle-pill');
+      pill?.click();
+      await new Promise((ok) => setTimeout(ok, 100));
+      const heights = {};
+      for (const b of document.querySelectorAll('main :is(button, .button):not(.muscle-pill, .muscle-tag)')) {
+        const r = b.getBoundingClientRect();
+        if (r.width === 0) continue;
+        (heights[Math.round(r.height)] ??= []).push(b.getAttribute('aria-label') || b.textContent.trim().slice(0, 20));
+      }
+      const stacked = [...document.querySelectorAll('main .form-actions')].flatMap((row) => {
+        const tops = [...row.querySelectorAll('button, .button')].map((b) => Math.round(b.getBoundingClientRect().top));
+        return new Set(tops).size > 1 ? [[...row.querySelectorAll('button, .button')].map((b) => b.textContent).join(' and ')] : [];
+      });
+      pill?.click();
+      return { heights, stacked };
+    })()`);
+    const sizes = Object.entries(r.heights).map(([h, names]) => `${h} px (${names.length})`);
+    lines.push(`${`${name} buttons`.padEnd(30)} ${sizes.join(', ')}`);
+    if (sizes.length > 1)
+      failures.push(`${name}: its buttons are ${Object.entries(r.heights).map(([h, names]) => `${h} px (${names.slice(0, 4).join(', ')})`).join(', ')} tall, not one height`);
+    for (const row of r.stacked) failures.push(`${name}: ${row} do not sit side by side`);
   };
   /** Fails unless the heatmap shows its newest week: scrolled to its right end, or not scrolling at all. */
   const newestWeek = async (name: string) => {
@@ -1022,7 +1054,7 @@ async function main(): Promise<number> {
       await Bun.sleep(300);
       await frame(name, mobile);
       if (view === 'settings') {
-        await shot(`${width}x${height}`);
+        await sameButtons(name);
         continue;
       }
       // Its list has no chart to date.
@@ -1031,6 +1063,27 @@ async function main(): Promise<number> {
       // "since first reading" and the all-time totals are the widest text the figures have.
       report(`${name} All time`, await shot(`${width}x${height}-all-time`), mobile ? 'width' : 'height');
     }
+  }
+
+  // A heart rate the server refuses (a birthday in the future) leaves the form showing what it holds.
+  {
+    const name = 'Settings refused heart rate';
+    await open('settings', ONE_SCREEN.width, ONE_SCREEN.height, false, serve('refused', seedOverview));
+    const form = `(() => ({ kind: document.querySelector('input[name="max-hr-kind"]:checked')?.value, bpm: document.querySelector('#max-hr-bpm')?.value ?? '', date: document.querySelector('#max-hr-birthday')?.value ?? '' }))()`;
+    const held = await page.evaluate<{ kind: string; bpm: string; date: string }>(form);
+    await page.evaluate(`document.querySelector('input[name="max-hr-kind"][value="birthday"]').click()`);
+    await until(page, 'the birthday field', `!!document.querySelector('#max-hr-birthday')`);
+    await page.evaluate(`(() => {
+      const el = document.querySelector('#max-hr-birthday');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '2999-01-01');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.form.requestSubmit();
+    })()`);
+    await until(page, 'the refusal', `[...document.querySelectorAll('[role="alert"]')].some((el) => el.textContent.includes('not saved'))`);
+    await Bun.sleep(200);
+    const after = await page.evaluate<{ kind: string; bpm: string; date: string }>(form);
+    lines.push(`${name.padEnd(30)} held ${JSON.stringify(held)}, after refusing 2999-01-01 shows ${JSON.stringify(after)}`);
+    if (JSON.stringify(after) !== JSON.stringify(held)) failures.push(`${name}: after a refused save the form shows ${JSON.stringify(after)}, not the saved ${JSON.stringify(held)}`);
   }
 
   // A list that scrolls in its card keeps its place behind a workout's sheet, as the page does.
@@ -1310,6 +1363,7 @@ async function main(): Promise<number> {
     if (r.box[0] < 0 || r.box[1] < 0 || r.box[2] > width || r.box[3] > height) failures.push(`${name}: leaves the window (${r.box.join(',')})`);
     if (r.page > width) failures.push(`${name}: the page behind is ${r.page} px wide`);
     if (r.over > 0) failures.push(`${name}: scrolls sideways by ${r.over} px`);
+    await sameButtons(`${name} open`);
     await keysStayInside(name);
     if (!(await page.evaluate<boolean>(`document.activeElement === document.querySelector('${tonalSettings}')`))) failures.push(`${name}: Escape does not give focus back to the settings button`);
 
@@ -1344,7 +1398,7 @@ async function main(): Promise<number> {
   await until(page, 'Settings from the Overview', `!!document.querySelector('${tonalSettings}') && ${NOT_BUSY}`);
   await openTonal(left);
   await signIn();
-  await until(page, `the ${left} to be connecting`, `document.querySelector('.credentials button').textContent === 'Connecting…'`);
+  await until(page, `the ${left} to be connecting`, `document.querySelector('.sheet .credentials button').textContent === 'Connecting…'`);
   await page.evaluate('history.back()');
   await until(page, 'the Overview after Back', `${LOADED.overview} && !document.querySelector('.sheet')`);
   answer();
