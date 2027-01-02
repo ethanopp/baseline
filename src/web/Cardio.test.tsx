@@ -111,10 +111,9 @@ const tree = (props: Partial<CardioViewProps>) =>
   });
 
 describe('Cardio', () => {
-  test('a line per type with enough workouts, coloured in the order of the types, and no pills', () => {
+  test('a line per type with enough workouts, coloured in the order of the types, with no key of dots', () => {
     expect(DATA.types.map((t) => t.key)).toEqual(['running', 'cycling']);
     const html = render();
-    expect(html).not.toContain('series-pills');
     expect(html).not.toContain('series-dot');
     expect(paths(html)).toEqual(['tone-1', 'tone-2']);
     expect(chartLines({}).map((l) => [l.label, l.tone])).toEqual([

@@ -5,7 +5,7 @@
 // charts.fixture.ts for the movement chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
-// for All or for one type, or there, for All, its fitness trend has pills, fewer than two lines, or a focused
+// for All or for one type, or there, for All, its fitness trend has fewer than two lines, or a focused
 // tip without a row and a coloured dot for each line that day; when the Overview scrolls down at 1440x900 or 2000x1650
 // (either page, and Body and Strength, at All time too), or at 2000x1650
 // is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
@@ -21,6 +21,8 @@
 // 30 days leaves Workout History's older workouts listed; when, at 390x844, choosing a
 // movement by press or by Enter does not bring its row, name and whole chart on screen, chart under
 // row, or loses the effort filter or the focus, or when loading Strength scrolls the page; when, at
+// 1440x900, 2000x1650 or 390x844, a Strength region does not leave only its muscles' rows, makes the
+// page scroll down (on a computer) or sideways, or changes the score card's four figures and lines; when, at
 // 1440x900, 2000x1650 or 390x844, the chosen movement's card is not titled "<movement> One Rep Max"
 // (or "Heaviest"), its effort bar has no segment, a cut-off label or a segment for an empty zone, or a
 // movement dropdown is not the search box's height, border and corners; when an old
@@ -141,7 +143,7 @@ const LOADED = {
 
 /** Rows measured on each page, by selector, for the report. */
 const ROWS: Record<keyof typeof LOADED, Record<string, string>> = {
-  cardio: { filter: '.cardio-filter', strip: '.cardio-strip', middle: '.cardio-middle', bottom: '.cardio-bottom' },
+  cardio: { filter: '[aria-label="Workout type"]', strip: '.cardio-strip', middle: '.cardio-middle', bottom: '.cardio-bottom' },
   overview: { kpis: '.kpis', activity: '.heatmap', pair: '.overview > .card-pair' },
   workouts: { list: '.workout-list' },
   body: { cards: '.body-grid' },
@@ -444,8 +446,8 @@ async function main(): Promise<number> {
    * and left of them, with Settings right of them; the open page's date filter ends at the content's
    * right edge, on the tabs' row on a
    * computer and under them on a phone (or is absent where nothing follows it), the page's filters
-   * starting directly under the tabs there; Cardio's type filter comes before it, on its left on a
-   * computer and above it on a phone, and is on no other page; every card's
+   * starting directly under the tabs there; Cardio's type filter and Strength's region filter come before it, on its left on a
+   * computer and above it on a phone, and are on no other page; every card's
    * title sits TITLE_AT from its card's corner (a card inside another, a phone's inline progression, is
    * part of that one); and the totals beside the heatmap have no label or heading over them.
    */
@@ -472,7 +474,7 @@ async function main(): Promise<number> {
         tabs: box(document.querySelector('.tabs')),
         right: box(document.querySelector('.tabs-row')).right,
         filters: boxOf('.page-filters'),
-        types: boxOf('.page-filters .cardio-filter'),
+        types: boxOf('.page-filters > .segmented:not(.date-filter)'),
         filter: boxOf('.date-filter'),
         titles: [...document.querySelectorAll('main .card:not(.card .card)')].flatMap((card) => {
           const title = card.querySelector('h2.label');
@@ -514,9 +516,10 @@ async function main(): Promise<number> {
     if (beside === mobile) failures.push(`${name}: the date filter is ${beside ? 'beside' : 'under'} the tabs`);
     const under = (r.filters ?? r.filter).top - r.tabs.bottom;
     if (mobile && under > 16) failures.push(`${name}: the page's filters are ${under} px under the tabs`);
-    if ((current === 'cardio') !== (r.types !== null)) failures.push(`${name}: has ${r.types ? 'a' : 'no'} type filter`);
+    // Cardio's type filter and Strength's region filter.
+    if ((current === 'cardio' || current === 'strength') !== (r.types !== null)) failures.push(`${name}: has ${r.types ? 'a' : 'no'} page filter`);
     if (r.types && (mobile ? r.types.bottom > r.filter.top : r.types.right > r.filter.left || r.types.top !== r.filter.top))
-      failures.push(`${name}: the type filter is not ${mobile ? 'above' : 'left of'} the date filter`);
+      failures.push(`${name}: the page filter is not ${mobile ? 'above' : 'left of'} the date filter`);
   };
   /** Fails unless every trend and line chart shown has date labels that keep apart and stay in its drawing, now and at All time. */
   const dateLabels = async (name: string) => {
@@ -683,12 +686,11 @@ async function main(): Promise<number> {
 
   await open('cardio', ONE_SCREEN.width, ONE_SCREEN.height, false);
   report('Cardio 1440x900 All', await shot('1440x900-all'), 'height');
-  const trend = await page.evaluate<{ pills: boolean; lines: number }>(`(() => {
+  const trend = await page.evaluate<{ lines: number }>(`(() => {
     const card = document.querySelector('section[aria-label="Fitness trend"]');
-    return { pills: !!card.querySelector('.series-pills'), lines: card.querySelectorAll('svg.trend-chart path.line').length };
+    return { lines: card.querySelectorAll('svg.trend-chart path.line').length };
   })()`);
-  lines.push(`Cardio 1440x900 fitness trend: ${trend.lines} lines${trend.pills ? ', with pills' : ''}`);
-  if (trend.pills) failures.push('Cardio 1440x900: the fitness trend has pills');
+  lines.push(`Cardio 1440x900 fitness trend: ${trend.lines} lines`);
   if (trend.lines < 2) failures.push(`Cardio 1440x900: the fitness trend has ${trend.lines} lines, so its tip's colour key is not checked`);
   // Focused, its tip names each line that day by the line's colour: a row with a dot for each ring.
   await focus('section[aria-label="Fitness trend"] svg.trend-chart');
@@ -707,11 +709,11 @@ async function main(): Promise<number> {
     failures.push(`Cardio: the fitness trend's tip does not name each line that day by its colour (${key.rows} rows, ${key.dots} dots, ${key.plain} plain, ${key.rings} lines)`);
   await page.evaluate('document.activeElement.blur()');
   const type = await page.evaluate<string>(`(() => {
-    const b = document.querySelectorAll('.cardio-filter button')[1];
+    const b = document.querySelectorAll('[aria-label="Workout type"] button')[1];
     b.click();
     return b.textContent;
   })()`);
-  await until(page, `the ${type} filter`, `${LOADED.cardio} && document.querySelectorAll('.cardio-filter button')[1].getAttribute('aria-pressed') === 'true'`);
+  await until(page, `the ${type} filter`, `${LOADED.cardio} && document.querySelectorAll('[aria-label="Workout type"] button')[1].getAttribute('aria-pressed') === 'true'`);
   report(`Cardio 1440x900 ${type}`, await shot(`1440x900-${type}`), 'height');
 
   // The keyboard: a focused trend chart shows its newest day and the arrow keys move along it; a
@@ -910,6 +912,30 @@ async function main(): Promise<number> {
       if (r.rowsGap !== null && r.rowsGap > EMPTY_BOTTOM) failures.push(`${name}: ${r.rowsGap} px empty under the last row of ${rows?.list}`);
       if (height === ONE_SCREEN.height)
         for (const [i, list] of lists.entries()) if (!r.cut[i]) failures.push(`${name}: ${list} does not scroll inside its card`);
+    }
+  }
+
+  // Strength's region filter: each region leaves only its muscles' rows and still fits, and the score
+  // card keeps its four figures and lines.
+  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
+    const size = `${width}x${height}`;
+    await open('strength', width, height, mobile);
+    for (const [region, muscles] of [['Upper', 6], ['Lower', 4], ['Core', 2], ['All', 12]] as const) {
+      const name = `Strength ${size} ${region}`;
+      const button = `[...document.querySelectorAll('[aria-label="Body region"] button')].find((b) => b.textContent === '${region}')`;
+      await page.evaluate(`${button}.click()`);
+      await until(page, name, `${button}.getAttribute('aria-pressed') === 'true' && document.querySelectorAll('.muscle-list li').length === ${muscles} && ${NOT_BUSY}`);
+      report(name, await shot(`${size}-${region.toLowerCase()}`), mobile ? 'width' : 'height');
+      const r = await page.evaluate<{ figures: number; lines: number; movements: number }>(`(() => {
+        const card = document.querySelector('[aria-label="Strength score"]');
+        return {
+          figures: card.querySelectorAll('.strength-tiles .kpi').length,
+          lines: card.querySelectorAll('svg.trend-chart path.line').length,
+          movements: document.querySelectorAll('.movement-rows > li').length,
+        };
+      })()`);
+      lines.push(`${''.padEnd(30)} ${muscles} muscle rows, ${r.movements} movements, score card ${r.figures} figures and ${r.lines} lines`);
+      if (r.figures !== 4 || r.lines !== 4) failures.push(`${name}: the score card has ${r.figures} figures and ${r.lines} lines, not 4 and 4`);
     }
   }
 

@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { ReportedMuscles } from './muscles';
+import type { Region, ReportedMuscles } from './muscles';
 import type { WorkoutType } from './workout-types';
 
 /** The one list of event names the server writes and `bun run stats` reads. */
@@ -439,7 +439,7 @@ export function placeWorkouts(db: Database, groups: readonly (readonly { source:
   })();
 }
 
-export type Region = 'upper' | 'lower' | 'core';
+export type { Region };
 
 /** A source's current strength score for one muscle. */
 export type MuscleScore = { muscle: string; region: Region; score: number; updatedAt: string | null };

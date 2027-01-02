@@ -143,6 +143,14 @@ describe('app', () => {
     expect((await get()).scores).toMatchObject({ history: [{ overall: 487.4 }], tiles: [{ region: 'overall' }] });
   });
 
+  test('GET /api/strength?region= narrows to a region it knows; any other value is every region', async () => {
+    const app = createApp(ctxFor(openDb(tempDir())));
+    const region = async (query: string) => ((await (await app.request(`/api/strength${query}`)).json()) as { region: unknown }).region;
+    expect(await region('?region=lower')).toBe('lower');
+    expect(await region('?region=bogus')).toBeNull();
+    expect(await region('')).toBeNull();
+  });
+
   test('GET /api/body reads the connected sources only', async () => {
     const db = openDb(tempDir());
     const app = createApp(ctxFor(db));
@@ -472,6 +480,14 @@ describe('movements', () => {
     expect([month.range, month.sessions, month.changeKg]).toEqual(['30d', 1, null]);
   });
 
+  test('GET /api/movements?region= keeps the region of the first listed muscle; any other value is every region', async () => {
+    const app = movementsApp();
+    const ids = async (query: string) => ((await (await app.request(`/api/movements${query}`)).json()) as MovementRow[]).map((m) => m.id);
+    expect(await ids('?region=upper')).toEqual(['bench']);
+    expect(await ids('?region=lower')).toEqual([]);
+    expect(await ids('?region=bogus')).toEqual(['bench']);
+  });
+
   test('an unknown range answers 400, an unknown movement 404', async () => {
     const app = movementsApp();
     const bad = await app.request('/api/movements/bench?range=2y');
@@ -497,6 +513,9 @@ describe('movements', () => {
     tonalAdapter.normalize?.(db);
     const effort = (await (await createApp(ctxFor(db)).request('/api/effort-by-movement')).json()) as EffortByMovement;
     expect(effort.movements.map((m) => [m.id, m.sets, m.max])).toEqual([['bench', 1, 1]]);
+    // A movement with no muscles shows under every region only; `?region=bogus` is every region.
+    expect(await (await createApp(ctxFor(db)).request('/api/effort-by-movement?region=upper')).json()).toBeNull();
+    expect(await (await createApp(ctxFor(db)).request('/api/effort-by-movement?region=bogus')).json()).toEqual(effort);
   });
 
   test('without Tonal connected the list is empty and a movement is not found', async () => {

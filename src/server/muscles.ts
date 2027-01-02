@@ -9,31 +9,62 @@ export function nameKey(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+/** A body region: what the Strength page's filter narrows to. */
+export type Region = 'upper' | 'lower' | 'core';
+
+/** The Strength page filter's choices, in display order, after All. */
+export const BODY_REGIONS = [
+  { id: 'upper', label: 'Upper' },
+  { id: 'lower', label: 'Lower' },
+  { id: 'core', label: 'Core' },
+] as const satisfies readonly { id: Region; label: string }[];
+
+/** The region a `?region=` value names; null (every region) for anything else. */
+export function bodyRegion(value: string | null | undefined): Region | null {
+  return BODY_REGIONS.find((r) => r.id === value)?.id ?? null;
+}
+
 /**
  * The one list of muscles the app knows, in display order: Tonal's twelve and no others; every
  * other name from any source maps into one of them through ALIASES or the owner's choice, on read
  * (`muscleOf`). `MuscleId` is derived from it; the soreness figure (web/MuscleMap.tsx; where each
- * is drawn is web/BodyFigure.tsx) and the activity loads use these ids.
+ * is drawn is web/BodyFigure.tsx) and the activity loads use these ids. Each belongs to one body
+ * region, the one place region membership is decided (`regionOf`, `musclesIn`, `movementRegion`).
  */
 export const MUSCLES = [
-  { id: 'chest', label: 'Chest' },
-  { id: 'shoulders', label: 'Shoulders' },
-  { id: 'biceps', label: 'Biceps' },
-  { id: 'triceps', label: 'Triceps' },
-  { id: 'forearms', label: 'Forearms' },
-  { id: 'abs', label: 'Abs' },
-  { id: 'obliques', label: 'Obliques' },
-  { id: 'quads', label: 'Quads' },
-  { id: 'back', label: 'Back' },
-  { id: 'glutes', label: 'Glutes' },
-  { id: 'hamstrings', label: 'Hamstrings' },
-  { id: 'calves', label: 'Calves' },
-] as const satisfies readonly { id: string; label: string }[];
+  { id: 'chest', label: 'Chest', region: 'upper' },
+  { id: 'shoulders', label: 'Shoulders', region: 'upper' },
+  { id: 'biceps', label: 'Biceps', region: 'upper' },
+  { id: 'triceps', label: 'Triceps', region: 'upper' },
+  { id: 'forearms', label: 'Forearms', region: 'upper' },
+  { id: 'abs', label: 'Abs', region: 'core' },
+  { id: 'obliques', label: 'Obliques', region: 'core' },
+  { id: 'quads', label: 'Quads', region: 'lower' },
+  { id: 'back', label: 'Back', region: 'upper' },
+  { id: 'glutes', label: 'Glutes', region: 'lower' },
+  { id: 'hamstrings', label: 'Hamstrings', region: 'lower' },
+  { id: 'calves', label: 'Calves', region: 'lower' },
+] as const satisfies readonly { id: string; label: string; region: Region }[];
 
 export type MuscleId = (typeof MUSCLES)[number]['id'];
 
 /** Every muscle id, in order: what a whole-body activity loads. */
 export const ALL_MUSCLES: readonly MuscleId[] = MUSCLES.map((m) => m.id);
+
+const REGION_OF: Readonly<Record<MuscleId, Region>> = Object.fromEntries(MUSCLES.map((m) => [m.id, m.region])) as Record<
+  MuscleId,
+  Region
+>;
+
+/** The body region a muscle belongs to. */
+export function regionOf(id: MuscleId): Region {
+  return REGION_OF[id];
+}
+
+/** A region's muscles, in MUSCLES order. */
+export function musclesIn(region: Region): MuscleId[] {
+  return MUSCLES.filter((m) => m.region === region).map((m) => m.id);
+}
 
 /**
  * The shipped mapping: what a vendor's muscle name means, keyed like the activity table (lowercase
@@ -112,6 +143,15 @@ export function muscleOf(name: string, owner: MuscleNames): MuscleId | null {
   return choice === 'ignore' ? null : choice;
 }
 
+/**
+ * The region a movement belongs to: its first listed muscle's (`muscleOf`, with the owner's
+ * choices); later names are not read. Null when it lists none or its first is unknown or ignored.
+ */
+export function movementRegion(names: readonly string[], owner: MuscleNames): Region | null {
+  const first = names[0] === undefined ? null : muscleOf(names[0], owner);
+  return first === null ? null : regionOf(first);
+}
+
 /** The owner's choices with `name` set to `choice`; a choice equal to the shipped mapping is not stored. */
 export function withChoice(owner: MuscleNames, name: string, choice: MuscleChoice): MuscleNames {
   const key = nameKey(name);
@@ -139,7 +179,6 @@ export function sharesOf(named: readonly { name: string; weight: number }[], own
   return Object.fromEntries([...weights].map(([m, w]) => [m, w / total])) as MuscleShares;
 }
 
-const LOWER_BODY: readonly MuscleId[] = ['quads', 'glutes', 'hamstrings', 'calves'];
 const ARMS: readonly MuscleId[] = ['biceps', 'triceps', 'forearms'];
 
 /**
@@ -152,16 +191,16 @@ const ARMS: readonly MuscleId[] = ['biceps', 'triceps', 'forearms'];
  * duration keeps its estimate small, and 'Upper Body Warm Up' maps by its region).
  */
 const TITLE_WORDS: Readonly<Record<string, readonly MuscleId[]>> = {
-  upperbody: ['chest', 'shoulders', 'back', 'biceps', 'triceps', 'forearms'],
-  lowerbody: LOWER_BODY,
-  legs: LOWER_BODY,
-  leg: LOWER_BODY,
+  upperbody: musclesIn('upper'),
+  lowerbody: musclesIn('lower'),
+  legs: musclesIn('lower'),
+  leg: musclesIn('lower'),
   push: ['chest', 'shoulders', 'triceps'],
   pull: ['back', 'biceps', 'forearms'],
-  core: ['abs', 'obliques'],
+  core: musclesIn('core'),
   arms: ARMS,
   arm: ARMS,
-  barre: [...LOWER_BODY, 'abs'],
+  barre: [...musclesIn('lower'), 'abs'],
   fullbody: ALL_MUSCLES,
   totalbody: ALL_MUSCLES,
 };

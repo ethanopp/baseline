@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import type { RangeId } from '../server/analytics/ranges';
-import { type RegionId, strengthPage } from '../server/analytics/strength';
+import { strengthPage } from '../server/analytics/strength';
 import { localDate, openDb, replaceStrengthSets, upsertDailyScores, upsertMovement, upsertWorkoutSummary } from '../server/db';
 import type { Units } from '../server/settings';
 import type { SourceId } from '../server/sources';
-import { StrengthView } from './Strength';
+import { Strength } from './Strength';
 
 const dirs: string[] = [];
 function tempDb(): Database {
@@ -89,21 +89,9 @@ function tonal(db: Database) {
 function render(
   db: Database,
   connected: SourceId[],
-  {
-    range = '90d',
-    shown = ['overall', 'upper', 'lower', 'core'],
-    units = 'kg',
-  }: { range?: RangeId; shown?: RegionId[]; units?: Units } = {},
+  { range = '90d', units = 'kg', region = null }: { range?: RangeId; units?: Units; region?: string | null } = {},
 ): string {
-  return renderToString(
-    <StrengthView
-      data={strengthPage(db, connected, NOW)}
-      units={units}
-      range={range}
-      shown={shown}
-      onToggle={() => {}}
-    />,
-  );
+  return renderToString(<Strength data={strengthPage(db, connected, NOW, region)} units={units} range={range} />);
 }
 
 const text = (html: string) =>
@@ -168,7 +156,7 @@ describe('Strength', () => {
     expect(html).not.toContain('muscle-list');
   });
 
-  test('the score card: four figures with their change over the range, the pills and the one chart, in one card', () => {
+  test('the score card: four figures with their change over the range and the one chart, in one card', () => {
     const db = tempDb();
     tonal(db);
     const card = section(render(db, ['tonal']), 'Strength score');
@@ -177,23 +165,21 @@ describe('Strength', () => {
     expect(quarter).toContain('Upper body 504 ▲ 20% over 90 days');
     expect(quarter).toContain('Lower body 440 ▲ 16% over 90 days');
     expect(quarter).toContain('Core 396 ▲ 32% over 90 days');
-    expect(card.indexOf('class="series-pills"')).toBeGreaterThan(card.indexOf('strength-tiles'));
-    expect(card.indexOf('class="trend-chart"')).toBeGreaterThan(card.indexOf('class="series-pills"'));
+    expect(card.indexOf('class="trend-chart"')).toBeGreaterThan(card.indexOf('strength-tiles'));
     const month = text(section(render(db, ['tonal'], { range: '30d' }), 'Strength score'));
     expect(month).toContain('Overall 484 ▲ 10% over 30 days');
     expect(month).toContain('Core 396 ▲ 20% over 30 days');
     expect(text(section(render(db, ['tonal'], { range: 'all' }), 'Strength score'))).toContain('Overall 484 ▲ 21% since first reading');
   });
 
-  test('a score with no reading in the range keeps its tile, its value a dash; hiding its line does not change its value', () => {
+  test('a score with no reading in the range keeps its tile, its value a dash', () => {
     const db = tempDb();
     upsertDailyScores(db, { source: 'tonal', day: dayAgo(100), strength: 400, strengthUpper: 420, strengthLower: 380, strengthCore: 300 });
     upsertDailyScores(db, { source: 'tonal', day: dayAgo(40), strength: 440, strengthUpper: 480, strengthLower: 400, strengthCore: 330 });
-    const values = (range: RangeId, shown?: RegionId[]) =>
-      [...section(render(db, ['tonal'], { range, shown }), 'Strength score').matchAll(/<p class="kpi-value">(.*?)<\/p>/g)].map((m) => m[1]);
+    const values = (range: RangeId) =>
+      [...section(render(db, ['tonal'], { range }), 'Strength score').matchAll(/<p class="kpi-value">(.*?)<\/p>/g)].map((m) => m[1]);
     expect(values('30d')).toEqual(['—', '—', '—', '—']);
     expect(values('90d')).toEqual(['440', '480', '400', '330']);
-    expect(values('90d', ['core'])).toEqual(['440', '480', '400', '330']);
   });
 
   // Scores 40, 20 and 0 days ago: only the 30 days have one before them.
@@ -209,35 +195,23 @@ describe('Strength', () => {
     expect(text(section(render(db, ['tonal'], { range }), 'Strength score'))).toContain(`Overall 480 ▲ 20% ${over}`);
   });
 
-  test('one progress chart: a coloured line per shown score, a pill per score, and no region charts', () => {
+  test('one progress chart: a coloured line per score, all four whatever the region, no pills and no region charts', () => {
     const db = tempDb();
     tonal(db);
-    // Each pill's label, with a * when it is pressed.
-    const pills = (html: string) =>
-      [...html.matchAll(/aria-pressed="(true|false)">(?:<span[^>]*><\/span>)?([^<]+)</g)].map(([, on, l]) => `${l}${on === 'true' ? '*' : ''}`);
     const lines = (html: string) => [...html.matchAll(/<g class="(tone-\d)"><path class="line"/g)].map(([, tone]) => tone);
-    const lowestTick = (html: string) => Math.min(...[...html.matchAll(/class="axis"[^>]*>([^<]+)</g)].map(([, t]) => Number(t)));
-
-    const page = render(db, ['tonal'], { range: 'all' });
-    const all = section(page, 'Strength score');
-    expect(pills(all)).toEqual(['Overall*', 'Upper body*', 'Lower body*', 'Core*']);
-    expect(lines(all)).toEqual(['tone-1', 'tone-2', 'tone-3', 'tone-4']);
-    expect(page.match(/<svg[^>]* class="trend-chart"/g)).toHaveLength(1);
-    for (const label of ['Upper body score', 'Lower body score', 'Core score']) expect(page).not.toContain(`aria-label="${label}"`);
-
-    const two = section(render(db, ['tonal'], { range: 'all', shown: ['overall', 'lower'] }), 'Strength score');
-    expect(pills(two)).toEqual(['Overall*', 'Upper body', 'Lower body*', 'Core']);
-    // Each score keeps its colour when others are hidden.
-    expect(lines(two)).toEqual(['tone-1', 'tone-3']);
-    // The axis fits the lines shown: core's 300 sets the floor until core is hidden.
-    expect(lowestTick(all)).toBeLessThanOrEqual(300);
-    expect(lowestTick(two)).toBeGreaterThan(300);
-    expect(lowestTick(two)).toBeLessThanOrEqual(380);
-
-    const none = section(render(db, ['tonal'], { range: 'all', shown: [] }), 'Strength score');
-    expect(pills(none)).toEqual(['Overall', 'Upper body', 'Lower body', 'Core']);
-    expect(text(none)).toContain('Every line is hidden');
-    expect(none).not.toContain('<svg');
+    const figures = (html: string) => [...html.matchAll(/<p class="kpi-value">(.*?)<\/p>/g)].map((m) => m[1]);
+    const all = render(db, ['tonal'], { range: 'all' });
+    const card = section(all, 'Strength score');
+    expect(lines(card)).toEqual(['tone-1', 'tone-2', 'tone-3', 'tone-4']);
+    expect(card).not.toContain('aria-pressed');
+    expect(card).toContain('Overall, Upper body, Lower body, Core');
+    expect(all.match(/<svg[^>]* class="trend-chart"/g)).toHaveLength(1);
+    for (const label of ['Upper body score', 'Lower body score', 'Core score']) expect(all).not.toContain(`aria-label="${label}"`);
+    for (const region of ['upper', 'lower', 'core']) {
+      const narrowed = section(render(db, ['tonal'], { range: 'all', region }), 'Strength score');
+      expect(narrowed).toBe(card);
+      expect(figures(narrowed)).toHaveLength(4);
+    }
   });
 
   test("the page's range chooses the scores charted; the page has no control of its own", () => {
@@ -355,20 +329,17 @@ describe('Strength', () => {
   });
 
   // No browser runs in the tests, so this is a static check of what would make the page wider than a phone.
-  test('at 390 px wide: rows wrap, nothing sets a width wider than the card, and pills keep a touch-sized target', async () => {
+  test('at 390 px wide: rows wrap and nothing sets a width wider than the card', async () => {
     const css = await Bun.file(join(import.meta.dir, 'styles.css')).text();
     const rule = (selector: string) => {
       const m = css.match(new RegExp(`(?:^|\\n)${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`));
       if (!m?.[1]) throw new Error(`no rule for ${selector}`);
       return m[1];
     };
-    for (const selector of ['.strength-tiles', '.series-pills']) {
-      expect(rule(selector)).toContain('flex-wrap: wrap');
-      expect(rule(selector)).toContain('min-width: 0');
-    }
+    expect(rule('.strength-tiles')).toContain('flex-wrap: wrap');
+    expect(rule('.strength-tiles')).toContain('min-width: 0');
     expect(rule('.strength-card')).toContain('min-width: 0');
     expect(rule('.trend-chart')).toContain('min-width: 0');
-    expect(rule('.series-pills button')).toContain('min-height: 36px');
     const strengthRules = [...css.matchAll(/\.(?:strength|series|trend-chart)[\w-]*[^{]*\{([^}]*)\}/g)].map((m) => m[1] ?? '');
     expect(strengthRules.length).toBeGreaterThan(10);
     for (const body of strengthRules) {

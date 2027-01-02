@@ -1,5 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { localDate } from '../db';
+import { bodyRegion, movementRegion } from '../muscles';
+import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { changeOver, type ScoreChange } from './overview';
 import { cardRanges, perRange, type RangeId, rangeSince } from './ranges';
@@ -108,13 +110,18 @@ const groupBy = (sets: readonly SetRow[]) => {
 /**
  * Every movement Tonal has sets for, most recently trained first, with its current value and that
  * value's change over each range ending `now`. A movement with neither a one-rep max nor a weight is
- * left out.
+ * left out. `region` (a `?region=` value, `bodyRegion`) keeps only the movements of that region
+ * (`movementRegion`: its first listed muscle's).
  */
-export function movementList(db: Database, connected: readonly SourceId[], now: Date): MovementRow[] {
+export function movementList(db: Database, connected: readonly SourceId[], now: Date, region: string | null = null): MovementRow[] {
   if (!connected.includes('tonal')) return [];
   const ranges = cardRanges(localDate(now));
+  const applied = bodyRegion(region);
+  const owner = readSettings(db).muscleNames;
   const rows: MovementRow[] = [];
   for (const [id, sets] of groupBy(setsOf(db))) {
+    const info = movementInfo(db, id);
+    if (applied !== null && movementRegion(info.muscleGroups, owner) !== applied) continue;
     const basis = basisOf(sets);
     const points = workoutValues(sets, basis);
     const current = points.at(-1);
@@ -123,7 +130,7 @@ export function movementList(db: Database, connected: readonly SourceId[], now: 
     const last = sets.at(-1)?.startedAt ?? current.startedAt;
     rows.push({
       id,
-      ...movementInfo(db, id),
+      ...info,
       basis,
       currentKg: current.valueKg,
       change: perRange(ranges, ({ since }) => changeOver(readings, since)),

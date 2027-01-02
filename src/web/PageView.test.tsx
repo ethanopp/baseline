@@ -3,7 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactElement, ReactNode } from 'react';
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement>;
 import { renderToString } from 'react-dom/server';
 import {
   type CardioPage,
@@ -27,11 +29,12 @@ import {
   upsertMovement,
   upsertWorkoutSummary,
 } from '../server/db';
+import type { Region } from '../server/muscles';
 import type { Settings } from '../server/settings';
 import { SOURCES, type SourceId, type SourceStatus } from '../server/sources';
 import { createQueryClient, queries } from './api';
 import { App } from './App';
-import { PageFilters } from './PageFilters';
+import { PageFilters, StrengthRegionFilter } from './PageFilters';
 import { PageView } from './PageView';
 import { PAGES, type PageId } from './pages';
 import { SettingsView } from './Settings';
@@ -57,7 +60,7 @@ const EXPECTED: Record<PageId, string[]> = {
 };
 
 test.each(PAGES.map((p) => p.id))('the %s page asks only for its own data', (id) => {
-  expect(asked(<PageView id={id} range="90d" cardioType={null} report={() => {}} />)).toEqual(EXPECTED[id]);
+  expect(asked(<PageView id={id} range="90d" cardioType={null} strengthRegion={null} report={() => {}} />)).toEqual(EXPECTED[id]);
 });
 
 test('Settings asks only for the settings, the lists they choose from, and the statuses', () => {
@@ -157,7 +160,7 @@ describe('the date filter', () => {
   test("Workout History's list is asked for over the page's range", () => {
     for (const { id: range } of RANGES) {
       const client = createQueryClient();
-      render(client, <PageView id="workouts" range={range} cardioType={null} report={() => {}} />);
+      render(client, <PageView id="workouts" range={range} cardioType={null} strengthRegion={null} report={() => {}} />);
       const keys = client.getQueryCache().getAll().map((q) => q.queryKey).filter((k) => k[0] === 'workouts');
       expect(keys).toEqual([['workouts', { type: null, source: null, range, pages: 1 }]]);
     }
@@ -166,10 +169,10 @@ describe('the date filter', () => {
   test("the movement's progression is asked for over the page's range", () => {
     for (const { id: range } of RANGES) {
       const client = createQueryClient();
-      client.setQueryData(queries.movements.queryKey, [
+      client.setQueryData(queries.movements(null).queryKey, [
         { id: 'b', name: 'Bench Press', muscleGroups: [], equipment: null, basis: 'heaviest' as const, currentKg: 50, change: NO_CHANGE, lastDay: '2026-12-01' },
       ]);
-      render(client, <PageView id="strength" range={range} cardioType={null} report={() => {}} />);
+      render(client, <PageView id="strength" range={range} cardioType={null} strengthRegion={null} report={() => {}} />);
       const keys = client.getQueryCache().getAll().map((q) => q.queryKey).filter((k) => k[0] === 'movement');
       expect(keys).toEqual([['movement', 'b', range]]);
     }
@@ -208,7 +211,7 @@ test('a failed read shows on its own card only; the other cards show their figur
   client.setQueryDefaults(queries.activity.queryKey, { retryOnMount: false });
   await client.prefetchQuery({ ...queries.activity, retry: false, queryFn: () => Promise.reject(new Error('500 Internal Server Error')) });
 
-  const html = render(client, <PageView id="overview" range="90d" cardioType={null} report={() => {}} />);
+  const html = render(client, <PageView id="overview" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   const alerts = [...html.matchAll(/role="alert"><h2 class="label">([^<]+)</g)].map((m) => m[1]);
   expect(alerts).toEqual(['Activity']);
   expect(html).toContain('Could not load: <!-- -->500 Internal Server Error');
@@ -240,7 +243,7 @@ test('on the Overview the range changes the key figures, the totals and the effo
     needsMaxHeartRate: false,
   });
   const page = (range: RangeId) => {
-    const html = render(client, <PageView id="overview" range={range} cardioType={null} report={() => {}} />);
+    const html = render(client, <PageView id="overview" range={range} cardioType={null} strengthRegion={null} report={() => {}} />);
     const part = (from: string, to: string) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
     return {
       figures: part('aria-label="Key figures"', '</section>'),
@@ -265,7 +268,7 @@ test('on the Overview the range changes the key figures, the totals and the effo
 test('with no source connected the Overview points to Settings', () => {
   const client = createQueryClient();
   client.setQueryData(queries.sources.queryKey, statuses.map((s) => ({ ...s, connected: false })));
-  const html = render(client, <PageView id="overview" range="90d" cardioType={null} report={() => {}} />);
+  const html = render(client, <PageView id="overview" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   expect(html).toContain('Connect a source');
   expect(html).toContain('href="#settings"');
   expect(html).not.toContain('Key figures');
@@ -326,15 +329,15 @@ describe('the Strength page', () => {
     (_, connected) => {
       const client = createQueryClient();
       client.setQueryData(queries.settings.queryKey, settings);
-      client.setQueryData(queries.strength.queryKey, strengthPage(db, connected, FIXTURE_NOW));
+      client.setQueryData(queries.strength(null).queryKey, strengthPage(db, connected, FIXTURE_NOW));
       const list = movementList(db, connected, FIXTURE_NOW);
-      client.setQueryData(queries.movements.queryKey, list);
-      client.setQueryData(queries.effortByMovement.queryKey, effortByMovement(db, connected, FIXTURE_NOW));
+      client.setQueryData(queries.movements(null).queryKey, list);
+      client.setQueryData(queries.effortByMovement(null).queryKey, effortByMovement(db, connected, FIXTURE_NOW));
       for (const m of list) {
         const progress = movementProgress(db, connected, m.id, FIXTURE_NOW, DEFAULT_RANGE);
         if (progress) client.setQueryData(queries.movement(m.id, DEFAULT_RANGE).queryKey, progress);
       }
-      const html = render(client, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
+      const html = render(client, <PageView id="strength" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
       expect(html).toMatch(/^<div class="strength-page fill-height">/);
       const sections = [...html.matchAll(/<section class="[^"]*" aria-label="([^"]+)"/g)].map((m) => m[1]);
       expect(sections).toEqual(connected.includes('tonal') ? ['Strength score', 'Muscles', 'Movements', 'Progression'] : ['Muscles']);
@@ -356,30 +359,30 @@ test('on the Strength page a failed read leaves the rest: the movements, the sco
     return client;
   };
   const alerts = (html: string) => [...html.matchAll(/role="alert"><h2 class="label">([^<]+)</g)].map((m) => m[1]);
-  const noList = await failing(queries.movements.queryKey);
-  noList.setQueryData(queries.strength.queryKey, { ranges: RANGE_LIST, training: null, muscles: NO_MUSCLES, scores: null });
-  const top = render(noList, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
+  const noList = await failing(queries.movements(null).queryKey);
+  noList.setQueryData(queries.strength(null).queryKey, { region: null, ranges: RANGE_LIST, training: null, muscles: NO_MUSCLES, scores: null });
+  const top = render(noList, <PageView id="strength" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   expect(alerts(top)).toEqual(['Movements']);
   expect(top).toContain('No strength workouts yet');
 
-  const noStrength = await failing(queries.strength.queryKey);
-  noStrength.setQueryData(queries.movements.queryKey, []);
-  noStrength.setQueryData(queries.effortByMovement.queryKey, {
+  const noStrength = await failing(queries.strength(null).queryKey);
+  noStrength.setQueryData(queries.movements(null).queryKey, []);
+  noStrength.setQueryData(queries.effortByMovement(null).queryKey, {
     since: '2026-12-01',
     movements: [{ id: 'p', name: 'Plank', sessions: 1, sets: 1, easy: 1, optimal: 0, max: 0, tag: 'room-to-push' }],
   });
-  const bottom = render(noStrength, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
+  const bottom = render(noStrength, <PageView id="strength" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   expect(alerts(bottom)).toEqual(['Strength']);
   expect(bottom).toContain('Plank');
 
   // The chosen movement's own read fails in its place: the list stays, with no failure of its own.
   const noProgress = await failing(queries.movement('b', DEFAULT_RANGE).queryKey);
-  noProgress.setQueryData(queries.strength.queryKey, { ranges: RANGE_LIST, training: null, muscles: NO_MUSCLES, scores: null });
-  noProgress.setQueryData(queries.effortByMovement.queryKey, null);
-  noProgress.setQueryData(queries.movements.queryKey, [
+  noProgress.setQueryData(queries.strength(null).queryKey, { region: null, ranges: RANGE_LIST, training: null, muscles: NO_MUSCLES, scores: null });
+  noProgress.setQueryData(queries.effortByMovement(null).queryKey, null);
+  noProgress.setQueryData(queries.movements(null).queryKey, [
     { id: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null, basis: 'heaviest', currentKg: 40, change: NO_CHANGE, lastDay: '2026-12-20' },
   ]);
-  const list = render(noProgress, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
+  const list = render(noProgress, <PageView id="strength" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   expect(alerts(list)).toEqual(['Bench Press']);
   expect(list).toContain('class="movement-row"');
 });
@@ -422,7 +425,7 @@ test('the Cardio page is three rows: the strip, the fitness trend beside the eff
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ effort: { ranges: [], weeks: [], needsMaxHeartRate: true } }));
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.cardioSignals.queryKey, SIGNALS);
-  const html = render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />);
+  const html = render(client, <PageView id="cardio" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   expect(html).toMatch(
     /^<div class="cardio-page"><section class="card kpis cardio-strip" aria-label="Last 90 days">.*<div class="cardio-row cardio-middle fill-height"><section class="card cardio" aria-label="Fitness trend">.*<section class="card cardio" aria-label="Cardio effort">.*<div class="cardio-row cardio-bottom fill-height"><section class="card cardio" aria-label="Distance this year">.*aria-label="Heart rate zones">.*aria-label="Body signals"/,
   );
@@ -438,7 +441,7 @@ test('the Cardio page leaves out what the server says has nothing to show; the d
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer());
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.cardioSignals.queryKey, null);
-  const html = render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />);
+  const html = render(client, <PageView id="cardio" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   expect(html).toContain('aria-label="Fitness trend"');
   expect(html).toContain('aria-label="Heart rate zones"');
   expect(html).toContain('No workouts with distance this year, or by this day last year');
@@ -486,11 +489,52 @@ describe('the type filter', () => {
     render(
       client,
       <>
-        <PageFilters view="cardio" range="90d" onRange={() => {}} type="bike" onType={() => {}} />
-        <PageView id="cardio" range="90d" cardioType="bike" report={() => {}} />
+        <PageFilters view="cardio" range="90d" onRange={() => {}} type="bike" onType={() => {}} region={null} onRegion={() => {}} />
+        <PageView id="cardio" range="90d" cardioType="bike" strengthRegion={null} report={() => {}} />
       </>,
     );
     expect(client.getQueryCache().getAll().map((q) => q.queryKey).filter((k) => k[0] === 'cardio')).toEqual([['cardio', 'bike']]);
+  });
+});
+
+describe('the body region filter', () => {
+  /** The tab row's body region buttons, each with whether it is pressed. */
+  const regions = (html: string) => {
+    const group = html.match(/role="group" aria-label="Body region">(.*?)<\/div>/)?.[1] ?? '';
+    return [...group.matchAll(/aria-pressed="(\w+)">([^<]+)</g)].map((b) => [b[2], b[1]]);
+  };
+
+  test('on Strength only, before the date filter: All, Upper, Lower, Core, All pressed at first', () => {
+    const { html } = appAt('#strength');
+    expect(regions(html)).toEqual([['All', 'true'], ['Upper', 'false'], ['Lower', 'false'], ['Core', 'false']]);
+    expect(html.indexOf('aria-label="Body region"')).toBeLessThan(html.indexOf('aria-label="Date range"'));
+    for (const hash of ['#cardio', '#overview', '#body', '#workouts']) expect(appAt(hash).html).not.toContain('aria-label="Body region"');
+  });
+
+  test('a button names its region; the pressed one is the region chosen', () => {
+    const chosen: (Region | null)[] = [];
+    const filter = StrengthRegionFilter({ region: 'lower', onRegion: (r) => chosen.push(r) });
+    const group = (filter.type as (p: typeof filter.props) => ReactElement<{ children: ReactElement<ButtonProps>[] }>)(filter.props);
+    const buttons = group.props.children;
+    expect(buttons.map((b) => [b.props.children, b.props['aria-pressed']])).toEqual([
+      ['All', false],
+      ['Upper', false],
+      ['Lower', true],
+      ['Core', false],
+    ]);
+    for (const b of buttons) b.props.onClick?.({} as never);
+    expect(chosen).toEqual([null, 'upper', 'lower', 'core']);
+  });
+
+  test("the page asks for the region's figures, movements and effort, and shows the region's first movement", () => {
+    const client = createQueryClient();
+    client.setQueryData(queries.movements('lower').queryKey, [
+      { id: 'squat', name: 'Squat', muscleGroups: ['Quads'], equipment: null, basis: 'heaviest' as const, currentKg: 80, change: NO_CHANGE, lastDay: '2026-12-01' },
+    ]);
+    render(client, <PageView id="strength" range="90d" cardioType={null} strengthRegion="lower" report={() => {}} />);
+    const keys = client.getQueryCache().getAll().map((q) => q.queryKey);
+    for (const name of ['strength', 'movements', 'effortByMovement']) expect(keys.filter((k) => k[0] === name)).toEqual([[name, 'lower']]);
+    expect(keys.filter((k) => k[0] === 'movement')).toEqual([['movement', 'squat', '90d']]);
   });
 });
 
@@ -511,7 +555,7 @@ test("the Cardio strip and the heart rate zones show the chosen range's own figu
     }),
   );
   for (const { id } of RANGES) {
-    const html = render(client, <PageView id="cardio" range={id} cardioType={null} report={() => {}} />);
+    const html = render(client, <PageView id="cardio" range={id} cardioType={null} strengthRegion={null} report={() => {}} />);
     const strip = html.slice(html.indexOf('cardio-strip'), html.indexOf('</section>'));
     expect([...strip.matchAll(/class="kpi-value">(\d+)/g)].map((v) => Number(v[1]))).toEqual([values[id], values[id] + 40]);
     expect(html).toContain(`${values[id]} min of ${values[id]} min without heart rate`);
@@ -523,14 +567,14 @@ test('while a type is chosen, the body figures and the body signals say they are
   client.setQueryData(queries.settings.queryKey, settings);
   client.setQueryData(queries.cardioSignals.queryKey, SIGNALS);
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES, type: null } }, [RESTING]));
-  const all = render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />);
+  const all = render(client, <PageView id="cardio" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   expect(all).toContain('<h2 class="label">Last 90 days</h2>');
   expect(all).toContain('<h3 class="label">Resting heart rate</h3>');
   expect(all).not.toContain('Not filtered by type');
 
   // The page reads which type applied from the server's answer.
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES, type: 'run' } }, [RESTING]));
-  const runs = render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />);
+  const runs = render(client, <PageView id="cardio" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   expect(runs).toContain('<h2 class="label">Last 90 days · Run</h2>');
   expect(runs.match(/Not filtered by type/g)).toHaveLength(2);
   expect(runs).toMatch(/<h2 class="label">Body<\/h2><p class="tag">Not filtered by type<\/p>/);
@@ -542,5 +586,5 @@ test('the Cardio page shows distance in the units of the settings', () => {
   client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ distance: [{ year: 2026, points: [{ day: '2026-01-01', value: 16_093.44 }] }] }));
   client.setQueryData(queries.cardioSignals.queryKey, null);
   client.setQueryData(queries.settings.queryKey, { ...settings, units: 'lb' });
-  expect(render(client, <PageView id="cardio" range="90d" cardioType={null} report={() => {}} />)).toContain('10.00 mi');
+  expect(render(client, <PageView id="cardio" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />)).toContain('10.00 mi');
 });

@@ -21,7 +21,7 @@ On this page:
 
 - [The date filter](#the-date-filter)
 - [Overview](#overview): score and body tiles, workout totals, activity heatmap, muscle load, cardio effort
-- [Strength](#strength): strength scores, muscles, movements and their effort
+- [Strength](#strength): the region filter, strength scores, muscles, movements and their effort
 - [Cardio](#cardio): headline figures, fitness trend, distance, heart rate zones, body signals
 - [Body](#body)
 - [Workout History](#workout-history): the workout window, ignored records, duplicates, merging
@@ -200,6 +200,28 @@ A made-up example: resting 60, max 180, and 30 minutes at a steady 132 with a sa
 
 ## Strength
 
+### Region filter
+
+All, Upper, Lower and Core narrow every figure on the page except the strength scores.
+
+| Region | Muscles |
+| --- | --- |
+| Upper | Chest, back, shoulders, biceps, triceps, forearms |
+| Lower | Glutes, quads, hamstrings, calves |
+| Core | Abs, obliques |
+
+- **A movement belongs to the region of its first listed muscle**, read with [your muscle names](#muscle-names). A movement whose first name is unknown or ignored, or that lists no muscle, shows only under All.
+- **Sessions** count the workouts with at least one movement from the region. For a workout without recorded sets, a session counts when its [estimated share](#which-muscles-a-workout-works) is on at least one of the region's muscles.
+- **Training time and volume** add up only those movements' recorded set time and volume. For a workout without sets, they add the workout's length times its shares on the region's muscles, and no volume. So a region never counts a set twice. The three regions do not add up to All, because All uses each workout's own duration and Tonal's workout volume.
+- **Muscle rows** show only the region's muscles. Their figures are the same as under All, credited [as usual](#muscles). Their percent is of the time in the rows shown. Rows under a source's own name show only under All.
+- **The changes and the marks** use the period before, narrowed the same way.
+- **The movement list and its effort** show only the region's movements. If the selected movement is not in the region, the region's most recently trained movement is selected instead.
+- **Strength scores** are never narrowed. All four lines and figures stay.
+
+A made-up example: one workout has a 40-second set of a movement that lists chest, then triceps, and a 30-second set of a movement that lists glutes, then back. Under Upper, training time is 40 seconds. Back's half credit from the second movement does not count toward it. The Back row still shows 15 seconds under Upper, and Upper's percent is of 75 seconds (chest 40, triceps 20, back 15). Under Lower, training time is 30 seconds, and only Glutes has time.
+
+*Origin: Baseline's choice.*
+
 ### Strength scores
 
 Overall, upper body, lower body and core are Tonal's own scores. Each day keeps its last one. The large figure is the latest score in the chosen range, or a dash when the range has none. The change follows [the date filter's rule](#the-date-filter).
@@ -235,7 +257,7 @@ Each muscle's time and volume in the range, from the same workouts as the totals
 
 **Workouts without recorded sets**, such as a Peloton strength class. The workout's whole length is spread over its muscles, by [the shares, title or activity](#which-muscles-a-workout-works). They add no volume.
 
-**The percent** is a muscle's share of all muscles' time added together. Because of the half credits, that sum is not the same as the training time above it.
+**The percent** is a muscle's share of all the shown muscles' time added together (with a [region](#region-filter) chosen, only that region's rows). Because of the half credits, that sum is not the same as the training time above it.
 
 **The marks on the bars.** The mark on the time bar is the muscle's time in the period of the same length just before, credited the same way, so time from classes without sets counts. The mark on the volume bar is its volume in that period. A muscle with nothing in the range but something before still gets a bar, empty, to carry the mark. All time has no period before, so it has no marks. Each bar's tip gives the figure for the range and the one for the period before.
 
@@ -549,6 +571,7 @@ Some figures sound the same but follow different rules:
 | Time a heart rate sample stands for | Effort and zones: until the next sample, at most 60 seconds | Muscle load: an equal share of the workout |
 | Heart rate borrowed from Oura's day | Effort and zones: yes | Muscle load: no |
 | Credit for a set's muscles | Strength page: the first muscle in full, the others half | Muscle load: a full set for each muscle |
+| Which region counts a set | Strength region filter, totals and lists: the movement's first muscle's region | Strength region filter, muscle rows: each muscle's own region |
 | "Effort" | Effort score: Baseline's own | Muscle load: the source's own, compared with your usual |
 | Usual range | Weekly effort: the 12 weeks before | Body signals: the 60 days before |
 | Choosing a source | Overview tiles: one source for the whole figure | Body and Body signals: day by day |

@@ -1,5 +1,18 @@
 import { expect, test } from 'bun:test';
-import { ALL_MUSCLES, MUSCLES, muscleChoiceOf, muscleOf, musclesInTitle, sharesOf, withChoice } from './muscles';
+import {
+  ALL_MUSCLES,
+  BODY_REGIONS,
+  bodyRegion,
+  MUSCLES,
+  movementRegion,
+  muscleChoiceOf,
+  muscleOf,
+  musclesIn,
+  musclesInTitle,
+  regionOf,
+  sharesOf,
+  withChoice,
+} from './muscles';
 import { displayName, kindKey, kindLabel, muscleLoads, WARM_UP_KEY, workoutType } from './workout-types';
 
 test('an activity maps to its workout type whatever its spelling; unknown kinds are other', () => {
@@ -44,7 +57,7 @@ test('one Back muscle: traps, lats, lower back and the old ids all mean back', (
   for (const name of ['Back', 'Lower Back', 'lower_back', 'lowerBack', 'Upper Back', 'Lats', 'Latissimus Dorsi', 'Traps', 'Trapezius', 'Rhomboids']) {
     expect(muscleOf(name, {})).toBe('back');
   }
-  expect(MUSCLES.filter((m) => /back|lats|traps/i.test(m.id))).toEqual([{ id: 'back', label: 'Back' }]);
+  expect(MUSCLES.filter((m) => /back|lats|traps/i.test(m.id))).toEqual([{ id: 'back', label: 'Back', region: 'upper' }]);
 });
 
 test("Peloton's muscle names map: low and mid back are back, hips are glutes", () => {
@@ -123,6 +136,33 @@ test('each title word names its muscles', () => {
     ['20 min Barre', [...LOWER, 'abs']],
   ];
   for (const [title, muscles] of words) expect(musclesInTitle(title)).toEqual(ordered(muscles));
+});
+
+test('each muscle belongs to one region: upper, lower or core', () => {
+  expect(musclesIn('upper')).toEqual(ordered(UPPER));
+  expect(musclesIn('lower')).toEqual(ordered(LOWER));
+  expect(musclesIn('core')).toEqual(['abs', 'obliques']);
+  for (const m of ALL_MUSCLES) expect(musclesIn(regionOf(m))).toContain(m);
+  expect(BODY_REGIONS.map((r) => r.label)).toEqual(['Upper', 'Lower', 'Core']);
+});
+
+test("a movement's region is its first listed muscle's, read with the owner's choices; none for no known first name", () => {
+  expect(movementRegion(['Glutes', 'Back'], {})).toBe('lower');
+  expect(movementRegion(['Lats', 'Biceps'], {})).toBe('upper');
+  expect(movementRegion(['Core'], {})).toBe('core');
+  expect(movementRegion(['Serratus', 'Chest'], {})).toBeNull();
+  expect(movementRegion([], {})).toBeNull();
+  expect(movementRegion(['Serratus'], { serratus: 'obliques' })).toBe('core');
+  expect(movementRegion(['Chest', 'Triceps'], { chest: 'ignore' })).toBeNull();
+});
+
+test('a region asked for is one of the three; anything else is every region', () => {
+  expect(bodyRegion('upper')).toBe('upper');
+  expect(bodyRegion('core')).toBe('core');
+  expect(bodyRegion('bogus')).toBeNull();
+  expect(bodyRegion('Upper')).toBeNull();
+  expect(bodyRegion(null)).toBeNull();
+  expect(bodyRegion(undefined)).toBeNull();
 });
 
 test("several words in a title combine, a muscle's own name counts, and two words are read before one", () => {

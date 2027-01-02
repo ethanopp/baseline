@@ -7,7 +7,6 @@ import { ChartTip, type TipPoint, tipLabel, useAnchoredTip } from './ChartTip';
 import { changeSuffix, periodLabel } from './DateFilter';
 import { changeTone, formatChange, KpiTiles } from './KpiBar';
 import { seriesTone } from './chart';
-import { SeriesPills, toggleShown } from './SeriesPills';
 import { TrendChart } from './TrendChart';
 import { formatTrainingTime, formatWeightCompact } from './units';
 
@@ -211,25 +210,17 @@ function readings(history: ScorePoint[], series: RegionId, range: CardRange) {
   });
 }
 
-export type StrengthViewProps = {
-  data: StrengthPage;
-  units: Units;
-  range: RangeId;
-  shown: readonly RegionId[];
-  onToggle: (id: RegionId) => void;
-};
-
 /**
  * The Strength page's top row: when the server sends scores, one card with the score tiles over the
- * progress chart, a line per score and a pill to show or hide each (the axis fits the lines shown);
+ * progress chart, a line per score, always all of them (the region filter never narrows the scores);
  * beside it the Muscles card, always. The page's range governs every ranged figure of both. Every number
  * comes from the server. The movements row below is PageView's.
  */
-export function StrengthView({ data, units, range: rangeId, shown, onToggle }: StrengthViewProps) {
+export function Strength({ data, units, range: rangeId }: { data: StrengthPage; units: Units; range: RangeId }) {
   const range = data.ranges.find((r) => r.id === rangeId);
   if (!range) return null;
   const scores = data.scores;
-  // The one list that gives each score its line, colour and value; the tiles, the pills and the chart all read it.
+  // The one list that gives each score its line, colour and value; the tiles and the chart both read it.
   const lines =
     scores?.tiles.map((t, i) => ({
       key: t.region,
@@ -238,7 +229,6 @@ export function StrengthView({ data, units, range: rangeId, shown, onToggle }: S
       points: readings(scores.history, t.region, range),
       change: t.change[range.id],
     })) ?? [];
-  const visible = lines.filter((l) => shown.includes(l.key));
   return (
     <div className="strength-top fill-height">
       {scores && (
@@ -257,11 +247,10 @@ export function StrengthView({ data, units, range: rangeId, shown, onToggle }: S
               );
             })}
           </ul>
-          <SeriesPills label="Lines" lines={lines} shown={shown} onToggle={onToggle} />
           <TrendChart
-            lines={visible}
+            lines={lines}
             height="fill"
-            label={`Strength scores over ${range.label.toLowerCase()}: ${visible.map((l) => l.label).join(', ')}`}
+            label={`Strength scores over ${range.label.toLowerCase()}: ${lines.map((l) => l.label).join(', ')}`}
           />
         </section>
       )}
@@ -272,22 +261,5 @@ export function StrengthView({ data, units, range: rangeId, shown, onToggle }: S
         range={range}
       />
     </div>
-  );
-}
-
-/** Every score's line is shown until the person hides it. */
-const ALL_LINES: readonly RegionId[] = ['overall', 'upper', 'lower', 'core'];
-
-/** The Strength page's top row over `range`, with its shown lines, which only change what is shown. */
-export function Strength({ data, units, range }: { data: StrengthPage; units: Units; range: RangeId }) {
-  const [shown, setShown] = useState<readonly RegionId[]>(ALL_LINES);
-  return (
-    <StrengthView
-      data={data}
-      units={units}
-      range={range}
-      shown={shown}
-      onToggle={(id) => setShown((s) => toggleShown(s, id))}
-    />
   );
 }

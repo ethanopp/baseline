@@ -108,6 +108,18 @@ describe('effort by movement', () => {
     });
   });
 
+  test('a region keeps the movements whose first listed muscle is in it, else null; one with no muscles shows under every region only', () => {
+    const db = tempDb();
+    upsertMovement(db, { source: 'tonal', vendorId: 'mv-squat', name: 'Squat', muscleGroups: ['Quads', 'Glutes'], equipment: null });
+    upsertMovement(db, { source: 'tonal', vendorId: 'mv-pulldown', name: 'Pulldown', muscleGroups: ['Lats', 'Biceps'], equipment: null });
+    activity(db, 'a1', 2, [set('mv-squat', 0), set('mv-pulldown', 0), set('mv-pulldown', 0), set('mv-mystery', 0)]);
+    const ids = (region: string | null) => effortByMovement(db, TONAL, NOW, region)?.movements.map((m) => m.id) ?? null;
+    expect(ids(null)).toEqual(['mv-pulldown', 'mv-mystery', 'mv-squat']);
+    expect(ids('upper')).toEqual(['mv-pulldown']);
+    expect(ids('lower')).toEqual(['mv-squat']);
+    expect(ids('core')).toBeNull();
+  });
+
   test('sets with no estimate, warm-ups and sets with no movement are left out; a movement with none counted is not listed', () => {
     const db = tempDb();
     activity(db, 'a1', 2, [
