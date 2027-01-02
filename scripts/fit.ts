@@ -16,11 +16,13 @@
 // figure in a muscle's label; when, at 1440x900, the muscle load card has a note under its title or its
 // Fresh, Recovering and Fatigued groups, beside the figures, do not split its body's height; when Body, Strength, Workout
 // History, Strength without its score card, Cardio (also without its effort and body signals cards, and with VO2 max) or Settings (also
-// with long workout types and muscle names lists), at
+// with long workout types and muscle names lists, and at 1280x720, 1440x780 and 1512x860 as well), at
 // either size, scrolls down or sideways, is narrower than the window less its padding, leaves its bottom
 // empty under any card of its last row or under a card's chart, or (at 1440x900) has a long list that is
 // not cut by its card, or on a phone has a list that is, or leaves more than a little under the last row
-// of a muscle list that does not scroll; when hovering, focusing or (on a phone) tapping a Strength muscle
+// of a muscle list that does not scroll; when Settings, at any of those sizes, leaves out a source or
+// measure row, or has a card cut short that does not scroll inside itself, or at 1280x720 its Sources
+// card does not scroll inside itself; when hovering, focusing or (on a phone) tapping a Strength muscle
 // bar shows no tip, or a top row's tip is out of the window, a mouse leaving leaves it, ArrowDown does not
 // move it to the next row, or a swipe up from a bar leaves one; when changing what such a list shows leaves it part way down; when pressing
 // 30 days leaves Workout History's older workouts listed; when, at 390x844, choosing a
@@ -172,6 +174,9 @@ const rangeButton = (label: string) => `[...document.querySelectorAll('.date-fil
 const strengthOnly = `[...document.querySelectorAll('.workouts-filters button')].find((b) => b.textContent === 'Strength').click()`;
 /** Where every card's title sits, in px from the card's left and top edges: a 1 px border and 16 px of padding. */
 const TITLE_AT = 17;
+/** Laptop windows Settings must fit without scrolling down, the first the smallest (design.md, Settings). */
+const SETTINGS_SIZES = [[1280, 720], [1440, 780], [1512, 860]] as const;
+
 /** The tallest the tab row may be on a computer, in px: the tabs' own height, so the filter costs the page nothing. */
 const TABS_ROW = 41;
 
@@ -182,7 +187,8 @@ const TABS_ROW = 41;
  * with a VO2 max figure. `unscored`: on the Overview's
  * database without strength scores, so Strength has no score card. `long`: on the Overview's database
  * with Settings' workout types and muscle names lists longer than a computer's screen holds. `rows`: a list whose rows share its
- * height, so when it does not scroll it leaves no more than EMPTY_BOTTOM under its last row.
+ * height, so when it does not scroll it leaves no more than EMPTY_BOTTOM under its last row. `sizes`: computer windows to
+ * check besides ONE_SCREEN and LARGE_SCREEN.
  */
 const FILLED: readonly {
   view: keyof typeof LOADED;
@@ -192,6 +198,7 @@ const FILLED: readonly {
   lists: readonly string[];
   fixture?: 'bare' | 'vo2' | 'unscored' | 'long';
   rows?: { list: string; row: string };
+  sizes?: readonly (readonly [number, number])[];
 }[] = [
   { view: 'body', label: 'Body', fills: '.body-grid', last: '.body-grid > :last-child', lists: [] },
   {
@@ -215,7 +222,14 @@ const FILLED: readonly {
   { view: 'cardio', label: 'Cardio', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [] },
   { view: 'cardio', label: 'Cardio, no effort or signals', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], fixture: 'bare' },
   { view: 'cardio', label: 'Cardio, VO2 max', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], fixture: 'vo2' },
-  { view: 'settings', label: 'Settings', fills: '.settings-page', last: '.settings-column > :last-child', lists: ['.rankings'] },
+  {
+    view: 'settings',
+    label: 'Settings',
+    fills: '.settings-page',
+    last: '.settings-column > :last-child',
+    lists: ['.rankings'],
+    sizes: SETTINGS_SIZES,
+  },
   {
     view: 'settings',
     label: 'Settings, long lists',
@@ -223,6 +237,7 @@ const FILLED: readonly {
     last: '.settings-column > :last-child',
     lists: ['.rankings', '.workout-type-choices', '.muscle-lists'],
     fixture: 'long',
+    sizes: SETTINGS_SIZES,
   },
 ];
 
@@ -732,6 +747,31 @@ async function main(): Promise<number> {
     for (const chart of m.letterboxed) failures.push(`${name}: chart drawn narrower or wider than its box (${chart})`);
   };
 
+  // Settings as the page stands: every source and measure row there, every card its column cuts short
+  // scrolling inside itself, and (`squeezed`, in the smallest window) the Sources card doing so.
+  const settingsCards = async (name: string, squeezed: boolean) => {
+    const r = await page.evaluate<{ sources: number; sourceRows: number; measures: number; measureRows: number; clipped: string[]; sourcesOver: number }>(`(async () => {
+      const count = async (url) => (await (await fetch(url)).json()).length;
+      const over = (el) => el.scrollHeight - el.clientHeight;
+      const cards = [...document.querySelectorAll('.settings-column > *')];
+      const sources = document.querySelector('.sources').closest('.settings-column > *');
+      return {
+        sources: await count('/api/sources'),
+        sourceRows: document.querySelectorAll('.sources > li').length,
+        measures: await count('/api/measure-sources'),
+        measureRows: document.querySelectorAll('.rankings > li').length,
+        clipped: cards.filter((c) => over(c) > 1 && !['auto', 'scroll'].includes(getComputedStyle(c).overflowY))
+          .map((c) => c.querySelector('h2')?.textContent ?? c.className),
+        sourcesOver: Math.round(over(sources)),
+      };
+    })()`);
+    lines.push(`${''.padEnd(30)} ${r.sourceRows}/${r.sources} source rows, ${r.measureRows}/${r.measures} measure rows, Sources scrolls ${r.sourcesOver} px inside itself`);
+    if (r.sources === 0 || r.sourceRows !== r.sources) failures.push(`${name}: ${r.sourceRows} of ${r.sources} source rows show`);
+    if (r.measures === 0 || r.measureRows !== r.measures) failures.push(`${name}: ${r.measureRows} of ${r.measures} measure rows show`);
+    for (const card of r.clipped) failures.push(`${name}: the ${card} card is cut short and does not scroll`);
+    if (squeezed && r.sourcesOver <= 1) failures.push(`${name}: the Sources card does not scroll inside itself, so the squeeze is not checked`);
+  };
+
   // One screen for All and the first type, on the first metric and on Pace, without and with a VO2 max
   // figure. A blank page before each, as the address alone does not load the page again and would keep the type.
   const chooseType = async () => {
@@ -956,9 +996,15 @@ async function main(): Promise<number> {
 
   // The pages one part fills: the whole window on a computer, their long list cut by its card and
   // scrolling there; everything at full length on a phone.
-  for (const { view, label, fills, last, lists, fixture, rows } of FILLED) {
+  for (const { view, label, fills, last, lists, fixture, rows, sizes = [] } of FILLED) {
     const bare = fixture === 'bare';
-    for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
+    const windows: (readonly [number, number, boolean])[] = [
+      [ONE_SCREEN.width, ONE_SCREEN.height, false],
+      [LARGE_SCREEN.width, LARGE_SCREEN.height, false],
+      ...sizes.map(([w, h]) => [w, h, false] as const),
+      [390, 844, true],
+    ];
+    for (const [width, height, mobile] of windows) {
       const size = `${width}x${height}`;
       const name = `${label} ${size}`;
       await open(view, width, height, mobile, fixture && { bare: bareUrl, vo2: vo2Url, unscored: unscoredUrl, long: longUrl }[fixture]);
@@ -990,6 +1036,7 @@ async function main(): Promise<number> {
       if (r.readings > 0) failures.push(`${name}: ${r.readings} cards have a line of their readings`);
       if (bare && r.optional > 0) failures.push(`${name}: has the effort or the body signals card, so the page without them is not checked`);
       if (view === 'strength' && (r.scores > 0) !== (fixture !== 'unscored')) failures.push(`${name}: the score card is ${r.scores ? 'there' : 'missing'}`);
+      if (view === 'settings') await settingsCards(name, width === SETTINGS_SIZES[0][0] && height === SETTINGS_SIZES[0][1]);
       if (mobile) {
         if (r.inner > 0) failures.push(`${name}: ${r.inner} lists scroll inside their card on a phone`);
         continue;
