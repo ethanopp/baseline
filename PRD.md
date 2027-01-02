@@ -520,6 +520,12 @@ Owner's decision, 2027-01-02. Where this differs from an earlier line, this sect
 
 - [x] The selected movement card's Change shows the weight with its percent, e.g. "+5.0 lb (12%)", the percent being the same figure as its list row's.
 
+### Settings on shorter windows (before Phase 8)
+
+Owner's review, 2027-01-02: Settings still scrolled on a laptop. Where this differs from an earlier line, this section wins.
+
+- [ ] On a computer Settings does not scroll down at any window from 1280x720 up: both columns shrink with the window and a card that is too tall scrolls inside itself, Sources and Measure sources included. `bun run fit` checks 1280x720, 1440x780 and 1512x860, with every source and measure row showing and long lists.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
