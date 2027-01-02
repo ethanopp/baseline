@@ -10,7 +10,7 @@ type Props = {
   now?: Date;
 };
 
-/** Every source's state, with Sync once it is connected and the button that opens its dialog. */
+/** Every source's state, with its Sync icon once it is connected and the icon that opens its dialog. */
 export function SourcesCard({ sources, onSync, onSettings, now = new Date() }: Props) {
   const anyConnected = sources.some((s) => s.connected);
   return (
@@ -22,11 +22,7 @@ export function SourcesCard({ sources, onSync, onSettings, now = new Date() }: P
             <span>{s.label}</span>
             <span className="controls">
               <SourceState source={s} now={now} />
-              {s.connected && setupNote(s) === null && (
-                <button type="button" disabled={s.syncing} onClick={() => onSync(s.id)}>
-                  {s.syncing ? 'Syncing…' : 'Sync'}
-                </button>
-              )}
+              {s.connected && setupNote(s) === null && <SyncButton source={s} onSync={onSync} />}
               <button
                 type="button"
                 className="icon-button"
@@ -41,6 +37,28 @@ export function SourcesCard({ sources, onSync, onSettings, now = new Date() }: P
         ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * A source's Sync, an icon like its settings button. While it syncs the icon turns and a press does
+ * nothing; it stays focusable (`aria-disabled`, not `disabled`), so focus is not dropped and its tip
+ * still shows.
+ */
+function SyncButton({ source: s, onSync }: { source: SourceStatus; onSync: Props['onSync'] }) {
+  const name = `${s.syncing ? 'Syncing' : 'Sync'} ${s.label}`;
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      aria-label={name}
+      title={name}
+      aria-busy={s.syncing || undefined}
+      aria-disabled={s.syncing || undefined}
+      onClick={() => !s.syncing && onSync(s.id)}
+    >
+      <Icon name="sync" />
+    </button>
   );
 }
 

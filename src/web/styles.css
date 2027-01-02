@@ -363,6 +363,29 @@ button:disabled {
   outline: 2px solid var(--accent);
 }
 
+/* An icon button whose work is under way (a source's Sync): dimmed like a disabled button, and it
+   cannot be pressed again; its icon turns while it works, unless motion is reduced. */
+.icon-button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.icon-button[aria-busy='true'] svg {
+  animation: spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-button[aria-busy='true'] svg {
+    animation: none;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 .choices {
   margin: 16px 0 0;
   padding: 0;
@@ -1085,6 +1108,23 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+/* The X that closes a modal: its first child, at its top right, staying there while it scrolls, on
+   the card's colour so what scrolls under it does not show through. It takes no row of its own (the
+   negative margin is its height and the sheet's gap), so the title sits beside it, kept clear of it. */
+.sheet-close {
+  position: sticky;
+  /* Sticking counts from inside the sheet's padding: this keeps it where it opened, 10 px up. */
+  top: -10px;
+  z-index: 1;
+  align-self: flex-end;
+  margin: -10px -10px -46px 0;
+  background: var(--card);
+}
+
+.sheet-title {
+  padding-right: 40px;
+}
+
 /* Paging through a day's workouts: the previous one's name, "n of N", the next one's name. Names
    shrink and cut off, so the row fits 390 px. */
 .sheet-pager {
@@ -1192,10 +1232,6 @@ button:disabled {
   border-top: 1px solid var(--border);
 }
 
-.sheet-close {
-  align-self: center;
-  margin-top: 8px;
-}
 
 /* A Tonal workout's part of the sheet: pill, change since last time, tiles, then exercises whose
    per-set table scrolls inside its card at 390 px, never the page. */
@@ -1756,7 +1792,7 @@ button:disabled {
   border-radius: 8px;
 }
 
-/* A form's buttons, side by side (Save beside Clear). */
+/* A form's buttons (a sign-in form's Connect). */
 .form-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2106,9 +2142,10 @@ button.muscle-measure:focus-visible {
   }
 }
 
-/* Every action button on Settings and in its source dialog is one height, a finger's (design.md,
-   Settings); the muscle pills and tags are toggle chips, not action buttons. */
-.settings-page :is(button, .button):not(.muscle-pill, .muscle-tag) {
+/* Every action button on Settings is one height, a finger's (design.md, Settings); the muscle pills
+   and tags are toggle chips, not action buttons, and a source's dialog keeps the compact buttons every
+   modal has. */
+.settings-page :is(button, .button):not(.muscle-pill, .muscle-tag, .sheet *) {
   min-height: 44px;
 }
 

@@ -53,8 +53,9 @@
 // when Workout History's own list moves behind an open sheet; or when a sheet taller than its window,
 // at 390x844, 1440x900 or 2000x1650, opens scrolled down, with its title out of view or without focus in
 // it, is not as tall as the window less the backdrop's margins, does not scroll inside itself, lets the
-// backdrop scroll or the page scroll or gain a scrollbar, or Tab, Tab past its last control or Shift+Tab
-// as its first key leaves it, or Escape then does not close it, or, on a computer, a click on the
+// backdrop scroll or the page scroll or gain a scrollbar, or Tab, Tab past its last control (to its X)
+// or Shift+Tab as its first key leaves it, or Escape then does not close it, or scrolled to its bottom
+// its X is not at its top right or it has a Close button with words, or, on a computer, a click on the
 // backdrop does not close it with focus back on what opened it, or a press from it to the backdrop
 // does; or when an open source's dialog or ride's sheet is not full screen on a phone, or on a computer
 // is not 960 px wide (less, in a narrower window) with 16 px of backdrop either side; or when, on
@@ -62,9 +63,12 @@
 // dialog leaves the window, scrolls sideways, lets Tab out, does not close by Escape with focus back on
 // the button, hides a refused sign-in's error (in it, or on the page once the person has gone Back from
 // Settings) or keeps its password, or Disconnect does not close it
-// and leave the row "Not connected"; or when, on Settings or in its open source dialog at those sizes, the
-// action buttons are not all one height or a form's buttons do not sit side by side, or a heart rate
-// the server refuses stays in the form; or when, on any page or Settings at
+// and leave the row "Not connected", or a connected source's Sync is not an icon button the size of its
+// settings button with a name and a tip; or when, on Settings at those sizes, the action buttons are not
+// all one height or a form's buttons do not sit side by side, or in its open source dialog its buttons
+// are not one compact height; or when a typed max heart rate, birthday or minimum workout length is not
+// saved when left or on Enter, not cleared when emptied, or one that is not valid (a part-erased date
+// or "-" included) is saved, clears it or does not say why; or when, on any page or Settings at
 // 1440x900, 2000x1650 or 390 px, the logo in the top bar does not load, is not square and as tall as
 // the title and subtitle together, or is not left of them with Settings to their right, a card's
 // title is not 17 px in from its card's corner, the totals beside the heatmap have a label over
@@ -146,7 +150,7 @@ async function until(page: Page, what: string, expression: string) {
 }
 
 /** When each page has every card loaded: its own cards shown and nothing still loading. */
-const NOT_BUSY = `!document.querySelector('[aria-busy="true"]')`;
+const NOT_BUSY = `!document.querySelector('[aria-busy="true"]:not(button)')`;
 const LOADED = {
   cardio: `!!document.querySelector('.cardio-strip') && ${NOT_BUSY}`,
   overview: `!!document.querySelector('.kpis .kpi') && !!document.querySelector('.heatmap') && !!document.querySelector('.cardio-chart') && ${NOT_BUSY}`,
@@ -441,8 +445,8 @@ async function main(): Promise<number> {
       return { name: el.getAttribute('aria-label') || el.id || el.textContent.slice(0, 30) || el.tagName, inside: !!el.closest('[role="dialog"]') };
     })()`);
   /**
-   * Fails unless, in a dialog just opened, Shift+Tab as the first key goes to its last control (Close),
-   * Tab from there to its first, and Escape closes it.
+   * Fails unless, in a dialog just opened, Shift+Tab as the first key goes to its last control, Tab
+   * from there to its first, its X (Close), and Escape closes it.
    */
   const keysStayInside = async (name: string) => {
     await press('Tab', 9, SHIFT);
@@ -452,8 +456,8 @@ async function main(): Promise<number> {
     await press('Escape', 27);
     const closed = await page.evaluate<boolean>(`!document.querySelector('.sheet')`);
     lines.push(`${`${name} keys`.padEnd(30)} Shift+Tab to "${last.name}", Tab past it to "${first.name}", Escape ${closed ? 'closes' : 'does not close'} it`);
-    if (!last.inside || last.name !== 'Close') failures.push(`${name}: Shift+Tab as the first key goes to "${last.name}", not the dialog's last control`);
-    if (!first.inside || first.name === last.name) failures.push(`${name}: Tab past the last control goes to "${first.name}", not the dialog's first control`);
+    if (!last.inside || last.name === 'Close') failures.push(`${name}: Shift+Tab as the first key goes to "${last.name}", not the dialog's last control`);
+    if (!first.inside || first.name !== 'Close') failures.push(`${name}: Tab past the last control goes to "${first.name}", not the dialog's X`);
     if (!closed) failures.push(`${name}: Escape does not close it`);
   };
   const shot = (name: string) => measure(page, `${current}-${name}`, ROWS[current], asked);
@@ -464,32 +468,42 @@ async function main(): Promise<number> {
     writeFileSync(join(shots, `${name}.png`), Buffer.from(data, 'base64'));
   };
   /**
-   * Fails unless every action button in the page (Settings, and its source dialog, which renders inside
-   * main) is one height, the muscle-move row's too (opened by pressing the first name's pill), and a
-   * form's buttons sit side by side. Muscle pills and tags are toggle chips, not action buttons.
+   * Fails unless every action button in the page (Settings) is one height, the muscle-move row's too
+   * (opened by pressing the first name's pill), and a form's buttons sit side by side; and, when a
+   * source's dialog is open, its buttons but its X are one height too, compact: shorter than 44 px.
+   * Muscle pills and tags are toggle chips, not action buttons.
    */
   const sameButtons = async (name: string) => {
-    const r = await page.evaluate<{ heights: Record<string, string[]>; stacked: string[] }>(`(async () => {
-      const pill = document.querySelector('main .muscle-pill');
+    const r = await page.evaluate<{ heights: Record<string, string[]>; dialog: Record<string, string[]>; stacked: string[] }>(`(async () => {
+      const dialogOpen = !!document.querySelector('.sheet');
+      const pill = dialogOpen ? null : document.querySelector('main .muscle-pill');
       pill?.click();
       await new Promise((ok) => setTimeout(ok, 100));
-      const heights = {};
-      for (const b of document.querySelectorAll('main :is(button, .button):not(.muscle-pill, .muscle-tag)')) {
-        const r = b.getBoundingClientRect();
-        if (r.width === 0) continue;
-        (heights[Math.round(r.height)] ??= []).push(b.getAttribute('aria-label') || b.textContent.trim().slice(0, 20));
-      }
+      const byHeight = (selector) => {
+        const heights = {};
+        for (const b of document.querySelectorAll(selector)) {
+          const r = b.getBoundingClientRect();
+          if (r.width === 0) continue;
+          (heights[Math.round(r.height)] ??= []).push(b.getAttribute('aria-label') || b.textContent.trim().slice(0, 20));
+        }
+        return heights;
+      };
+      const heights = byHeight('main :is(button, .button):not(.muscle-pill, .muscle-tag, .sheet *)');
+      const dialog = byHeight('.sheet :is(button, .button):not(.sheet-close)');
       const stacked = [...document.querySelectorAll('main .form-actions')].flatMap((row) => {
         const tops = [...row.querySelectorAll('button, .button')].map((b) => Math.round(b.getBoundingClientRect().top));
         return new Set(tops).size > 1 ? [[...row.querySelectorAll('button, .button')].map((b) => b.textContent).join(' and ')] : [];
       });
       pill?.click();
-      return { heights, stacked };
+      return { heights, dialog, stacked };
     })()`);
     const sizes = Object.entries(r.heights).map(([h, names]) => `${h} px (${names.length})`);
-    lines.push(`${`${name} buttons`.padEnd(30)} ${sizes.join(', ')}`);
+    const dialogSizes = Object.entries(r.dialog).map(([h, names]) => `${h} px (${names.join(', ')})`);
+    lines.push(`${`${name} buttons`.padEnd(30)} ${sizes.join(', ')}${dialogSizes.length ? `; in the dialog ${dialogSizes.join(', ')}` : ''}`);
     if (sizes.length > 1)
       failures.push(`${name}: its buttons are ${Object.entries(r.heights).map(([h, names]) => `${h} px (${names.slice(0, 4).join(', ')})`).join(', ')} tall, not one height`);
+    if (dialogSizes.length > 1) failures.push(`${name}: the dialog's buttons are ${dialogSizes.join(', ')} tall, not one height`);
+    if (Object.keys(r.dialog).some((h) => Number(h) >= 44)) failures.push(`${name}: the dialog's buttons are ${dialogSizes.join(', ')} tall, not compact`);
     for (const row of r.stacked) failures.push(`${name}: ${row} do not sit side by side`);
   };
   /** Fails unless the heatmap shows its newest week: scrolled to its right end, or not scrolling at all. */
@@ -1271,25 +1285,107 @@ async function main(): Promise<number> {
     }
   }
 
-  // A heart rate the server refuses (a birthday in the future) leaves the form showing what it holds.
+  // Preferences and Workout types save a typed value when it is left or on Enter, clear it when it is
+  // emptied, and refuse a value that is not valid with why under the field, saving nothing.
   {
-    const name = 'Settings refused heart rate';
-    await open('settings', ONE_SCREEN.width, ONE_SCREEN.height, false, serve('refused', seedOverview));
-    const form = `(() => ({ kind: document.querySelector('input[name="max-hr-kind"]:checked')?.value, bpm: document.querySelector('#max-hr-bpm')?.value ?? '', date: document.querySelector('#max-hr-birthday')?.value ?? '' }))()`;
-    const held = await page.evaluate<{ kind: string; bpm: string; date: string }>(form);
+    const name = 'Settings typed values';
+    await open('settings', ONE_SCREEN.width, ONE_SCREEN.height, false, serve('typed', seedOverview));
+    type Saved = { maxHeartRate: unknown; minWorkoutMinutes: number };
+    const saved = () => page.evaluate<Saved>(`fetch('/api/settings').then((r) => r.json())`);
+    /** Types `value` into the field `id` as a person would, then leaves it (or presses Enter). */
+    const type = async (id: string, value: string, leave: 'blur' | 'Enter') => {
+      await page.evaluate(`(() => {
+        const el = document.querySelector('#${id}');
+        el.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      if (leave === 'Enter') await press('Enter', 13);
+      else await page.evaluate(`document.querySelector('#${id}').blur()`);
+      await Bun.sleep(300);
+    };
+    const field = (id: string) =>
+      page.evaluate<{ value: string; invalid: boolean; why: string }>(`(() => {
+        const el = document.querySelector('#${id}');
+        if (!el) return { value: 'no field', invalid: false, why: '' };
+        return { value: el.value, invalid: el.getAttribute('aria-invalid') === 'true', why: document.getElementById(el.getAttribute('aria-describedby'))?.textContent ?? '' };
+      })()`);
+    const expectSaved = async (what: string, test: string) => {
+      await until(page, `${name}: ${what}`, `fetch('/api/settings').then((r) => r.json()).then((s) => ${test})`);
+    };
+    const buttons = await page.evaluate<string[]>(
+      `[...document.querySelectorAll('.preferences button, .preferences form, .card:has(#min-workout-minutes) :is(button, form)')].map((b) => b.textContent || b.tagName)`,
+    );
+    if (buttons.length) failures.push(`${name}: Preferences or Workout types has ${buttons.join(', ')}, not only fields that save themselves`);
+    const before = await saved();
+
     await page.evaluate(`document.querySelector('input[name="max-hr-kind"][value="birthday"]').click()`);
     await until(page, 'the birthday field', `!!document.querySelector('#max-hr-birthday')`);
+    await type('max-hr-birthday', '2999-01-01', 'blur');
+    const future = await field('max-hr-birthday');
+    if (!future.invalid || !future.why.startsWith('Enter a date from') || future.value !== '2999-01-01')
+      failures.push(`${name}: a birthday in the future shows ${JSON.stringify(future)}, not the typed date marked invalid with why`);
+    if (JSON.stringify((await saved()).maxHeartRate) !== JSON.stringify(before.maxHeartRate)) failures.push(`${name}: a birthday in the future was saved`);
+
+    await page.evaluate(`document.querySelector('input[name="max-hr-kind"][value="max"]').click()`);
+    await until(page, 'the max heart rate field', `!!document.querySelector('#max-hr-bpm')`);
+    await type('max-hr-bpm', '300', 'blur');
+    const over = await field('max-hr-bpm');
+    if (!over.invalid || !over.why.startsWith('Enter a whole number from 100 to 230')) failures.push(`${name}: 300 bpm shows ${JSON.stringify(over)}, not why it is refused`);
+    await type('max-hr-bpm', '187', 'Enter');
+    await expectSaved('187 bpm on Enter', `s.maxHeartRate?.bpm === 187`);
+    await type('max-hr-bpm', '181', 'blur');
+    await expectSaved('181 bpm when left', `s.maxHeartRate?.bpm === 181`);
+    const shown = await field('max-hr-bpm');
+    if (shown.value !== '181' || shown.invalid) failures.push(`${name}: after saving 181 bpm the field shows ${JSON.stringify(shown)}`);
+    // What the browser cannot read, which it reports as empty ("-" in a number field, a date with a
+    // part erased), is refused with why and keeps the saved value: it is not a clear.
+    // Emptied without leaving it, then "-" typed.
     await page.evaluate(`(() => {
-      const el = document.querySelector('#max-hr-birthday');
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '2999-01-01');
+      const el = document.querySelector('#max-hr-bpm');
+      el.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '');
       el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.form.requestSubmit();
     })()`);
-    await until(page, 'the refusal', `[...document.querySelectorAll('[role="alert"]')].some((el) => el.textContent.includes('not saved'))`);
-    await Bun.sleep(200);
-    const after = await page.evaluate<{ kind: string; bpm: string; date: string }>(form);
-    lines.push(`${name.padEnd(30)} held ${JSON.stringify(held)}, after refusing 2999-01-01 shows ${JSON.stringify(after)}`);
-    if (JSON.stringify(after) !== JSON.stringify(held)) failures.push(`${name}: after a refused save the form shows ${JSON.stringify(after)}, not the saved ${JSON.stringify(held)}`);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '-', code: 'Minus', text: '-' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '-', code: 'Minus' });
+    await page.evaluate(`document.querySelector('#max-hr-bpm').blur()`);
+    await Bun.sleep(300);
+    const minus = await field('max-hr-bpm');
+    const afterMinus = await saved();
+    if (!minus.invalid || !minus.why.startsWith('Enter a whole number')) failures.push(`${name}: "-" in the max heart rate shows ${JSON.stringify(minus)}, not why it is refused`);
+    if ((afterMinus.maxHeartRate as { bpm?: number } | null)?.bpm !== 181) failures.push(`${name}: "-" in the max heart rate left ${JSON.stringify(afterMinus.maxHeartRate)} saved, not 181 bpm`);
+    await type('max-hr-bpm', '', 'blur');
+    await expectSaved('the max heart rate cleared when emptied', `s.maxHeartRate === null`);
+
+    await type('min-workout-minutes', '61', 'blur');
+    const long = await field('min-workout-minutes');
+    if (!long.invalid || !long.why.startsWith('Enter a whole number from 0 to 60')) failures.push(`${name}: 61 minutes shows ${JSON.stringify(long)}, not why it is refused`);
+    if ((await saved()).minWorkoutMinutes !== before.minWorkoutMinutes) failures.push(`${name}: 61 minutes was saved`);
+    await type('min-workout-minutes', '10', 'Enter');
+    await expectSaved('10 minutes on Enter', `s.minWorkoutMinutes === 10`);
+    await type('min-workout-minutes', '', 'blur');
+    await expectSaved('the minimum length back to 3 when emptied', `s.minWorkoutMinutes === 3`);
+    await until(page, `${name}: the emptied minimum length showing 3`, `document.querySelector('#min-workout-minutes').value === '3'`);
+
+    await page.evaluate(`document.querySelector('input[name="max-hr-kind"][value="birthday"]').click()`);
+    await until(page, 'the birthday field', `!!document.querySelector('#max-hr-birthday')`);
+    await type('max-hr-birthday', '1985-03-02', 'blur');
+    await expectSaved('a birthday when left', `s.maxHeartRate?.date === '1985-03-02'`);
+    await page.evaluate(`document.querySelector('#max-hr-birthday').focus()`);
+    await press('Backspace', 8);
+    const erased = await page.evaluate<boolean>(`document.querySelector('#max-hr-birthday').validity.badInput`);
+    await page.evaluate(`document.querySelector('#max-hr-birthday').blur()`);
+    await Bun.sleep(300);
+    const partBirthday = await field('max-hr-birthday');
+    const afterErase = await saved();
+    if (!erased) failures.push(`${name}: Backspace in the birthday did not leave a part-erased date, so that case is not checked`);
+    if (!partBirthday.invalid || !partBirthday.why.startsWith('Enter a date from'))
+      failures.push(`${name}: a part-erased birthday shows ${JSON.stringify(partBirthday)}, not why it is refused`);
+    if ((afterErase.maxHeartRate as { date?: string } | null)?.date !== '1985-03-02')
+      failures.push(`${name}: a part-erased birthday left ${JSON.stringify(afterErase.maxHeartRate)} saved, not 1985-03-02`);
+    lines.push(`${name.padEnd(30)} refuses 2999-01-01, 300 bpm, "-", 61 minutes and a part-erased birthday with why; saves 187 on Enter, 181 when left, 10 minutes; emptying clears`);
+    await windowShot('settings-typed-values');
   }
 
   // A list that scrolls in its card keeps its place behind a workout's sheet, as the page does.
@@ -1559,8 +1655,21 @@ async function main(): Promise<number> {
     const size = `${width}x${height}`;
     const name = `Source dialog ${size}`;
     await open('settings', width, height, mobile, serve(`source-${size}`, seedOverview));
-    const buttons = await page.evaluate<string[]>(`[...document.querySelectorAll('.sources li')].map((li) => li.querySelector('button.icon-button')?.getAttribute('aria-label') ?? '')`);
+    const buttons = await page.evaluate<string[]>(`[...document.querySelectorAll('.sources li')].map((li) => li.querySelector('button.icon-button[aria-haspopup="dialog"]')?.getAttribute('aria-label') ?? '')`);
     if (buttons.length < 4 || buttons.some((b) => !b.endsWith(' settings'))) failures.push(`${name}: not every source has a settings button (${buttons.join(', ')})`);
+    // Each connected source's Sync is an icon button the size of its settings button, named and with a tip.
+    const syncs = await page.evaluate<{ label: string; tip: string; icon: boolean; size: string; settings: string }[]>(`[...document.querySelectorAll('.sources li')].flatMap((li) => {
+      const sync = li.querySelector('button[aria-label^="Sync"]');
+      if (!sync) return [];
+      const size = (el) => { const r = el.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); };
+      return [{ label: sync.getAttribute('aria-label'), tip: sync.title, icon: sync.classList.contains('icon-button') && !sync.textContent.trim(), size: size(sync), settings: size(li.querySelector('[aria-haspopup="dialog"]')) }];
+    })`);
+    lines.push(`${''.padEnd(30)} Sync: ${syncs.map((x) => `${x.label} ${x.size}`).join(', ') || 'none'}`);
+    if (!syncs.length) failures.push(`${name}: no connected source shows Sync, so its button is not checked`);
+    for (const x of syncs) {
+      if (!x.icon || x.size !== x.settings || !x.tip || x.tip !== x.label)
+        failures.push(`${name}: ${x.label} is ${x.icon ? 'an icon' : 'not an icon'} ${x.size} (settings ${x.settings}) with tip "${x.tip}"`);
+    }
     await openTonal(name);
     await windowShot(`settings-${size}-source`);
     const r = await page.evaluate<{ box: [number, number, number, number]; over: number; page: number }>(`(() => {
@@ -1681,6 +1790,20 @@ async function main(): Promise<number> {
     if (wheeled.sheet <= 0) failures.push(`${name}: does not scroll inside`);
     if (!opened) failures.push(`${name}: focus does not move into it`);
     if (!tabbed) failures.push(`${name}: Tab leaves it instead of reaching its controls`);
+    // Scrolled to its bottom, its X is still at its top right, and there is no Close button at the bottom.
+    const x = await page.evaluate<{ top: number; right: number; inView: boolean; closes: number }>(`(() => {
+      const el = document.querySelector('.sheet');
+      el.scrollTop = el.scrollHeight;
+      const card = el.getBoundingClientRect();
+      const b = el.querySelector('.sheet-close').getBoundingClientRect();
+      const closes = [...el.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Close' && b.getBoundingClientRect().height > 0).length;
+      return { top: Math.round(b.top - card.top), right: Math.round(card.right - b.right), inView: b.top >= card.top && b.bottom <= card.bottom, closes };
+    })()`);
+    await windowShot(`${width}x${height}-tall-sheet-bottom`);
+    lines.push(`${''.padEnd(30)} scrolled to its bottom, its X is ${x.top} px from its top and ${x.right} px from its right`);
+    if (!x.inView || x.top > 20 || x.right > 20) failures.push(`${name}: scrolled to its bottom, its X is ${x.top} px from its top and ${x.right} px from its right, not at its top right`);
+    if (x.closes) failures.push(`${name}: has a Close button with words, not only its X`);
+    await page.evaluate(`document.querySelector('.sheet').scrollTop = 0`);
     // From the sheet itself, as it opened.
     await focus('.sheet');
     await keysStayInside(name);

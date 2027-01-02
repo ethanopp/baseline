@@ -29,13 +29,16 @@ test('Tab past the last control goes to the first and Shift+Tab before the first
   expect(tabTo(null, true)).toBe('last');
 });
 
-test('it is a named modal dialog that can take focus itself', () => {
+test('it is a named modal dialog that can take focus itself, with its X to close it first inside it', () => {
   const html = renderToString(
     <Modal label="Tonal settings" onClose={() => {}}>
       <p>Inside</p>
     </Modal>,
   );
   expect(html).toBe(
-    '<div class="sheet-backdrop"><section class="card sheet" tabindex="-1" role="dialog" aria-modal="true" aria-label="Tonal settings"><p>Inside</p></section></div>',
+    '<div class="sheet-backdrop"><section class="card sheet" tabindex="-1" role="dialog" aria-modal="true" aria-label="Tonal settings">' +
+      '<button type="button" class="icon-button sheet-close" aria-label="Close" title="Close">' +
+      '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>' +
+      '</button><p>Inside</p></section></div>',
   );
 });

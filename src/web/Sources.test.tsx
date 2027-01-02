@@ -86,7 +86,8 @@ describe("a row's state", () => {
   test('connected, its last error shows instead of the freshness: how it says it needs reconnecting', () => {
     const html = row(card(statuses({}, { connected: true, lastSuccessfulSyncAt: '2026-06-15T09:00:00Z', lastError })), 'Tonal');
     expect(html).toContain('role="alert"');
-    expect(text(html)).toContain(`${lastError} Sync`);
+    expect(text(html)).toContain(lastError);
+    expect(html).toContain('aria-label="Sync Tonal"');
     expect(html).not.toContain('synced 3 hours ago');
   });
 
@@ -96,12 +97,19 @@ describe("a row's state", () => {
     expect(html).not.toContain('role="alert"');
   });
 
+  test('Sync is an icon button like the settings one, named and with a tip, with no words of its own', () => {
+    const html = row(card(statuses({ connected: true })), 'Withings');
+    expect(html).toMatch(/<button type="button" class="icon-button" aria-label="Sync Withings" title="Sync Withings"><svg/);
+    expect(text(html)).not.toContain('Sync');
+    expect(html).not.toMatch(/aria-busy|aria-disabled|disabled=""/);
+  });
+
   test('while a sync runs it says so, keeps the freshness and shows no error', () => {
     const at = (syncing: boolean) => card(statuses({ connected: true, syncing, lastSuccessfulSyncAt: '2026-06-15T09:00:00Z' }));
-    expect(at(true)).toMatch(/<button[^>]*disabled[^>]*>Syncing…<\/button>/);
+    expect(at(true)).toMatch(/<button[^>]*aria-label="Syncing Withings" title="Syncing Withings" aria-busy="true" aria-disabled="true"/);
     expect(at(true)).not.toContain('role="alert"');
     expect(text(at(true))).toContain('synced 3 hours ago');
-    expect(at(false)).toContain('<button type="button">Sync</button>');
+    expect(at(false)).toContain('aria-label="Sync Withings"');
   });
 });
 
@@ -127,4 +135,16 @@ test("each connected row's Sync syncs that source, and each row's settings butto
   for (const b of elements(tree)) if (b.type === 'button') b.props.onClick?.();
   expect(synced).toEqual(['withings', 'tonal']);
   expect(opened).toEqual(SOURCES.map((s) => s.id));
+});
+
+test('a Sync already under way cannot be pressed again', () => {
+  const synced: string[] = [];
+  const tree = SourcesCard({
+    sources: statuses({ connected: true, syncing: true }, { connected: true }),
+    onSync: (id) => synced.push(id),
+    onSettings: () => {},
+    now: NOW,
+  });
+  for (const b of elements(tree)) if (b.type === 'button') b.props.onClick?.();
+  expect(synced).toEqual(['tonal']);
 });

@@ -1,4 +1,5 @@
 import { type ComponentProps, useEffect, useRef } from 'react';
+import { Icon } from './Icon';
 
 /** What `lockPage` needs of the page's root element. */
 type PageRoot = { clientWidth: number; style: { overflow: string; scrollbarGutter: string } };
@@ -57,8 +58,9 @@ type Props = Pick<ComponentProps<'section'>, 'children' | 'onKeyDown' | 'onPoint
 /**
  * The one modal (design.md), which every dialog renders through: full screen on a phone, a centred
  * card on a computer. While it is open the page behind does not scroll, Tab and Shift+Tab stay
- * inside, and Escape, its Close button or a click on the backdrop closes it. It takes focus as it
- * opens, and gives it back on close to what had it, without moving the page.
+ * inside, and Escape, its X or a click on the backdrop closes it. The X is its first child, so it can
+ * stay at the top right while the dialog scrolls (`.sheet-close`). It takes focus as it opens, and
+ * gives it back on close to what had it, without moving the page.
  */
 export function Modal({ label, onClose, children, ...handlers }: Props) {
   const section = useRef<HTMLElement>(null);
@@ -98,6 +100,9 @@ export function Modal({ label, onClose, children, ...handlers }: Props) {
       }}
     >
       <section ref={section} className="card sheet" tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} {...handlers}>
+        <button type="button" className="icon-button sheet-close" aria-label="Close" title="Close" onClick={onClose}>
+          <Icon name="close" />
+        </button>
         {children}
       </section>
     </div>

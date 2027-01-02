@@ -190,7 +190,7 @@ describe("a workout's sheet", () => {
     expect(single).not.toContain('Split into separate workouts');
     expect(single).not.toContain('Merge with');
     expect(text(single)).toContain('Recorded by Peloton');
-    expect(single).toContain('>Close</button>');
+    expect(single).not.toContain('>Close</button>');
   });
 
   test('with one source recording workouts there is no sources line, split or merge', () => {
@@ -198,7 +198,7 @@ describe("a workout's sheet", () => {
     expect(html).not.toContain('Recorded by');
     expect(html).not.toContain('Split into separate workouts');
     expect(html).not.toContain('Merge with');
-    expect(html).toContain('>Close</button>');
+    expect(html).not.toContain('>Close</button>');
   });
 
   test('a merged workout with a Tonal recording keeps its sources and merge controls beside the Tonal part', () => {
@@ -329,7 +329,7 @@ describe("a workout's sheet", () => {
     expect(rule('.tonal-table-wrap')).toContain('max-width: 100%');
     expect(render(LIFT)).toMatch(/<div class="tonal-table-wrap"><table class="tonal-table">/);
     // The performance charts scale to the sheet's width.
-    const charts = render(RIDE).match(/<svg[^>]*>/g) ?? [];
+    const charts = render(RIDE).replace(/<button[^>]*sheet-close.*?<\/button>/, '').match(/<svg[^>]*>/g) ?? [];
     expect(charts).toHaveLength(4);
     for (const svg of charts) {
       expect(svg).toContain('viewBox=');

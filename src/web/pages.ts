@@ -2,7 +2,7 @@ import type { SourceId } from '../server/sources';
 import type { WorkoutType } from '../server/workout-types';
 
 export type PageId = 'overview' | 'body' | 'strength' | 'cardio' | 'workouts';
-export type IconName = 'overview' | 'body' | 'settings' | 'cardio' | 'workouts' | 'strength';
+export type IconName = 'overview' | 'body' | 'settings' | 'cardio' | 'workouts' | 'strength' | 'sync' | 'close';
 
 /**
  * When a page has a tab: with neither, always; else when either holds, `anyOf` when one of those

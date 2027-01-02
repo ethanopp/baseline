@@ -1,5 +1,6 @@
-import { type FormEvent, useState } from 'react';
-import { MAX_HR_BPM, type MaxHeartRate } from '../server/settings';
+import { useState } from 'react';
+import { BIRTHDAY_FROM, isSettingValue, MAX_HR_BPM, type MaxHeartRate } from '../server/settings';
+import { SettingField } from './SettingField';
 
 type Props = {
   /** What the server has saved, shown in the fields, and again once any save is answered. */
@@ -8,82 +9,73 @@ type Props = {
   onSave: (value: MaxHeartRate | null) => void;
 };
 
-/** The form's fields for a saved value: the max heart rate typed, or the birthday. */
-const fieldsOf = (v: MaxHeartRate | null) => ({
-  kind: v?.kind ?? 'max',
-  bpm: v?.kind === 'max' ? String(v.bpm) : '',
-  date: v?.kind === 'birthday' ? v.date : '',
-});
+const valid = (v: MaxHeartRate) => isSettingValue('maxHeartRate', v);
 
-/** The max heart rate or birthday the muscle map's heart-rate estimate uses; the server checks the value. */
+/**
+ * The max heart rate or birthday the muscle map's heart-rate estimate uses. Choosing which shows
+ * that field and saves nothing; the field saves itself (SettingField). Each field shows the saved
+ * value only when it is of its kind, so leaving the other kind's empty field changes nothing.
+ */
 export function HeartRateSetting({ value, saving, onSave }: Props) {
-  const [{ kind, bpm, date }, setFields] = useState(() => fieldsOf(value));
-  const edit = (change: Partial<ReturnType<typeof fieldsOf>>) => setFields((f) => ({ ...f, ...change }));
-  // Once a save is answered the fields show what the server holds: the new value, or after a refusal
-  // the previous one, never the refused one.
-  const [wasSaving, setWasSaving] = useState(saving);
-  if (saving !== wasSaving) {
-    setWasSaving(saving);
-    if (!saving) setFields(fieldsOf(value));
+  const savedKind = value?.kind ?? 'max';
+  const [kind, setKind] = useState(savedKind);
+  // Once a save is answered the kind shown is the one the server holds.
+  const [was, setWas] = useState({ saving, savedKind });
+  if (saving !== was.saving || savedKind !== was.savedKind) {
+    setWas({ saving, savedKind });
+    if (!saving) setKind(savedKind);
   }
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    onSave(kind === 'max' ? { kind, bpm: Number(bpm) } : { kind, date });
-  };
+  const clear = () => onSave(null);
 
   return (
     <div className="preference">
       <h3 className="label">Heart rate</h3>
       <p className="note">Used for the effort score, heart rate zones and the muscle map's heart rate estimate.</p>
-      <form className="credentials" onSubmit={submit}>
+      <div className="credentials">
         <fieldset className="choices" disabled={saving}>
           <legend>Work it out from</legend>
           <label className="choice">
-            <input type="radio" name="max-hr-kind" value="max" checked={kind === 'max'} onChange={() => edit({ kind: 'max' })} />
+            <input type="radio" name="max-hr-kind" value="max" checked={kind === 'max'} onChange={() => setKind('max')} />
             Max heart rate
           </label>
           <label className="choice">
-            <input
-              type="radio"
-              name="max-hr-kind"
-              value="birthday"
-              checked={kind === 'birthday'}
-              onChange={() => edit({ kind: 'birthday' })}
-            />
+            <input type="radio" name="max-hr-kind" value="birthday" checked={kind === 'birthday'} onChange={() => setKind('birthday')} />
             Birthday
           </label>
         </fieldset>
         {kind === 'max' ? (
-          <>
-            <label htmlFor="max-hr-bpm">Max heart rate (bpm)</label>
-            <input
-              id="max-hr-bpm"
-              type="number"
-              inputMode="numeric"
-              min={MAX_HR_BPM.min}
-              max={MAX_HR_BPM.max}
-              step={1}
-              required
-              value={bpm}
-              onChange={(e) => edit({ bpm: e.target.value })}
-            />
-          </>
+          <SettingField
+            key="max"
+            id="max-hr-bpm"
+            label="Max heart rate (bpm)"
+            type="number"
+            inputMode="numeric"
+            min={MAX_HR_BPM.min}
+            max={MAX_HR_BPM.max}
+            savedText={value?.kind === 'max' ? String(value.bpm) : ''}
+            saving={saving}
+            why={`Enter a whole number from ${MAX_HR_BPM.min} to ${MAX_HR_BPM.max}.`}
+            parse={(t): MaxHeartRate => ({ kind: 'max', bpm: Number(t) })}
+            valid={valid}
+            onSave={onSave}
+            onClear={clear}
+          />
         ) : (
-          <>
-            <label htmlFor="max-hr-birthday">Birthday</label>
-            <input id="max-hr-birthday" type="date" required value={date} onChange={(e) => edit({ date: e.target.value })} />
-          </>
+          <SettingField
+            key="birthday"
+            id="max-hr-birthday"
+            label="Birthday"
+            type="date"
+            savedText={value?.kind === 'birthday' ? value.date : ''}
+            saving={saving}
+            why={`Enter a date from ${BIRTHDAY_FROM} to today.`}
+            parse={(t): MaxHeartRate => ({ kind: 'birthday', date: t })}
+            valid={valid}
+            onSave={onSave}
+            onClear={clear}
+          />
         )}
-        <div className="form-actions">
-          <button type="submit" disabled={saving}>
-            Save
-          </button>
-          <button type="button" disabled={saving || value === null} onClick={() => onSave(null)}>
-            Clear
-          </button>
-        </div>
-      </form>
+      </div>
     </div>
   );
 }

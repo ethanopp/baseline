@@ -1,6 +1,6 @@
-import { type FormEvent, useState } from 'react';
 import type { WorkoutKind } from '../server/analytics/workout-records';
-import { countsKind, kindChoicePatch, MIN_WORKOUT_MINUTES, type Settings } from '../server/settings';
+import { countsKind, DEFAULT_SETTINGS, isSettingValue, kindChoicePatch, MIN_WORKOUT_MINUTES, type Settings } from '../server/settings';
+import { SettingField } from './SettingField';
 
 /** The settings this card shows, as the server saved them. */
 export type WorkoutTypeSettings = Pick<Settings, 'excludedKinds' | 'countedKinds' | 'minWorkoutMinutes'>;
@@ -49,40 +49,28 @@ export function WorkoutTypesSetting({ kinds, settings, saving, onSave }: Props) 
 }
 
 /**
- * The minimum workout length; shorter records appear nowhere. The server checks the value. Once a
- * save is answered the field shows what the server holds, never a refused value.
+ * The minimum workout length; shorter records appear nowhere. It saves itself (SettingField), and
+ * emptying it puts back the default, as a required setting has no "none".
  */
 function MinLength({ saved, saving, onSave }: { saved: number; saving: boolean; onSave: (minutes: number) => void }) {
-  const [minutes, setMinutes] = useState(String(saved));
-  const [wasSaving, setWasSaving] = useState(saving);
-  if (saving !== wasSaving) {
-    setWasSaving(saving);
-    if (!saving) setMinutes(String(saved));
-  }
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    onSave(Number(minutes));
-  };
   return (
-    <form className="credentials" onSubmit={submit}>
-      <label htmlFor="min-workout-minutes">Ignore workouts shorter than (minutes)</label>
-      <input
+    <div className="credentials">
+      <SettingField
         id="min-workout-minutes"
+        label="Ignore workouts shorter than (minutes)"
         type="number"
         inputMode="numeric"
         min={MIN_WORKOUT_MINUTES.min}
         max={MIN_WORKOUT_MINUTES.max}
-        step={1}
-        required
-        value={minutes}
-        onChange={(e) => setMinutes(e.target.value)}
+        savedText={String(saved)}
+        saving={saving}
+        why={`Enter a whole number from ${MIN_WORKOUT_MINUTES.min} to ${MIN_WORKOUT_MINUTES.max}.`}
+        parse={Number}
+        valid={(v) => isSettingValue('minWorkoutMinutes', v)}
+        onSave={onSave}
+        onClear={() => onSave(DEFAULT_SETTINGS.minWorkoutMinutes)}
       />
       <p className="note">0 keeps every workout.</p>
-      <div className="form-actions">
-        <button type="submit" disabled={saving}>
-          Save
-        </button>
-      </div>
-    </form>
+    </div>
   );
 }
