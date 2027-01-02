@@ -139,6 +139,8 @@ describe('imported copies', () => {
     for (const measure of MEASURES.map((m) => m.id as MeasureId)) {
       for (const order of orders(sources)) {
         const [w] = merge([copy, ...originals], { [measure]: order });
+        // hr_series here is a number, not a series, so the samples rule (the heart-rate series
+        // block, where a fuller imported copy wins) does not apply to it.
         for (const column of Object.keys(RESOLVED)) {
           expect(w?.[`${column}_source` as keyof MergedWorkout]).not.toBe('peloton');
         }
@@ -252,10 +254,21 @@ describe('the heart-rate series', () => {
     expect(merge([peloton, oura], { heartRate: ['peloton'] })[0]).toMatchObject({ hr_series_source: 'peloton' });
   });
 
-  test('an original beats an imported copy that covers more', () => {
+  test('an imported copy that covers more beats an original with a few samples', () => {
+    const copy = rec('peloton', 'p', 0, 30, { duration_s: 1800, hr_series: every60(30, 150), imported: 1, avg_hr: 150 });
+    const oura = rec('oura', 'o', 0, 30, { duration_s: 1800, hr_series: every60(5, 120), avg_hr: 120 });
+    for (const overrides of [{}, { heartRate: ['oura'] }] as Record<string, SourceId[]>[]) {
+      const [w] = merge([copy, oura], overrides);
+      expect(w).toMatchObject({ hr_series: every60(30, 150), hr_series_source: 'peloton' });
+      // Only the samples: the original still supplies average heart rate.
+      expect(w).toMatchObject({ avg_hr: 120, avg_hr_source: 'oura' });
+    }
+  });
+
+  test('an original wins a tie with an imported copy, though the copy ranks first for heart rate', () => {
     const copy = rec('peloton', 'p', 0, 30, { duration_s: 1800, hr_series: every60(30, 150), imported: 1 });
-    const oura = rec('oura', 'o', 0, 30, { duration_s: 1800, hr_series: every60(5, 120) });
-    expect(merge([copy, oura], { heartRate: ['peloton'] })[0]).toMatchObject({ hr_series: every60(5, 120), hr_series_source: 'oura' });
+    const oura = rec('oura', 'o', 0, 30, { duration_s: 1800, hr_series: every60(30, 120) });
+    expect(merge([copy, oura], { heartRate: ['peloton'] })[0]).toMatchObject({ hr_series: every60(30, 120), hr_series_source: 'oura' });
   });
 });
 

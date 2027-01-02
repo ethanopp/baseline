@@ -26,7 +26,8 @@ export type MergeRecord = {
 /**
  * Each column a merged workout resolves from its members, by the ranking of the measure it belongs
  * to. hr_series is the exception: it comes from the member whose samples cover most of the workout
- * (`fullestSeries`), originals first, and the heart rate ranking only breaks ties.
+ * (`fullestSeries`), an imported copy included; an original wins a tie, and the heart rate ranking
+ * breaks the rest (PRD "Fixes from the owner's check").
  */
 export const RESOLVED = {
   avg_hr: 'heartRate',
@@ -236,10 +237,17 @@ export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
 }
 
 /**
+ * Two coverage shares count as equal within this, so float rounding in summing sample gaps never
+ * decides between two series that cover the same time. One second of a day is about 1.2e-5.
+ */
+const SHARE_TIE = 1e-9;
+
+/**
  * Of `ranked` (members in heart rate order, originals first), the one whose heart-rate samples
- * cover the largest share of a `durationS`-long workout (`coverage`), originals still first and the
- * order breaking ties; null when fewer than two have samples, so the ranked choice stands. Only
- * then are the series parsed: this runs over all history on every read.
+ * cover the largest share of a `durationS`-long workout (`coverage`), imported copies included; on
+ * equal shares an original, then the order (the sort is stable). Null when fewer than two have
+ * samples, so the ranked choice stands. Only then are the series parsed: this runs over all
+ * history on every read.
  */
 function fullestSeries(ranked: readonly MergeRecord[], durationS: number | null): MergeRecord | null {
   const withSeries = ranked.filter((m) => typeof m.hr_series === 'string');
@@ -247,7 +255,11 @@ function fullestSeries(ranked: readonly MergeRecord[], durationS: number | null)
   const covered = withSeries
     .map((m) => ({ m, share: coverage(JSON.parse(m.hr_series as string) as [number, number][], durationS ?? ranS(m)) }))
     .filter((c) => c.share > 0);
-  covered.sort((a, b) => Number(isImported(a.m)) - Number(isImported(b.m)) || b.share - a.share);
+  covered.sort(
+    (a, b) =>
+      (Math.abs(b.share - a.share) > SHARE_TIE ? b.share - a.share : 0) ||
+      Number(isImported(a.m)) - Number(isImported(b.m)),
+  );
   return covered[0]?.m ?? null;
 }
 
@@ -272,8 +284,8 @@ function fullestSeries(ranked: readonly MergeRecord[], durationS: number | null)
  * Per measure, members rank by the measure's order (`effectiveOrder`: the person's override, then
  * the shipped default), except that an imported copy always ranks below every original. The
  * heart-rate series is the exception: it comes from the member whose samples cover most of the
- * workout (`fullestSeries`), originals first, and the heart rate ranking breaks ties. The lead,
- * whose identity (source, times, kind, name, muscles, excluded) the workout takes, is the best by
+ * workout (`fullestSeries`), an imported copy included; an original wins a tie, then the heart
+ * rate ranking. The lead, whose identity (source, times, kind, name, muscles, excluded) the workout takes, is the best by
  * the Workout name measure, its own row in Measure sources: with shipped defaults Tonal, then
  * Peloton's own recordings, then Oura and the rest, then imported copies, whatever the figures'
  * ranks. Its intensity mark (only Oura reports one) is the lead's, else that of the best-ranked
