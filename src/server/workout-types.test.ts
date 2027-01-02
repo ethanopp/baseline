@@ -123,6 +123,7 @@ test('a choice stored as forearms, before it was retired, reads as ignored; stor
   expect(storedChoice('forearms')).toBe('ignore');
   expect(storedChoice('chest')).toBe('chest');
   expect(storedChoice('ignore')).toBe('ignore');
+  for (const bad of ['nope', 'Chest', 'toString', null, 3]) expect(storedChoice(bad)).toBeNull();
   const owner = { grip: 'forearms', pecs: 'biceps' } as const;
   expect(muscleChoiceOf('Grip', owner)).toBe('ignore');
   expect(muscleOf('Pecs', owner)).toBe('biceps');
