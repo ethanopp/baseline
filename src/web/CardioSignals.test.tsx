@@ -141,4 +141,18 @@ describe('the body signals card', () => {
     expect(html).toContain('<p class="change up">▲ 4% over 90 days</p>');
     expect(render(data(null))).not.toContain('VO2');
   });
+
+  test('VO2 max is a row of the signals, first, with no chart of its own', () => {
+    const vo2 = { latest: { day: '2026-12-20', value: 44.25 }, change: change(null, 4, null, null), source: null };
+    const html = render(data(vo2));
+    expect(html).toMatch(/<div class="cardio-signals"><section class="body-card vo2" aria-label="VO2 max">.*?<\/section><section class="body-card" aria-label="Resting heart rate">/);
+    expect(html.match(/<div class="chart-box fill">/g)).toHaveLength(2);
+  });
+
+  test('with a type chosen, the title carries the tag and the note keeps to what the charts show', () => {
+    const html = renderToString(<CardioSignalsCard data={data(null)} range="90d" unfiltered />);
+    expect(html).toContain('<div class="card-head"><h2 class="label">Body signals</h2><span class="tag">Not filtered by type</span></div>');
+    expect(html).toContain('<p class="note">4-week average</p>');
+    expect(render(data(null))).not.toContain('Not filtered by type');
+  });
 });

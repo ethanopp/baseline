@@ -40,9 +40,10 @@ function SignalBlock({ s, range }: { s: CardioSignal; range: CardRange }) {
 
 /**
  * The Cardio page's body signals: resting heart rate and HRV as 4-week averages over a band for the
- * person's usual range (from the first day that has one), one above the other, and VO2 max only when a source has sent it, over the page's range. Every number comes from
- * the server. `unfiltered`: a type is chosen on the page, which these body measures are not narrowed
- * by, so they say so.
+ * person's usual range (from the first day that has one), one above the other, over the page's range.
+ * Above them, only when a source has sent it, VO2 max in the same row as theirs with no chart. Every
+ * number comes from the server. `unfiltered`: a type is chosen on the page, which these body measures
+ * are not narrowed by, so a tag beside the title says so.
  */
 export function CardioSignalsCard({ data, range: rangeId, unfiltered = false }: { data: CardioSignals; range: RangeId; unfiltered?: boolean }) {
   const range = data.ranges.find((r) => r.id === rangeId);
@@ -53,25 +54,29 @@ export function CardioSignalsCard({ data, range: rangeId, unfiltered = false }: 
   return (
     <section className="card body-card" aria-label="Body signals">
       <div>
-        <h2 className="label">Body signals</h2>
-        <p className="note">
-          {banded ? '4-week average · band: your usual range' : '4-week average'}
-          {unfiltered && <span className="tag">{` · ${NOT_FILTERED}`}</span>}
-        </p>
-      </div>
-      {vo2 && (
-        <div className="kpi" aria-label="VO2 max">
-          <p className="label">VO2 max</p>
-          <p className="kpi-value">
-            {vo2Latest ? vo2Latest.value.toFixed(1) : '—'}
-            {vo2Latest && <span className="unit"> ml/kg/min</span>}
-          </p>
-          <p className={changeTone(vo2.change[range.id].change)}>
-            {formatChange(vo2.change[range.id].change, changeSuffix(range, vo2.change[range.id].against))}
-          </p>
+        <div className="card-head">
+          <h2 className="label">Body signals</h2>
+          {unfiltered && <span className="tag">{NOT_FILTERED}</span>}
         </div>
-      )}
+        <p className="note">{banded ? '4-week average · band: your usual range' : '4-week average'}</p>
+      </div>
       <div className="cardio-signals">
+        {vo2 && (
+          <section className="body-card vo2" aria-label="VO2 max">
+            <div className="card-head">
+              <h3 className="label">VO2 max</h3>
+            </div>
+            <div className="kpi">
+              <p className="kpi-value">
+                {vo2Latest ? vo2Latest.value.toFixed(1) : '—'}
+                {vo2Latest && <span className="unit"> ml/kg/min</span>}
+              </p>
+              <p className={changeTone(vo2.change[range.id].change)}>
+                {formatChange(vo2.change[range.id].change, changeSuffix(range, vo2.change[range.id].against))}
+              </p>
+            </div>
+          </section>
+        )}
         {data.signals.map((s) => (
           <SignalBlock key={s.id} s={s} range={range} />
         ))}
