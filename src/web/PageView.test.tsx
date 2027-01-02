@@ -388,7 +388,7 @@ test('on the Strength page a failed read leaves the rest: the movements, the sco
 });
 
 /** A Cardio page answer, as the server sends it for every type, with nothing in it but what `over` gives. */
-const cardioAnswer = (over: Partial<CardioPage> = {}, body: KpiTile[] = []): CardioPage => {
+const cardioAnswer = (over: Partial<CardioPage> = {}): CardioPage => {
   const today = '2026-12-27';
   const ranges = cardRanges(today);
   return {
@@ -396,7 +396,7 @@ const cardioAnswer = (over: Partial<CardioPage> = {}, body: KpiTile[] = []): Car
     distance: [],
     heartRateZones: heartRateZones([], null, ranges, today),
     effort: null,
-    figures: perRange(ranges, (r) => ({ workouts: cardioWorkoutTiles([], r, today), body })),
+    figures: perRange(ranges, (r) => ({ workouts: cardioWorkoutTiles([], r, today) })),
     filter: { types: [], type: null },
     ...over,
   };
@@ -572,7 +572,6 @@ test("the Cardio strip and the heart rate zones show the chosen range's own figu
     cardioAnswer({
       figures: perRange(ranges, ({ id }) => ({
         workouts: [{ ...RESTING, id: 'workouts', label: 'Workouts', unit: 'count', value: values[id] }],
-        body: [{ ...RESTING, value: values[id] + 40 }],
       })),
       heartRateZones: perRange(ranges, ({ id }) => ({ zones: [], noHeartRateS: values[id] * 60, totalS: values[id] * 60 })),
     }),
@@ -580,28 +579,34 @@ test("the Cardio strip and the heart rate zones show the chosen range's own figu
   for (const { id } of RANGES) {
     const html = render(client, <PageView id="cardio" range={id} cardioType={null} strengthRegion={null} report={() => {}} />);
     const strip = html.slice(html.indexOf('cardio-strip'), html.indexOf('</section>'));
-    expect([...strip.matchAll(/class="kpi-value">(\d+)/g)].map((v) => Number(v[1]))).toEqual([values[id], values[id] + 40]);
+    expect([...strip.matchAll(/class="kpi-value">(\d+)/g)].map((v) => Number(v[1]))).toEqual([values[id]]);
     expect(html).toContain(`${values[id]} min of ${values[id]} min without heart rate`);
   }
 });
 
-test('while a type is chosen, the body figures and the body signals say they are not filtered by it', () => {
+test('resting heart rate shows once, in the body signals, which say while a type is chosen that it does not narrow them', () => {
+  const restingHeartRate = { values: [{ day: '2026-12-27', source: 'oura' as const, value: 52 }], sources: ['oura' as const] };
   const client = createQueryClient();
   client.setQueryData(queries.settings.queryKey, settings);
-  client.setQueryData(queries.cardioSignals.queryKey, SIGNALS);
-  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES, type: null } }, [RESTING]));
-  const all = render(client, <PageView id="cardio" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
+  client.setQueryData(queries.cardioSignals.queryKey, cardioSignalFigures({ restingHeartRate, hrv, vo2Max: null }, '2026-12-27'));
+  const page = (type: CardioPage['filter']['type']) => {
+    // The page reads which type applied from the server's answer.
+    client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES, type } }));
+    return render(client, <PageView id="cardio" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
+  };
+  const [all, runs] = [page(null), page('run')];
   expect(all).toContain('<h2 class="label">Last 90 days</h2>');
-  expect(all).toContain('<h3 class="label">Resting heart rate</h3>');
   expect(all).not.toContain('Not filtered by type');
-
-  // The page reads which type applied from the server's answer.
-  client.setQueryData(queries.cardio(null).queryKey, cardioAnswer({ filter: { types: TYPES, type: 'run' } }, [RESTING]));
-  const runs = render(client, <PageView id="cardio" range="90d" cardioType={null} strengthRegion={null} report={() => {}} />);
   expect(runs).toContain('<h2 class="label">Last 90 days · Run</h2>');
-  expect(runs.match(/Not filtered by type/g)).toHaveLength(2);
-  expect(runs).toMatch(/<h2 class="label">Body<\/h2><p class="tag">Not filtered by type<\/p>/);
+  expect(runs.match(/Not filtered by type/g)).toHaveLength(1);
   expect(runs).toMatch(/aria-label="Body signals">.*Not filtered by type/);
+  for (const html of [all, runs]) {
+    const strip = html.slice(html.indexOf('cardio-strip'), html.indexOf('</section>'));
+    expect(strip).toContain('Workouts');
+    for (const absent of ['Resting heart rate', '>Body<']) expect(strip).not.toContain(absent);
+    expect(html.match(/<h3 class="label">Resting heart rate<\/h3>/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-label="Body signals">.*<h3 class="label">Resting heart rate<\/h3>/);
+  }
 });
 
 test('the Cardio page shows distance in the units of the settings', () => {

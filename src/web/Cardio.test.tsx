@@ -246,7 +246,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     const zones = text(renderToString(<HeartRateZonesCard data={data} range="30d" />));
     const minutes = connected.length * 3 * 20;
     expect(zones).toContain(connected.length === 0 ? 'No cardio workouts in the last 30 days' : `${minutes} min of ${minutes} min without heart rate`);
-    // The strip: a family to filter by per connected source whose kind is in one, offered once there are two; its workout count; no body figure without one reported.
+    // The strip: a family to filter by per connected source whose kind is in one, offered once there are two; its workout count; no body figure, which the body signals hold.
     const families = FAMILY_ORDER.filter((f) => connected.some((c) => KIND[c].family === f));
     expect(data.filter.types.map((t) => t.key)).toEqual(families);
     expect(data.figures['30d'].workouts.find((t) => t.id === 'workouts')?.value).toBe(connected.length === 0 ? null : connected.length * 3);

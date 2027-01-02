@@ -1,10 +1,12 @@
 import type { CardioSignal, CardioSignals } from '../server/analytics/cardio';
 import { type CardRange, inRange, type RangeId } from '../server/analytics/ranges';
 import { seriesTone } from './chart';
-import { NOT_FILTERED } from './CardioStrip';
 import { changeSuffix } from './DateFilter';
 import { changeTone, formatChange } from './KpiBar';
 import { TrendChart } from './TrendChart';
+
+/** The tag on what the type filter does not narrow, shown while a type is chosen. */
+const NOT_FILTERED = 'Not filtered by type';
 
 const whole = (n: number) => String(Math.round(n));
 

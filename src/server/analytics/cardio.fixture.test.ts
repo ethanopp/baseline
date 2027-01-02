@@ -25,7 +25,6 @@ test('the fit fixture fills every card of the Cardio page, with types to filter 
     { key: 'bike', label: 'Ride' },
   ]);
   expect(page.figures['30d'].workouts.every((t) => t.value !== null && t.change !== null)).toBe(true);
-  expect(page.figures['30d'].body.map((t) => t.id)).toEqual(['restingHeartRate']);
   expect(page.lines['90d'].perBeat.length).toBeGreaterThanOrEqual(2);
   expect(page.effort?.weeks.length).toBeGreaterThanOrEqual(12);
   // Two real lines: last year's is under way by March, not flat until the fixture starts.
