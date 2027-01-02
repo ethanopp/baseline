@@ -396,7 +396,7 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 **Strength: an All / Upper / Lower / Core filter for the whole page**
 
 - [ ] Beside the date filter, All / Upper / Lower / Core buttons, as on Cardio, narrow every figure on the Strength page: sessions, training time, volume, muscle rows and percentages, the movements list and the selected movement.
-- [ ] Upper is chest, back, shoulders, biceps and triceps; lower is glutes, quads, hamstrings and calves; core is abs and obliques. A movement belongs to the region of its first listed muscle.
+- [ ] Upper is chest, back, shoulders, biceps, triceps and forearms; lower is glutes, quads, hamstrings and calves; core is abs and obliques. A movement belongs to the region of its first listed muscle.
 - [ ] The strength score card keeps all four lines and figures whatever is chosen; its line pills are removed.
 
 **Modals: wider, scroll inside, close on a click outside**
@@ -451,14 +451,14 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 - [ ] Settings fits one screen with no scroll down at 1440x900 and 2000x1650, and is as wide as the window less its padding, as every other page is.
 - [ ] Its cards are consolidated where they can share one, and every button is the same height; a form's buttons sit side by side (Save beside Clear), and each value shows once (the birthday is not repeated).
 
-### Forearms are not a tracked muscle (before Phase 8)
+### Forearms are off the muscle load card (before Phase 8)
 
-Owner's request, 2027-01-01. Tonal's muscle readiness tracks eleven muscles and no forearms, so Baseline tracks the same eleven. Where this differs from an earlier line, this section wins.
+Owner's decision, 2027-01-02, replacing the one of 2027-01-01 that removed forearms everywhere. Tonal's fatigue chart shows eleven muscles and no forearms, but its movement library tags forearms (13 movements, checked on the owner's data), so only the muscle load card drops them. Where this differs from an earlier line, this section wins.
 
-- [ ] The muscles are Tonal's eleven: Chest, Shoulders, Back, Biceps, Triceps, Abs, Obliques, Quads, Glutes, Hamstrings, Calves. Forearms is no longer one of them, anywhere: the muscle map and its Fresh, Recovering and Fatigued tags, Strength's muscle rows and filter, Movements' muscle filter, the muscle names setting and its figure.
-- [ ] A source's forearm name (Peloton's "forearms", a movement's muscle group) counts toward no muscle, as an ignored name does: in a class's shares its time goes to the class's other muscles. Title words lose it too: arms are biceps and triceps, upper body and pull no longer include it, and jumping rope is calves, quads and shoulders.
-- [ ] The body figure still draws the forearms, in the plain body colour, never shaded by a level, and choosing them does nothing.
-- [ ] Stored data is not changed; only how it is read.
+- [ ] Forearms stays a muscle everywhere it is today (Strength's muscle rows and filter, Movements' muscle filter, the muscle names setting, class shares, title words, movements), except on the muscle load card.
+- [ ] The muscle load card (the body figure with its Fresh, Recovering and Fatigued tags), wherever it appears, shows Tonal's eleven: no forearm score, estimate or tag.
+- [ ] On that card the body figure still draws the forearms, in the plain body colour, never shaded by a level, and choosing them does nothing.
+- [ ] Stored data is not changed and no name is read differently.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
