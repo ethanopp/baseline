@@ -458,7 +458,7 @@ One record is kept: an original before an imported copy, then the one with more 
 When two sources record the same session, Baseline merges them into one workout, so nothing is counted twice. Records from different sources merge when either is true:
 
 - They overlap by at least **half of the shorter one** and are the same type of workout. For the type Other, the activity's name must match too.
-- One is an imported copy, and both the starts and the ends are within **5 seconds**. The type does not matter then.
+- One is an imported copy, the starts are within **5 seconds**, and they overlap by at least half of the shorter one. The type and the end do not matter then; the original still names the workout and gives its type.
 
 A merged workout never holds two records from one source. Sessions done back to back do not overlap, so they stay apart.
 

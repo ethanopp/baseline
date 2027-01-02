@@ -219,21 +219,15 @@ const sameKind = (a: MergeRecord, b: MergeRecord) =>
 
 /**
  * Whether two records from different sources are one session: they overlap by at least
- * MERGE_RULES.minOverlapOfShorter of the shorter one and are the same kind of activity, or one is
- * an imported copy whose start and end each fall within MERGE_RULES.importedMatchS of the other's.
- * Two records of one source are never two members of one workout: copies of one session are
- * already folded into one record by `sessionRecords`.
+ * MERGE_RULES.minOverlapOfShorter of the shorter one, and either are the same kind of activity or
+ * one is an imported copy whose start is within MERGE_RULES.importedMatchS of the other's, whatever
+ * the types or ends. Two records of one source are never two members of one workout: copies of one
+ * session are already folded into one record by `sessionRecords`.
  */
 export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
-  if (a.source === b.source) return false;
-  const [aStart, aEnd, bStart, bEnd] = [ms(a.started_at), ms(a.ended_at), ms(b.started_at), ms(b.ended_at)];
-  const tolerance = MERGE_RULES.importedMatchS * 1000;
-  if ((isImported(a) || isImported(b)) && Math.abs(aStart - bStart) <= tolerance && Math.abs(aEnd - bEnd) <= tolerance) {
-    return true;
-  }
-  const overlap = Math.min(aEnd, bEnd) - Math.max(aStart, bStart);
-  const shorter = Math.min(aEnd - aStart, bEnd - bStart);
-  return overlap > 0 && overlap >= MERGE_RULES.minOverlapOfShorter * shorter && sameKind(a, b);
+  if (a.source === b.source || halfOverlap(a, b) === 0) return false;
+  if (sameKind(a, b)) return true;
+  return (isImported(a) || isImported(b)) && Math.abs(ms(a.started_at) - ms(b.started_at)) <= MERGE_RULES.importedMatchS * 1000;
 }
 
 /**
@@ -313,13 +307,12 @@ export function mergeWorkouts(
     else placed.set(group, [...(placed.get(group) ?? []), r]);
   }
 
-  const reach = MERGE_RULES.importedMatchS * 1000;
   const groups: MergeRecord[][] = [...placed.values()];
-  // Workouts a later record can still join: one ending before its start, less the import
-  // tolerance, can match nothing that starts later.
+  // Workouts a later record can still join: a match needs an overlap, so one ending at or before
+  // its start can match nothing that starts later.
   let open: { members: MergeRecord[]; end: number }[] = [];
   for (const r of unplaced) {
-    open = open.filter((g) => g.end >= ms(r.started_at) - reach);
+    open = open.filter((g) => g.end > ms(r.started_at));
     const joined = open.find((g) => g.members.every((m) => m.source !== r.source) && g.members.some((m) => sameSession(m, r)));
     if (joined) {
       joined.members.push(r);
