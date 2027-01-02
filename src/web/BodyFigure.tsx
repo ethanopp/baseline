@@ -106,8 +106,8 @@ export type FigureMuscle = { id: MuscleId; label: string; className?: string };
 
 /**
  * One view of the body: what is not a muscle, and any muscle not given, in grey, then each given muscle that has a shape on
- * this view as a group chosen by click or by Enter or Space, its label shown on hover. `targetProps` lets a screen make each
- * muscle a drop target.
+ * this view as a group chosen by click or by Enter or Space, its label its accessible name; nothing shows on hover.
+ * `targetProps` lets a screen make each muscle a drop target.
  */
 export function BodyFigure({
   view,
@@ -162,7 +162,6 @@ export function BodyFigure({
             onKeyDown={onKey(m.id)}
             {...targetProps?.(m.id)}
           >
-            <title>{m.label}</title>
             <Paths shape={shape} />
           </g>
         );
