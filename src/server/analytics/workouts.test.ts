@@ -7,7 +7,7 @@ import { type WorkoutSummary, localDate, openDb, placeWorkouts, upsertRaw, upser
 import { writeSettings } from '../settings';
 import { SOURCES, type SourceId } from '../sources';
 import { WORKOUT_TYPES, type WorkoutType } from '../workout-types';
-import { cardioPage } from './cardio';
+import { cardioEffort, cardioPage } from './cardio';
 import { EFFORT } from './cardio-effort';
 import { NOW as SESSIONS_NOW, seedMergeSessions } from './merge.fixture';
 import { DEFAULT_RANGE, type RangeId, RANGES } from './ranges';
@@ -265,9 +265,24 @@ describe("a workout's sheet, split and merge", () => {
     const effort = (id: string) => workoutDetail(db, ALL, id)?.effort;
     // A lift without heart rate is estimated from its 45 minutes.
     expect(effort('tonal:s2')).toEqual({ value: EFFORT.strengthEstimate.perMinute * 45 + EFFORT.strengthEstimate.plus, estimated: true });
-    // The run has no samples, so Peloton's stored 50 does not score it; nor does a workout of another type.
-    expect(effort('oura:s1')).toBeNull();
+    // The run has no samples, so Peloton's stored 50 does not score it: it is estimated as a 30-minute
+    // run with no Oura intensity (moderate). A workout of another type is not scored.
+    expect(effort('oura:s1')).toEqual({ value: EFFORT.cardioEstimate.running.moderate, estimated: true });
     expect(effort('oura:s3')).toBeNull();
+  });
+
+  test("a cardio workout without heart rate is estimated from Oura's intensity, as on the cardio effort chart", () => {
+    const db = tempDb();
+    const connected: SourceId[] = ['oura', 'peloton'];
+    workout(db, 'oura', 1, { workoutType: 'cardio', kind: 'walking', intensity: 'easy', durationS: 3600 });
+    // A Peloton workout on another day, so workouts can merge and the walk has a sheet.
+    workout(db, 'peloton', 20);
+    const effort = workoutDetail(db, connected, 'oura:oura-1')?.effort;
+    // A 60-minute easy walk: 11 × (60 ÷ 30) ^ 0.77.
+    expect(effort?.estimated).toBe(true);
+    expect(effort?.value).toBeCloseTo(EFFORT.cardioEstimate.walking.easy * 2 ** EFFORT.cardioEstimate.power, 10);
+    const week = cardioEffort(db, connected, NOW)?.weeks.find((w) => w.workouts.some((x) => x.id === 'oura:oura-1'));
+    expect(week?.effort).toBe(effort?.value);
   });
 
   test("a workout without heart rate takes Oura's all-day samples over its time for its effort and zones", () => {
@@ -279,7 +294,7 @@ describe("a workout's sheet, split and merge", () => {
     // A made-up sample every 5 s over the run's 30 minutes, at HRR 0.7 against resting 60 and max 200.
     const samples = Array.from({ length: 360 }, (_, i) => ({ bpm: 158, timestamp: new Date(start + i * 5000).toISOString() }));
     upsertRaw(db, { source: 'oura', kind: 'heartrate_day', vendorId: new Date(start).toISOString().slice(0, 10), payload: samples, fetchedAt: NOW });
-    expect(run).toMatchObject({ effort: null, zones: null });
+    expect(run).toMatchObject({ effort: { value: EFFORT.cardioEstimate.running.moderate, estimated: true }, zones: null });
     const filled = workoutDetail(db, ALL, 'oura:s1');
     // 158 of 200 bpm is zone 3 (140–159 bpm).
     expect(filled?.zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 0, 1800, 0, 0]);
@@ -462,16 +477,16 @@ describe("a workout's heart rate zones", () => {
     expect(seconds(db, ['oura'], 'oura:oura-1')).toEqual([0, 0, 0, 0, 1800, 0]);
   });
 
-  test("a ride two sources recorded has one zones figure, from the heart-rate measure's source, equal to the Cardio page's card", () => {
+  test("a ride two sources recorded has one zones figure, from the member whose samples cover most of it, equal to the Cardio page's card", () => {
     const db = tempDb();
     const connected: SourceId[] = ['oura', 'peloton'];
     writeSettings(db, { maxHeartRate: { kind: 'max', bpm: 200 } });
     workout(db, 'peloton', 1, { workoutType: 'cardio', kind: 'cycling', avgHr: 180, hrSeries: steady(180) });
-    // Twenty of its thirty minutes covered.
+    // Twenty of its thirty minutes covered: Oura ranks first for heart rate, but Peloton covers more.
     workout(db, 'oura', 1, { workoutType: 'cardio', kind: 'cycling', avgHr: 160, hrSeries: steady(160).slice(0, 20) });
     const zones = workoutDetail(db, connected, 'oura:oura-1')?.zones;
-    expect(zones).toMatchObject({ noHeartRateS: 600, totalS: 1800 });
-    expect(zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 0, 0, 1200, 0]);
+    expect(zones).toMatchObject({ noHeartRateS: 0, totalS: 1800 });
+    expect(zones?.zones?.map((z) => z.seconds)).toEqual([0, 0, 0, 0, 0, 1800]);
     expect(zones).toEqual(cardioPage(db, connected, NOW).heartRateZones['30d']);
   });
 

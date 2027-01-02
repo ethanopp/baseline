@@ -42,6 +42,7 @@ const row = (source: SourceId, daysAgo: number, extra: Partial<CardioRow> = {}):
   workoutType: 'cardio',
   name: null,
   kind: 'cycling',
+  intensity: null,
   durationS: 1800,
   distanceM: null,
   avgHr: null,

@@ -481,6 +481,16 @@ Owner's decision, 2027-01-02: the tags already say each muscle's level. This car
 
 - [ ] On the muscle load card, the body figure shows no hover tooltip, and no readiness score or set count appears anywhere on the card, in its screen-reader labels included. A muscle's label is its name and level. Clicking or tapping a muscle or tag still opens its workouts.
 
+### Two rules for changes (before Phase 8)
+
+Owner's decision, 2027-01-02. Where this differs from an earlier line, this section wins.
+
+- [ ] Totals and averages (workouts, training time, volume, distance, output, average heart rate, muscle rows) change against the period of the same length just before.
+- [ ] Measurements (scores, weight and body composition, resting heart rate, HRV, one-rep max and heaviest set) change from where they stood when the range began: the last reading before it, else the first in it.
+- [ ] A new figure follows one of these two rules. The fitness trend and distance this year charts keep their own.
+- [ ] The selected movement's Change on Strength is measured the same way as its list row (the latest value against the last workout before the range, else the first in it), still shown as a weight. The two never disagree.
+- [ ] The Cardio page shows resting heart rate once: the resting heart rate figure in the top strip is removed, and the chart card below, with its change, stays.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.

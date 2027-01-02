@@ -4,14 +4,13 @@ import {
   EFFORT,
   type EffortContext,
   type EffortInput,
-  coverage,
   effortMaxHrOn,
   heartRateScore,
   restingHrOn,
   withSamples,
   workoutEffort,
 } from './cardio-effort';
-import { HR_SAMPLE_MAX_S } from './cardio-zones';
+import { coverage, HR_SAMPLE_MAX_S } from './hr-samples';
 
 /** Made-up samples only: one every `every` seconds over [0, seconds), all at `bpm`. */
 const steady = (seconds: number, every: number, bpm: number): [number, number][] =>
@@ -36,6 +35,8 @@ const workout = (over: Partial<EffortInput> = {}): EffortInput => ({
   startedAt: noon('2026-06-10'),
   durationS: 1800,
   workoutType: 'cardio',
+  kind: 'cycling',
+  intensity: null,
   hrSeries: null,
   ...over,
 });
@@ -94,9 +95,62 @@ describe('workoutEffort', () => {
     expect(r9(workoutEffort(workout({ hrSeries: steady(1800, 5, 158) }), ctx()))).toEqual(r9({ value: byHand(30, 0.7), estimated: false }));
   });
 
-  test('cardio without heart rate, or without a max heart rate: no score', () => {
-    expect(workoutEffort(workout(), ctx())).toBeNull();
-    expect(workoutEffort(workout({ hrSeries: steady(1800, 5, 158) }), ctx({ maxHeartRate: null }))).toBeNull();
+  test('cardio covered by samples for a quarter of its length or more is scored from heart rate', () => {
+    // A sample a minute over the first 15 of 60 minutes: exactly a quarter.
+    const quarter = workout({ durationS: 3600, hrSeries: steady(900, 60, 158) });
+    expect(r9(workoutEffort(quarter, ctx()))).toEqual(r9({ value: byHand(15, 0.7), estimated: false }));
+  });
+
+  test('cardio covered for under a quarter, without samples or without a max heart rate is estimated', () => {
+    // Samples every 12 s to 804 s, the last lasting 60 s: 864 s, 24% of 60 minutes. A 60-minute moderate ride is 20 × 2^0.77.
+    const thin = workout({ durationS: 3600, hrSeries: steady(816, 12, 158) });
+    expect(coverage(thin.hrSeries ?? [], 3600)).toBeCloseTo(0.24, 10);
+    const hour = { value: 20 * 2 ** 0.77, estimated: true };
+    expect(r9(workoutEffort(thin, ctx()))).toEqual(r9(hour));
+    expect(r9(workoutEffort(workout({ durationS: 3600 }), ctx()))).toEqual(r9(hour));
+    const full = workout({ durationS: 3600, hrSeries: steady(3600, 5, 158) });
+    expect(r9(workoutEffort(full, ctx({ maxHeartRate: null })))).toEqual(r9(hour));
+  });
+
+  test('cardio without a duration is not scored', () => {
+    expect(workoutEffort(workout({ durationS: null }), ctx())).toBeNull();
+    expect(workoutEffort(workout({ durationS: null, hrSeries: steady(1800, 5, 158) }), ctx())).toBeNull();
+  });
+
+  test('the estimate by hand: the row for its kind and intensity, times (minutes ÷ 30) ^ 0.77', () => {
+    const est = (over: Partial<EffortInput>) => workoutEffort(workout(over), ctx())?.value;
+    // 60 minutes walking, hard: 52 × 2^0.77 ≈ 88.7.
+    expect(est({ kind: 'walking', intensity: 'hard', durationS: 3600 })).toBeCloseTo(88.7, 1);
+    // 45 minutes cycling, moderate: 20 × 1.5^0.77 ≈ 27.3.
+    expect(est({ kind: 'cycling', intensity: 'moderate', durationS: 2700 })).toBeCloseTo(27.3, 1);
+    // 30 minutes running, easy: 45.
+    expect(est({ kind: 'running', intensity: 'easy', durationS: 1800 })).toBeCloseTo(45, 10);
+  });
+
+  test('running takes the running row; walking, cycling and any other cardio the walking row', () => {
+    const at30 = (kind: string, intensity: 'easy' | 'moderate' | 'hard') => workoutEffort(workout({ kind, intensity }), ctx())?.value;
+    for (const intensity of ['easy', 'moderate', 'hard'] as const) {
+      expect(at30('running', intensity)).toBeCloseTo(EFFORT.cardioEstimate.running[intensity], 10);
+      for (const kind of ['walking', 'cycling', 'rowing']) {
+        expect(at30(kind, intensity)).toBeCloseTo(EFFORT.cardioEstimate.walking[intensity], 10);
+      }
+    }
+    expect([11, 20, 52, 45, 46]).toEqual([
+      EFFORT.cardioEstimate.walking.easy,
+      EFFORT.cardioEstimate.walking.moderate,
+      EFFORT.cardioEstimate.walking.hard,
+      EFFORT.cardioEstimate.running.easy,
+      EFFORT.cardioEstimate.running.moderate,
+    ]);
+  });
+
+  test('no Oura intensity counts as moderate', () => {
+    expect(workoutEffort(workout({ kind: 'running', intensity: null }), ctx())).toEqual({ value: 46, estimated: true });
+    expect(workoutEffort(workout({ kind: 'walking', intensity: null }), ctx())).toEqual({ value: 20, estimated: true });
+  });
+
+  test('a type that is neither cardio nor strength is scored from heart rate only', () => {
+    expect(workoutEffort(workout({ workoutType: 'other' }), ctx())).toBeNull();
   });
 
   test('strength covered by samples for half its length or more is scored from heart rate', () => {

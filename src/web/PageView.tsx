@@ -152,8 +152,11 @@ function BodyView({ range }: { range: RangeId }) {
 /**
  * The Strength page's two rows, each with its own reads, so a failure in one leaves the other: the
  * scores beside the muscles, then the movements with the chosen one's progression, whose own read
- * loads and fails in its place. Without a movement (no Tonal, or no sets yet) there is no second row.
- * Every read but the chosen movement's is narrowed to `region` by the server, the scores excepted.
+ * loads and fails in its place. Without any movement (no Tonal, or no sets yet; the reads for every
+ * region decide it) there is no second row. A region with none keeps the row, and the Movements card
+ * says so.
+ * Every read but the chosen movement's and those every-region ones is narrowed to `region` by the
+ * server, the scores excepted.
  */
 function StrengthPageView({ range, region }: { range: RangeId; region: Region | null }) {
   // The movement the person chose; null until they do.
@@ -161,6 +164,9 @@ function StrengthPageView({ range, region }: { range: RangeId; region: Region | 
   const strength = useQuery(queries.strength(region));
   const movements = useQuery(queries.movements(region));
   const effort = useQuery(queries.effortByMovement(region));
+  // Every region's answers, only to decide whether there is a second row; in All these are the same reads.
+  const everyMovement = useQuery(queries.movements(null));
+  const everyEffort = useQuery(queries.effortByMovement(null));
   const settings = useQuery(queries.settings);
   // The chosen movement's progression; with none chosen, or one outside the region's list, the
   // list's most recently trained one's.
@@ -171,11 +177,12 @@ function StrengthPageView({ range, region }: { range: RangeId; region: Region | 
       <Loaded label="Strength" results={[strength, settings]}>
         {(st, s) => <Strength data={st} units={s.units} range={range} />}
       </Loaded>
-      {!(movements.data?.length === 0 && effort.data === null) && (
+      {!(everyMovement.data?.length === 0 && everyEffort.data === null) && (
         <Loaded label="Movements" results={[movements, effort, settings]}>
           {(list, e, s) => (
             <MovementsRow
               movements={list}
+              region={region}
               progress={progress}
               effort={e}
               range={range}

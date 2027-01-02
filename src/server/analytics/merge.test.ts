@@ -213,6 +213,33 @@ describe('each measure', () => {
   });
 });
 
+describe('the heart-rate series', () => {
+  /** A made-up sample every minute over the first `minutes`, as a stored series. */
+  const every60 = (minutes: number, bpm: number) => JSON.stringify(Array.from({ length: minutes }, (_, i) => [i * 60, bpm]));
+
+  test('comes from the member whose samples cover most of the workout, though another ranks first for heart rate', () => {
+    const peloton = rec('peloton', 'p', 0, 30, { duration_s: 1800, hr_series: every60(30, 150), imported: 0 });
+    const oura = rec('oura', 'o', 0, 30, { duration_s: 1800, hr_series: every60(5, 120), avg_hr: 120 });
+    const [w] = merge([peloton, oura]);
+    expect(w).toMatchObject({ hr_series: every60(30, 150), hr_series_source: 'peloton' });
+    // Average heart rate still follows the heart rate ranking (Oura first by default).
+    expect(w).toMatchObject({ avg_hr: 120, avg_hr_source: 'oura' });
+  });
+
+  test('equal coverage goes to the top-ranked member for heart rate', () => {
+    const peloton = rec('peloton', 'p', 0, 30, { duration_s: 1800, hr_series: every60(10, 150), imported: 0 });
+    const oura = rec('oura', 'o', 0, 30, { duration_s: 1800, hr_series: every60(10, 120) });
+    expect(merge([peloton, oura])[0]).toMatchObject({ hr_series: every60(10, 120), hr_series_source: 'oura' });
+    expect(merge([peloton, oura], { heartRate: ['peloton'] })[0]).toMatchObject({ hr_series_source: 'peloton' });
+  });
+
+  test('an original beats an imported copy that covers more', () => {
+    const copy = rec('peloton', 'p', 0, 30, { duration_s: 1800, hr_series: every60(30, 150), imported: 1 });
+    const oura = rec('oura', 'o', 0, 30, { duration_s: 1800, hr_series: every60(5, 120) });
+    expect(merge([copy, oura], { heartRate: ['peloton'] })[0]).toMatchObject({ hr_series: every60(5, 120), hr_series_source: 'oura' });
+  });
+});
+
 describe("the person's manual merges and splits (placements)", () => {
   const oura = rec('oura', 'o', 0, 30, { avg_hr: 140, duration_s: 1800 });
   const peloton = rec('peloton', 'p', 60, 30, { avg_hr: 150, output: 300, name: 'Tempo Run', imported: 0 });

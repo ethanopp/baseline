@@ -1,6 +1,7 @@
 import { nameKey } from '../muscles';
 import { SOURCES, type SourceId } from '../sources';
 import { type MeasureId, type Overrides, effectiveOrder, resolve } from './measures';
+import { coverage } from './hr-samples';
 import { MERGE_RULES } from './merge-rules';
 
 /**
@@ -22,7 +23,11 @@ export type MergeRecord = {
   [column: string]: unknown;
 };
 
-/** Each column a merged workout resolves from its members, by the ranking of the measure it belongs to. */
+/**
+ * Each column a merged workout resolves from its members, by the ranking of the measure it belongs
+ * to. hr_series is the exception: it comes from the member whose samples cover most of the workout
+ * (`fullestSeries`), originals first, and the heart rate ranking only breaks ties.
+ */
 export const RESOLVED = {
   avg_hr: 'heartRate',
   max_hr: 'heartRate',
@@ -216,6 +221,22 @@ export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
 }
 
 /**
+ * Of `ranked` (members in heart rate order, originals first), the one whose heart-rate samples
+ * cover the largest share of a `durationS`-long workout (`coverage`), originals still first and the
+ * order breaking ties; null when fewer than two have samples, so the ranked choice stands. Only
+ * then are the series parsed: this runs over all history on every read.
+ */
+function fullestSeries(ranked: readonly MergeRecord[], durationS: number | null): MergeRecord | null {
+  const withSeries = ranked.filter((m) => typeof m.hr_series === 'string');
+  if (withSeries.length < 2) return null;
+  const covered = withSeries
+    .map((m) => ({ m, share: coverage(JSON.parse(m.hr_series as string) as [number, number][], durationS ?? ranS(m)) }))
+    .filter((c) => c.share > 0);
+  covered.sort((a, b) => Number(isImported(a.m)) - Number(isImported(b.m)) || b.share - a.share);
+  return covered[0]?.m ?? null;
+}
+
+/**
  * The connected sources' workout records as real-world workouts, oldest first. Nothing it decides
  * is stored: this runs on read, from the stored records, the person's manual choices, the current
  * ranks and the minimum workout length, so a ranking change, a manual choice or a new minimum
@@ -231,7 +252,9 @@ export function sameSession(a: MergeRecord, b: MergeRecord): boolean {
  * per source, and a record joins only through a record it matches itself.
  *
  * Per measure, members rank by the measure's order (`effectiveOrder`: the person's override, then
- * the shipped default), except that an imported copy always ranks below every original. The lead,
+ * the shipped default), except that an imported copy always ranks below every original. The
+ * heart-rate series is the exception: it comes from the member whose samples cover most of the
+ * workout (`fullestSeries`), originals first, and the heart rate ranking breaks ties. The lead,
  * whose identity (source, times, kind, name, muscles, excluded) the workout takes, is the best by
  * the Workout name measure, its own row in Measure sources: with shipped defaults Tonal, then
  * Peloton's own recordings, then Oura and the rest, then imported copies, whatever the figures'
@@ -303,6 +326,11 @@ export function mergeWorkouts(
       );
       out[column] = won?.value ?? null;
       out[`${column}_source`] = won?.source ?? null;
+    }
+    const fullest = fullestSeries(ranked(members, RESOLVED.hr_series), typeof out.duration_s === 'number' ? out.duration_s : null);
+    if (fullest) {
+      out.hr_series = fullest.hr_series;
+      out.hr_series_source = fullest.source;
     }
     return out as MergedWorkout;
   });
