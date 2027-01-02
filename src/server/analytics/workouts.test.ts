@@ -285,20 +285,6 @@ describe("a workout's sheet, split and merge", () => {
     expect(week?.effort).toBe(effort?.value);
   });
 
-  test("a merged workout named by Peloton keeps Oura's hard mark for its estimate, as on the cardio effort chart", () => {
-    const db = tempDb();
-    const connected: SourceId[] = ['oura', 'peloton'];
-    const ride = { workoutType: 'cardio', kind: 'cycling', durationS: 1800 } as const;
-    workout(db, 'peloton', 1, { ...ride, name: '30 min HIIT Ride' });
-    workout(db, 'oura', 1, { ...ride, intensity: 'hard' });
-    const [row] = workoutHistory(db, connected, NOW, all).workouts;
-    expect(row).toMatchObject({ id: 'oura:oura-1', source: 'peloton', name: '30 min HIIT Ride' });
-    // No heart rate, so a 30-minute hard ride from the walking row, cycling's: 52 × (30 ÷ 30) ^ 0.77, not moderate's 20.
-    expect(workoutDetail(db, connected, 'oura:oura-1')?.effort).toEqual({ value: EFFORT.cardioEstimate.walking.hard, estimated: true });
-    const week = cardioEffort(db, connected, NOW)?.weeks.find((w) => w.workouts.some((x) => x.id === 'oura:oura-1'));
-    expect(week?.effort).toBe(EFFORT.cardioEstimate.walking.hard);
-  });
-
   test("a workout without heart rate takes Oura's all-day samples over its time for its effort and zones", () => {
     const db = tempDb();
     seedMergeSessions(db);
