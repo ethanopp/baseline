@@ -72,7 +72,7 @@ export type ScoreTile = {
 };
 
 export type StrengthPage = {
-  /** The body region the totals, muscles and movements are narrowed to; null for every region. The scores never are. */
+  /** The body region the totals, muscles, movements and scores are narrowed to; null for every region. */
   region: Region | null;
   /** The range choices, each with its server-local first day (null for all time). */
   ranges: CardRange[];
@@ -84,7 +84,7 @@ export type StrengthPage = {
   scores: {
     /** Every day with a reading, oldest first. */
     history: ScorePoint[];
-    /** One per series with any reading. */
+    /** One per series with any reading; only the region's under a region. */
     tiles: ScoreTile[];
   } | null;
 };
@@ -339,8 +339,16 @@ function muscles(
   });
 }
 
-/** The score history and tiles; null unless SCORE_SOURCE is connected and has a score. */
-function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPage['ranges']): StrengthPage['scores'] {
+/**
+ * The score history and tiles, only `region`'s tile under a region; null unless SCORE_SOURCE is
+ * connected and has a score.
+ */
+function scores(
+  db: Database,
+  connected: readonly SourceId[],
+  ranges: StrengthPage['ranges'],
+  region: Region | null,
+): StrengthPage['scores'] {
   if (!connected.includes(SCORE_SOURCE)) return null;
   const history = db
     .query<ScorePoint, [string]>(
@@ -352,6 +360,7 @@ function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPa
     .all(SCORE_SOURCE);
   if (history.length === 0) return null;
   const tiles = REGIONS.flatMap((r): ScoreTile[] => {
+    if (region !== null && r.id !== region) return [];
     const readings = history.flatMap((p) => {
       const value = p[r.id];
       return value === null ? [] : [{ day: p.day, value }];
@@ -366,7 +375,7 @@ function scores(db: Database, connected: readonly SourceId[], ranges: StrengthPa
  * The Strength page's scores, totals and muscles from stored data: every connected source's strength
  * workouts, with the time and volume each muscle got, and, with SCORE_SOURCE connected, its strength
  * scores. Every range's figures come at once. `region` (a `?region=` value, `bodyRegion`) narrows
- * the totals and muscles, never the scores. The page's movements are movements.ts'.
+ * the totals, muscles and scores. The page's movements are movements.ts'.
  */
 export function strengthPage(db: Database, connected: readonly SourceId[], now: Date, region: string | null = null): StrengthPage {
   const today = localDate(now);
@@ -379,6 +388,6 @@ export function strengthPage(db: Database, connected: readonly SourceId[], now: 
     ranges,
     training: workouts.length === 0 ? null : training(narrowed(entries, applied), ranges, today),
     muscles: muscles(entries, applied, ranges, today),
-    scores: scores(db, connected, ranges),
+    scores: scores(db, connected, ranges, applied),
   };
 }

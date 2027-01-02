@@ -195,10 +195,12 @@ describe('Strength', () => {
     expect(text(section(render(db, ['tonal'], { range }), 'Strength score'))).toContain(`Overall 480 ▲ 20% ${over}`);
   });
 
-  test('one progress chart: a coloured line per score, all four whatever the region, no pills and no region charts', () => {
+  test('one progress chart: a coloured line per score, no pills and no region charts; a region leaves only its own', () => {
     const db = tempDb();
     tonal(db);
-    const lines = (html: string) => [...html.matchAll(/<g class="(tone-\d)"><path class="line"/g)].map(([, tone]) => tone);
+    // A lone line has its soft fill (an area path) before it.
+    const lines = (html: string) =>
+      [...html.matchAll(/<g class="(tone-\d)">(?:<defs>.*?<\/defs><path class="area"[^>]*><\/path>)?<path class="line"/g)].map(([, tone]) => tone);
     const figures = (html: string) => [...html.matchAll(/<p class="kpi-value">(.*?)<\/p>/g)].map((m) => m[1]);
     const all = render(db, ['tonal'], { range: 'all' });
     const card = section(all, 'Strength score');
@@ -207,10 +209,15 @@ describe('Strength', () => {
     expect(card).toContain('Overall, Upper body, Lower body, Core');
     expect(all.match(/<svg[^>]* class="trend-chart"/g)).toHaveLength(1);
     for (const label of ['Upper body score', 'Lower body score', 'Core score']) expect(all).not.toContain(`aria-label="${label}"`);
-    for (const region of ['upper', 'lower', 'core']) {
+    const names = ['Upper body', 'Lower body', 'Core'];
+    for (const [region, tone, name] of [['upper', 'tone-2', 'Upper body'], ['lower', 'tone-3', 'Lower body'], ['core', 'tone-4', 'Core']]) {
       const narrowed = section(render(db, ['tonal'], { range: 'all', region }), 'Strength score');
-      expect(narrowed).toBe(card);
-      expect(figures(narrowed)).toHaveLength(4);
+      expect(lines(narrowed)).toEqual([tone]);
+      expect(figures(narrowed)).toHaveLength(1);
+      expect(narrowed).toContain(`Strength scores over all time: ${name}"`);
+      const tiles = [...narrowed.matchAll(/<h3 class="label">(.*?)<\/h3>/g)].map((m) => m[1]);
+      expect(tiles).toEqual([name]);
+      for (const other of names.filter((n) => n !== name)) expect(tiles).not.toContain(other);
     }
   });
 

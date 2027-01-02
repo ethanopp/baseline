@@ -218,7 +218,7 @@ A workout without Oura's mark counts as moderate. Running is any activity the [a
 
 ### Region filter
 
-All, Upper, Lower and Core narrow every figure on the page except the strength scores.
+All, Upper, Lower and Core narrow every figure on the page.
 
 | Region | Muscles |
 | --- | --- |
@@ -232,7 +232,7 @@ All, Upper, Lower and Core narrow every figure on the page except the strength s
 - **Muscle rows** show only the region's muscles. Their figures are the same as under All, credited [as usual](#muscles). Their percent is of the time in the rows shown. Rows under a source's own name show only under All.
 - **The changes and the marks** use the period before, narrowed the same way.
 - **The movement list and its effort** show only the region's movements. If the selected movement is not in the region, the region's most recently trained movement is selected instead.
-- **Strength scores** are never narrowed. All four lines and figures stay.
+- **Strength scores** show only the region's score, its figure and line (Upper → upper body, Lower → lower body, Core → core). All shows all four.
 
 A made-up example: one workout has a 40-second set of a movement that lists chest, then triceps, and a 30-second set of a movement that lists glutes, then back. Under Upper, training time is 40 seconds. Back's half credit from the second movement does not count toward it. The Back row still shows 15 seconds under Upper, and Upper's percent is of 75 seconds (chest 40, triceps 20, back 15). Under Lower, training time is 30 seconds, and only Glutes has time.
 

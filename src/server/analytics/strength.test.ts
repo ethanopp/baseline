@@ -412,12 +412,19 @@ describe('region filter', () => {
     expect(totals(page(db, 'upper'), '30d')).toEqual([null, null, null]);
   });
 
-  test('the scores never narrow, and any other value is every region', () => {
+  test("under a region the scores are that region's one tile; any other value is every region", () => {
     const db = tempDb();
     scoreHistory(db);
+    upsertDailyScores(db, { source: 'tonal', day: dayAgo(5), strengthLower: 300, strengthCore: 200 });
     example(db);
     const all = page(db, null);
-    for (const region of ['upper', 'lower', 'core']) expect(page(db, region).scores).toEqual(all.scores);
+    expect(all.scores?.tiles.map((t) => t.region)).toEqual(['overall', 'upper', 'lower', 'core']);
+    for (const region of ['upper', 'lower', 'core'] as const) {
+      const scores = page(db, region).scores;
+      expect(scores?.tiles.map((t) => t.region)).toEqual([region]);
+      expect(scores?.tiles[0]).toEqual(all.scores?.tiles.find((t) => t.region === region));
+      expect(scores?.history).toEqual(all.scores?.history);
+    }
     expect(all.region).toBeNull();
     expect(page(db, 'bogus')).toEqual(all);
   });

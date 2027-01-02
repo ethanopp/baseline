@@ -142,7 +142,7 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
   app.get('/api/cardio-signals', (c) => c.json(cardioSignals(db, connectedIds(), ctx.now())));
   app.get('/api/activity', (c) => c.json(activity(db, connectedIds(), ctx.now())));
   // The Strength page: every range's figures at once, from stored data only, narrowed to `?region=`
-  // (upper, lower or core) when it is one; any other value is every region. The scores never narrow.
+  // (upper, lower or core) when it is one; any other value is every region.
   app.get('/api/strength', (c) => c.json(strengthPage(db, connectedIds(), ctx.now(), c.req.query('region') ?? null)));
   // The Body page: weight, body fat, muscle mass and bone mass trends, resolved per day through the ranking.
   app.get('/api/body', (c) => c.json(bodyPage(db, connectedIds(), ctx.now())));

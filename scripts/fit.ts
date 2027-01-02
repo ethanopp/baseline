@@ -25,7 +25,8 @@
 // movement by press or by Enter does not bring its row, name and whole chart on screen, chart under
 // row, or loses the effort filter or the focus, or when loading Strength scrolls the page; when, at
 // 1440x900, 2000x1650 or 390x844, a Strength region does not leave only its muscles' rows, makes the
-// page scroll down (on a computer) or sideways, or changes the score card's four figures and lines; when, at
+// page scroll down (on a computer) or sideways, or leaves the score card other than the region's one figure
+// and line (four under All); when, at
 // 1440x900, 2000x1650 or 390x844, the chosen movement's card is not titled "<movement> One Rep Max"
 // (or "Heaviest"), its effort bar has no segment, a cut-off label or a segment for an empty zone, or a
 // movement dropdown is not the search box's height, border and corners; when an old
@@ -989,7 +990,7 @@ async function main(): Promise<number> {
   }
 
   // Strength's region filter: each region leaves only its muscles' rows and still fits, and the score
-  // card keeps its four figures and lines.
+  // card keeps only the region's figure and line (all four under All).
   for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
     const size = `${width}x${height}`;
     await open('strength', width, height, mobile);
@@ -1008,7 +1009,10 @@ async function main(): Promise<number> {
         };
       })()`);
       lines.push(`${''.padEnd(30)} ${muscles} muscle rows, ${r.movements} movements, score card ${r.figures} figures and ${r.lines} lines`);
-      if (r.figures !== 4 || r.lines !== 4) failures.push(`${name}: the score card has ${r.figures} figures and ${r.lines} lines, not 4 and 4`);
+      const scores = region === 'All' ? 4 : 1;
+      if (r.figures !== scores || r.lines !== scores) {
+        failures.push(`${name}: the score card has ${r.figures} figures and ${r.lines} lines, not ${scores} and ${scores}`);
+      }
     }
   }
 

@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useRef, useState } from 'react';
 import type { KpiTile } from '../server/analytics/overview';
 import { type CardRange, inRange, type RangeId } from '../server/analytics/ranges';
-import type { MuscleRow, RegionId, ScorePoint, StrengthPage } from '../server/analytics/strength';
+import { type MuscleRow, REGIONS, type RegionId, type ScorePoint, type StrengthPage } from '../server/analytics/strength';
 import type { Units } from '../server/settings';
 import { ChartTip, type TipPoint, tipLabel, useAnchoredTip } from './ChartTip';
 import { changeSuffix, periodLabel } from './DateFilter';
@@ -212,7 +212,7 @@ function readings(history: ScorePoint[], series: RegionId, range: CardRange) {
 
 /**
  * The Strength page's top row: when the server sends scores, one card with the score tiles over the
- * progress chart, a line per score, always all of them (the region filter never narrows the scores);
+ * progress chart, a line per score the region leaves (all four under All, the region's one otherwise);
  * beside it the Muscles card, always. The page's range governs every ranged figure of both. Every number
  * comes from the server. The movements row below is PageView's.
  */
@@ -221,11 +221,12 @@ export function Strength({ data, units, range: rangeId }: { data: StrengthPage; 
   if (!range) return null;
   const scores = data.scores;
   // The one list that gives each score its line, colour and value; the tiles and the chart both read it.
+  // A score's colour is its place in REGIONS, so a region's lone line keeps the colour it has under All.
   const lines =
-    scores?.tiles.map((t, i) => ({
+    scores?.tiles.map((t) => ({
       key: t.region,
       label: t.label,
-      tone: seriesTone(i),
+      tone: seriesTone(REGIONS.findIndex((r) => r.id === t.region)),
       points: readings(scores.history, t.region, range),
       change: t.change[range.id],
     })) ?? [];
