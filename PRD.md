@@ -475,6 +475,12 @@ Owner's decision, 2027-01-02. The Tonal app showed a muscle as recovering that B
 
 - [ ] A Tonal readiness score of 30 or less is fatigued, 31 to 70 recovering, above 70 fresh. Tonal publishes no cut-offs: these are a draft kept in one place, retuned whenever the owner's Tonal app disagrees.
 
+### Muscle load card shows no figures (before Phase 8)
+
+Owner's decision, 2027-01-02: the tags already say each muscle's level. This card is an exception to the rule that charts show their values on hover. Where this differs from an earlier line, this section wins.
+
+- [ ] On the muscle load card, the body figure shows no hover tooltip, and no readiness score or set count appears anywhere on the card, in its screen-reader labels included. A muscle's label is its name and level. Clicking or tapping a muscle or tag still opens its workouts.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
