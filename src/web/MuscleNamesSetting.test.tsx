@@ -79,7 +79,7 @@ test("the chosen muscle shows its names as pills labelled with their sources; un
   expect(group(ignored, 'Ignored').some((e) => e.props.className === 'muscle-pill' && textOf(e.props.children).startsWith('Core'))).toBe(true);
 });
 
-test('every one of the eleven can be chosen, from the tags and from the figures', () => {
+test('every one of the twelve can be chosen, from the tags and from the figures', () => {
   const { all, calls } = view();
   const tags = buttons(group(all, 'Muscles'));
   expect(tags.map((t) => textOf(t.props.children).split(' ')[0])).toEqual(MUSCLES.map((m) => m.label));
@@ -89,19 +89,6 @@ test('every one of the eleven can be chosen, from the tags and from the figures'
   const regions = [...html.matchAll(/<g class="muscle"[^>]*role="button"[^>]*aria-label="([^"]+)"/g)].map((m) => m[1] ?? '');
   for (const m of MUSCLES) expect(regions.some((r) => r.startsWith(`${m.label}:`))).toBe(true);
   expect(regions).toContain('Abs: 1 name');
-});
-
-test('forearms are not a muscle: the figures draw them as body, and a forearm name is ignored', () => {
-  const names = [...NAMES, { key: 'forearms', label: 'Forearms', sourceLabels: ['Peloton'] }];
-  const html = renderToString(<MuscleNamesSetting names={names} muscleNames={{}} saving={false} onSave={() => {}} />);
-  expect(html).not.toMatch(/aria-label="Forearm/);
-  // The forearm path, mirrored, on each figure, in the plain body colour: no muscle, so no level and nothing to pick.
-  const forearm = /<path class="body" d="M19,67 [^"]*"[^>]*>/g;
-  expect(html.match(forearm)).toHaveLength(4);
-  const all = elements(
-    MuscleNamesView({ names, muscleNames: {}, saving: false, onSave: () => {}, chosen: 'biceps', onChoose: () => {}, moving: null, onMoving: () => {} }),
-  );
-  expect(group(all, 'Ignored').some((e) => e.props.className === 'muscle-pill' && textOf(e.props.children).startsWith('Forearms'))).toBe(true);
 });
 
 test('tapping a pill opens the chooser; choosing a muscle saves through withChoice', () => {

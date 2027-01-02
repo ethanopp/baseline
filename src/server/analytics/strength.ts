@@ -231,7 +231,7 @@ function credits(db: Database, connected: readonly SourceId[], workouts: readonl
   });
 }
 
-/** Per range, a row for each of the eleven muscles, trained or not, and for each other name with a figure. */
+/** Per range, a row for each of the twelve muscles, trained or not, and for each other name with a figure. */
 function muscles(
   db: Database,
   connected: readonly SourceId[],

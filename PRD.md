@@ -455,10 +455,10 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 Owner's request, 2027-01-01. Tonal's muscle readiness tracks eleven muscles and no forearms, so Baseline tracks the same eleven. Where this differs from an earlier line, this section wins.
 
-- [x] The muscles are Tonal's eleven: Chest, Shoulders, Back, Biceps, Triceps, Abs, Obliques, Quads, Glutes, Hamstrings, Calves. Forearms is no longer one of them, anywhere: the muscle map and its Fresh, Recovering and Fatigued tags, Strength's muscle rows and filter, Movements' muscle filter, the muscle names setting and its figure.
-- [x] A source's forearm name (Peloton's "forearms", a movement's muscle group) counts toward no muscle, as an ignored name does: in a class's shares its time goes to the class's other muscles. Title words lose it too: arms are biceps and triceps, upper body and pull no longer include it, and jumping rope is calves, quads and shoulders.
-- [x] The body figure still draws the forearms, in the plain body colour, never shaded by a level, and choosing them does nothing.
-- [x] Stored data is not changed; only how it is read.
+- [ ] The muscles are Tonal's eleven: Chest, Shoulders, Back, Biceps, Triceps, Abs, Obliques, Quads, Glutes, Hamstrings, Calves. Forearms is no longer one of them, anywhere: the muscle map and its Fresh, Recovering and Fatigued tags, Strength's muscle rows and filter, Movements' muscle filter, the muscle names setting and its figure.
+- [ ] A source's forearm name (Peloton's "forearms", a movement's muscle group) counts toward no muscle, as an ignored name does: in a class's shares its time goes to the class's other muscles. Title words lose it too: arms are biceps and triceps, upper body and pull no longer include it, and jumping rope is calves, quads and shoulders.
+- [ ] The body figure still draws the forearms, in the plain body colour, never shaded by a level, and choosing them does nothing.
+- [ ] Stored data is not changed; only how it is read.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 

@@ -12,14 +12,14 @@ export type MuscleReadinessView = {
   readAt: string;
   /** The reading is older than READINESS_MAX_AGE_MS, so it is no longer trusted. */
   stale: boolean;
-  /** All eleven muscles in MUSCLES order; a muscle with no reading has null score and level. */
+  /** All twelve muscles in MUSCLES order; a muscle with no reading has null score and level. */
   muscles: { id: MuscleId; label: string; score: number | null; level: Level | null }[];
   /** Tonal's names that are unknown or the owner ignores, as Tonal named them. */
   notCounted: { name: string; score: number }[];
 };
 
 /**
- * Tonal's stored muscle readiness, read into Baseline's eleven muscles through `muscleOf` with the
+ * Tonal's stored muscle readiness, read into Baseline's twelve muscles through `muscleOf` with the
  * owner's choices; null when none is stored. Two names meaning one muscle keep the lower score, the
  * cautious reading. The one reader of muscle_readiness.
  */

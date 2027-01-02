@@ -43,6 +43,7 @@ describe('bun run readiness', () => {
       `shoulders: ${r.Shoulders} ${readinessLevelOf(r.Shoulders)}`,
       `biceps: ${r.Biceps} ${readinessLevelOf(r.Biceps)}`,
       `triceps: ${r.Triceps} ${readinessLevelOf(r.Triceps)}`,
+      'forearms: no reading',
       `abs: ${r.Abs} ${readinessLevelOf(r.Abs)}`,
       `obliques: ${r.Obliques} ${readinessLevelOf(r.Obliques)}`,
       `quads: ${r.Quads} ${readinessLevelOf(r.Quads)}`,

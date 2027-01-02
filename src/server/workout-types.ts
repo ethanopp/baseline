@@ -77,7 +77,7 @@ const ACTIVITIES: Readonly<Record<string, Activity>> = {
   crosscountryskiing: cardio(['quads', 'glutes', 'hamstrings', 'back', 'triceps', 'abs']),
   dancing: cardio(['quads', 'glutes', 'calves']),
   boxing: cardio(['shoulders', 'chest', 'triceps', 'abs', 'obliques', 'calves']),
-  jumpingrope: cardio(['calves', 'quads', 'shoulders']),
+  jumpingrope: cardio(['calves', 'quads', 'shoulders', 'forearms']),
   // Peloton's discipline slugs: the Row (caesar), and its bootcamps and cardio classes.
   caesar: cardio(ROW),
   caesarbootcamp: cardio(ROW),

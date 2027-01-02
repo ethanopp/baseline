@@ -35,7 +35,7 @@ describe('muscleReadiness', () => {
     expect(muscleReadiness(openDb(tempDir()), NOW)).toBeNull();
   });
 
-  test("reads Tonal's names into the eleven muscles with the owner's choices, the lower score for a shared muscle", () => {
+  test("reads Tonal's names into the twelve muscles with the owner's choices, the lower score for a shared muscle", () => {
     const db = openDb(tempDir());
     // The owner counts Serratus as chest, and ignores Abs.
     writeSettings(db, { muscleNames: { serratus: 'chest', abs: 'ignore' } });
@@ -48,7 +48,6 @@ describe('muscleReadiness', () => {
         { muscle: 'Quadriceps', score: READINESS_LEVELS.recovering },
         { muscle: 'Abs', score: 100 },
         { muscle: 'Neck', score: 50 },
-        { muscle: 'Forearms', score: 10 },
       ],
       READ_AT,
     );
@@ -60,12 +59,9 @@ describe('muscleReadiness', () => {
     expect(byId.chest).toEqual([READINESS_LEVELS.recovering + 1, 'recovering']);
     expect(byId.quads).toEqual([READINESS_LEVELS.recovering, 'fatigued']);
     expect(byId.abs).toEqual([null, null]);
-    // Tonal's eleven: a Forearms reading counts toward no muscle.
-    expect(r?.muscles).toHaveLength(11);
-    expect(byId.forearms).toBeUndefined();
+    expect(byId.forearms).toEqual([null, null]);
     expect(r?.notCounted).toEqual([
       { name: 'Abs', score: 100 },
-      { name: 'Forearms', score: 10 },
       { name: 'Neck', score: 50 },
     ]);
   });

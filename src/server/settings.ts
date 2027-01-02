@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { type MuscleNames, storedChoice } from './muscles';
+import { ALL_MUSCLES, type MuscleId, type MuscleNames } from './muscles';
 import { UNTICKED_BY_DEFAULT } from './workout-types';
 
 // A type-only import of bun:sqlite, so the web can import UNITS and the types from here (muscles.ts
@@ -29,7 +29,7 @@ export type MaxHeartRate = { kind: 'max'; bpm: number } | { kind: 'birthday'; da
  * `minWorkoutMinutes`: a workout record that ran less than this is ignored everywhere (merge.ts);
  * 0 turns that off. `muscleNames` holds the person's choice of muscle (or
  * `'ignore'`) for a source's muscle name, keyed by `nameKey`, only where it differs from the
- * shipped mapping; muscles.ts reads names through it, a retired muscle id (forearms) as ignored.
+ * shipped mapping; muscles.ts reads names through it.
  */
 export type Settings = {
   units: Units;
@@ -116,14 +116,13 @@ const CHECKS: { [K in keyof Settings]: (value: unknown) => value is Settings[K] 
   countedKinds: isKindKeys,
   minWorkoutMinutes: (value): value is number =>
     Number.isInteger(value) && (value as number) >= MIN_WORKOUT_MINUTES.min && (value as number) <= MIN_WORKOUT_MINUTES.max,
-  // Name keys (nameKey's shape) to one of the muscles, 'ignore' or a retired muscle id, which reads
-  // as what storedChoice says; a stored retired id is kept as is, and the screen saves it back.
+  // Name keys (nameKey's shape) to one of the muscles or 'ignore'.
   muscleNames: (value): value is MuscleNames =>
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
     Object.entries(value).every(
-      ([k, v]) => /^[a-z0-9]+$/.test(k) && storedChoice(v) !== null,
+      ([k, v]) => /^[a-z0-9]+$/.test(k) && (v === 'ignore' || ALL_MUSCLES.includes(v as MuscleId)),
     ),
 };
 

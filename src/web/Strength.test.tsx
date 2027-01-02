@@ -144,7 +144,7 @@ describe('Strength', () => {
     expect(text(section(quarter, 'Muscles'))).toContain('Sessions 3 — Training time 3.0 h — Volume 2K kg —');
     expect(text(quarter)).not.toContain('Strength score');
     // No sets: the workouts' time is spread over the muscles, with no volume and so no mark.
-    expect(text(quarter)).toContain('Chest 16 min · 9% Volume —');
+    expect(text(quarter)).toContain('Chest 15 min · 8% Volume —');
     expect(text(quarter)).not.toContain('Mark:');
     expect(quarter).not.toContain('<svg class="trend-chart"');
   });
@@ -259,8 +259,8 @@ describe('Strength', () => {
     const t = text(card);
     expect(t).toContain('Sessions 1 — Training time 0.7 h — Volume 2K kg —');
     expect(t).toContain('Chest 2 min · 75% 900.0 kg Quads 1 min · 25% 1.1K kg Abs 0 min · 0% Volume — Back');
-    // Eleven times and two volumes: a missing volume has no bar.
-    expect(card.match(/<svg class="strength-bar"/g)).toHaveLength(13);
+    // Twelve times and two volumes: a missing volume has no bar.
+    expect(card.match(/<svg class="strength-bar"/g)).toHaveLength(14);
     expect(t).not.toMatch(/Score|No muscle group|Mark:/);
     expect(card).not.toContain('strength-rank');
   });

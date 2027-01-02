@@ -42,15 +42,6 @@ describe('settings', () => {
     }
   });
 
-  test('a muscle name stored as forearms, from before it was retired, is kept as stored with the other choices', () => {
-    const db = openDb(tempDir());
-    const stored: MuscleNames = { grip: 'forearms', pecs: 'biceps' };
-    db.run(`INSERT OR REPLACE INTO settings (key, value) VALUES ('muscleNames', ?)`, [JSON.stringify(stored)]);
-    expect(readSettings(db).muscleNames).toEqual(stored);
-    // The screen saves the whole object back, retired id and all.
-    expect(parseSettingsPatch({ muscleNames: stored })).toEqual({ ok: true, patch: { muscleNames: stored } });
-  });
-
   test('max heart rate is a whole bpm from 100 to 230, or a real birthday from 1900 to today, or null', () => {
     const accepted: (MaxHeartRate | null)[] = [
       { kind: 'max', bpm: 100 },

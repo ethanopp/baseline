@@ -122,7 +122,7 @@ describe.each(COMBOS.map((c) => [c.join('+') || 'none', c] as const))('connected
     expect(page.scores !== null).toBe(connected.includes('tonal'));
     for (const rows of Object.values(page.muscles)) {
       expect(rows).toHaveLength(connected.length ? MUSCLES.length : 0);
-      // No sets and no title clue: each workout's time is spread over all eleven.
+      // No sets and no title clue: each workout's time is spread over all twelve.
       expect(rows.reduce((sum, r) => sum + r.timeS, 0)).toBeCloseTo(600 * connected.length, 6);
     }
     expect(Object.keys(page).sort()).toEqual(['muscles', 'ranges', 'scores', 'training']);
@@ -273,7 +273,7 @@ describe('muscles', () => {
     };
     expect(time({ name: 'Core Strength', muscleShares: { quads: 3, low_back: 1 } })).toEqual([['Quads', 900, 75, null], ['Back', 300, 25, null]]);
     expect(time({ name: '20 min Core Strength' })).toEqual([['Abs', 600, 50, null], ['Obliques', 600, 50, null]]);
-    expect(time({ name: '20 min Strength', durationS: 1100 }).map((r) => r[1])).toEqual(MUSCLES.map(() => 100));
+    expect(time({ name: '20 min Strength' }).map((r) => r[1])).toEqual(MUSCLES.map(() => 100));
     expect(time({ durationS: null })).toEqual([]);
   });
 
@@ -289,7 +289,7 @@ describe('muscles', () => {
     expect(figures(page.muscles.all)).toEqual([['Chest', 40, 100, 300]]);
   });
 
-  test('all eleven muscles are listed in every range once there is a strength workout, the untrained ones last at 0%', () => {
+  test('all twelve muscles are listed in every range once there is a strength workout, the untrained ones last at 0%', () => {
     const db = tempDb();
     movements(db, { press: ['Chest'] });
     expect(muscles(db).all).toEqual([]);
@@ -329,8 +329,8 @@ describe('muscles', () => {
     movements(db, { press: ['Chest', 'Triceps'] });
     lift(db, 5, [['press', 60, 100]]);
     lift(db, 35, [['press', 40, 50]]);
-    // A class without sets, 40 days ago: its 1100 s spread evenly over the eleven muscles.
-    workout(db, 'peloton', 40, { durationS: 1100, name: '20 min Strength' });
+    // A class without sets, 40 days ago: its 1200 s spread evenly over the twelve muscles.
+    workout(db, 'peloton', 40, { durationS: 1200, name: '20 min Strength' });
     const time = (rows: MuscleRow[]) => rows.filter((r) => r.key === 'chest' || r.key === 'triceps' || r.key === 'quads').map((r) => [r.label, r.timeS, r.previousTimeS, r.previousVolumeKg]);
     const by = muscles(db, ['tonal', 'peloton']);
     expect(time(by['30d'])).toEqual([['Chest', 60, 140, 50], ['Triceps', 30, 120, 25], ['Quads', 0, 100, null]]);

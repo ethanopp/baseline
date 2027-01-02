@@ -585,11 +585,11 @@ describe('muscleMap', () => {
     test('a name the app does not know is listed with every source that reported it, and counts on no muscle', () => {
       const db = tempDb();
       storeSerratus(db);
-      upsertMovement(db, { source: 'tonal', vendorId: 'mv-curl', name: 'Curl', muscleGroups: ['Biceps', 'Grip'], equipment: null });
+      upsertMovement(db, { source: 'tonal', vendorId: 'mv-curl', name: 'Curl', muscleGroups: ['Biceps', 'Forearm'], equipment: null });
       expect(muscleNames(db, ['tonal', 'peloton'])).toEqual([
         { key: 'biceps', label: 'Biceps', sourceLabels: ['Tonal'] },
         { key: 'chest', label: 'chest', sourceLabels: ['Peloton'] },
-        { key: 'grip', label: 'Grip', sourceLabels: ['Tonal'] },
+        { key: 'forearm', label: 'Forearm', sourceLabels: ['Tonal'] },
         { key: 'serratus', label: 'Serratus', sourceLabels: ['Tonal', 'Peloton'] },
       ]);
       expect(muscleNames(db, ['peloton']).map((n) => n.key)).toEqual(['chest', 'serratus']);
