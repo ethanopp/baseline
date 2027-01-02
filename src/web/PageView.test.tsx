@@ -533,8 +533,31 @@ describe('the body region filter', () => {
     ]);
     render(client, <PageView id="strength" range="90d" cardioType={null} strengthRegion="lower" report={() => {}} />);
     const keys = client.getQueryCache().getAll().map((q) => q.queryKey);
-    for (const name of ['strength', 'movements', 'effortByMovement']) expect(keys.filter((k) => k[0] === name)).toEqual([[name, 'lower']]);
+    expect(keys.filter((k) => k[0] === 'strength')).toEqual([['strength', 'lower']]);
+    // Every region's movements and effort too, only to decide whether there is a movements row.
+    for (const name of ['movements', 'effortByMovement'])
+      expect(new Set(keys.filter((k) => k[0] === name).map((k) => k[1]))).toEqual(new Set(['lower', null]));
     expect(keys.filter((k) => k[0] === 'movement')).toEqual([['movement', 'squat', '90d']]);
+  });
+
+  test('a region with no movement keeps the movements row, which says so, with no filters and no progression', () => {
+    const client = createQueryClient();
+    client.setQueryData(queries.settings.queryKey, settings);
+    client.setQueryData(queries.strength('core').queryKey, { region: 'core', ranges: RANGE_LIST, training: null, muscles: NO_MUSCLES, scores: null });
+    client.setQueryData(queries.movements(null).queryKey, [
+      { id: 'squat', name: 'Squat', muscleGroups: ['Quads'], equipment: null, basis: 'heaviest' as const, currentKg: 80, change: NO_CHANGE, lastDay: '2026-12-01' },
+    ]);
+    client.setQueryData(queries.effortByMovement(null).queryKey, null);
+    client.setQueryData(queries.movements('core').queryKey, []);
+    client.setQueryData(queries.effortByMovement('core').queryKey, null);
+    const html = render(client, <PageView id="strength" range="90d" cardioType={null} strengthRegion="core" report={() => {}} />);
+    const sections = [...html.matchAll(/<section class="[^"]*" aria-label="([^"]+)"/g)].map((m) => m[1]);
+    expect(sections).toEqual(['Muscles', 'Movements']);
+    expect(html).toContain('<h2 class="label">Movements</h2><p class="note">No core movements yet</p></section>');
+    expect(html).not.toContain('type="search"');
+    expect(html).not.toContain('Loading');
+    const keys = client.getQueryCache().getAll().map((q) => q.queryKey);
+    expect(keys.filter((k) => k[0] === 'movement' && k[1] !== null)).toEqual([]);
   });
 });
 

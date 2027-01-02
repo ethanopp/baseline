@@ -3,6 +3,7 @@ import type { EffortByMovement, MovementEffort } from '../server/analytics/effor
 import { EFFORT_WINDOW_DAYS, type EffortTag, type EffortZone } from '../server/analytics/effort-zones';
 import type { MovementProgress, MovementRow, ValueBasis } from '../server/analytics/movements';
 import { RANGES, type RangeId } from '../server/analytics/ranges';
+import { BODY_REGIONS, type Region } from '../server/muscles';
 import type { Units } from '../server/settings';
 import { ChartGuide, ChartTip, useChartTip } from './ChartTip';
 import { niceStep, smoothPath, useChartSize } from './chart';
@@ -136,10 +137,12 @@ function MovementHead({ line, range, units }: { line: MovementLine; range: Range
  * The searchable list, one row per movement: its current value with its change and, when Tonal gave
  * estimates, its effort tag. A movement with a value opens its chart; one with only effort has no
  * chart, so its row is not a button. `under` shows inside the selected movement's row, after its
- * button, so it hides with the row when a filter does. Stateless: the row holds the filter.
+ * button, so it hides with the row when a filter does. A region with no movement shows only a note
+ * saying so. Stateless: the row holds the filter.
  */
 export function MovementList({
   lines,
+  region,
   effort,
   range,
   filter,
@@ -152,6 +155,8 @@ export function MovementList({
 }: {
   /** From `movementLines`. */
   lines: readonly MovementLine[];
+  /** The page's region, for the note when it has no movement; null is every region. */
+  region: Region | null;
   effort: EffortByMovement | null;
   range: RangeId;
   filter: MovementFilter;
@@ -164,6 +169,14 @@ export function MovementList({
 }) {
   const groups = [...new Set(lines.flatMap(musclesOf))].sort();
   const rows = visibleMovements(lines, filter);
+  const regionWord = BODY_REGIONS.find((r) => r.id === region)?.label.toLowerCase();
+  if (lines.length === 0)
+    return (
+      <section className="card movement-list" aria-label="Movements">
+        <h2 className="label">Movements</h2>
+        <p className="note">{regionWord ? `No ${regionWord} movements yet` : 'No movements yet'}</p>
+      </section>
+    );
   return (
     <section className="card movement-list" aria-label="Movements">
       <h2 className="label">Movements</h2>
@@ -350,10 +363,11 @@ export function MovementProgressCard({
  * value, its change over `range` and its effort tag when Tonal gave estimates, and the chosen
  * movement's progression with its effort: beside the list, or directly under its row where cards
  * stack. The progression loads and fails in that place, leaving the list. Every figure comes from
- * the server as given.
+ * the server as given. A region with no movement shows only the list card, saying so.
  */
 export function MovementsRow({
   movements,
+  region,
   progress,
   effort,
   range,
@@ -362,6 +376,7 @@ export function MovementsRow({
   units,
 }: {
   movements: readonly MovementRow[];
+  region: Region | null;
   progress: Read<MovementProgress>;
   /** Null when Tonal's sets in the window carry no estimate: the rows show no effort. */
   effort: EffortByMovement | null;
@@ -402,6 +417,7 @@ export function MovementsRow({
     <div className="movements fill-height">
       <MovementList
         lines={lines}
+        region={region}
         effort={effort}
         range={range}
         filter={filter}

@@ -101,6 +101,7 @@ function page(
   return renderToString(
     <MovementsRow
       movements={LIST}
+      region={null}
       progress={read(progress)}
       effort={effort}
       range={range}
@@ -115,6 +116,7 @@ const list = (filter: Partial<MovementFilter>, effort: EffortByMovement | null =
   renderToString(
     <MovementList
       lines={movementLines(LIST, effort)}
+      region={null}
       effort={effort}
       range="90d"
       filter={{ ...ALL, ...filter }}
@@ -279,6 +281,7 @@ describe('the chosen movement', () => {
       renderToString(
         <MovementList
           lines={movementLines(LIST, null)}
+          region={null}
           effort={null}
           range="90d"
           filter={{ ...ALL, ...filter }}
