@@ -34,9 +34,9 @@ export const tipLabel = (p: Pick<TipPoint, 'title' | 'lines'>) =>
   p.lines.length > 0 ? `${p.title}: ${p.lines.map(tipText).join(', ')}` : p.title;
 
 /**
- * Which of a chart's points shows its values: the one nearest the pointer as it moves, a tap on a
- * touch screen (it stays until the next tap or focus leaves; a touch that scrolls the page is no tap
- * and leaves none), and with `keyboard` the chart takes focus, shows its newest point and moves with
+ * Which of a chart's points shows its values: the one nearest the pointer as it moves, a tap or a
+ * sideways drag on a touch screen (it stays until the next tap or focus leaves; a touch that scrolls
+ * the page is no tap and leaves none), and with `keyboard` the chart takes focus, shows its newest point and moves with
  * the arrow keys, Home and End. Spread `svgProps` on the chart's svg. A chart whose points are already
  * focusable (`keyboard: false`) calls `show` and `hide` from them. Nothing here clicks: a chart's click
  * keeps doing what it did.
@@ -87,6 +87,11 @@ export function useChartTip(
       // A click focuses too, after the pointer has chosen its point: keep that one.
       onFocus: () => setChosen((c) => c ?? (last < 0 ? null : { index: last, by })),
       onBlur: hide,
+      // A touch the browser did not take over (a tap, or a sideways drag along the chart) gives the chart
+      // focus, as a tap's click would, so its tip clears when focus leaves. A drag has no click.
+      onPointerUp: (e: PointerEvent<SVGSVGElement>) => {
+        if (e.pointerType === 'touch') e.currentTarget.focus({ preventScroll: true, focusVisible: false });
+      },
       onKeyDown,
     }),
   };
