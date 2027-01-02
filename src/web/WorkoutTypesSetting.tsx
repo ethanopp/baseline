@@ -28,7 +28,7 @@ export function WorkoutTypesSetting({ kinds, settings, saving, onSave }: Props) 
       {kinds.length === 0 ? (
         <p className="note">No workouts yet</p>
       ) : (
-        <fieldset className="choices" disabled={saving}>
+        <fieldset className="choices workout-type-choices fill-scroll" disabled={saving}>
           <legend>Count these</legend>
           {kinds.map((k) => (
             <label key={k.key} className="choice">

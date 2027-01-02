@@ -150,21 +150,24 @@ export function MuscleNamesView({ names, muscleNames, saving, onSave, chosen, on
               </button>
             ))}
           </div>
-          <div className="muscle-detail" role="group" aria-label={chosenLabel}>
-            <p className="muscle-head">
-              <span>{chosenLabel}</span>
-            </p>
-            {pills(groups.muscles[chosen], `No names count toward ${chosenLabel}`)}
-          </div>
-          <div className="muscle-other">
-            <h3 className="label">New and ignored</h3>
-            <div className="muscle-group" role="group" aria-label="Not counted">
-              <p className="note">Not counted</p>
-              {pills(groups.unknown, 'None')}
+          {/* One scroller for every name pill, so on a computer a long list scrolls in the card. */}
+          <div className="muscle-lists fill-scroll">
+            <div className="muscle-detail" role="group" aria-label={chosenLabel}>
+              <p className="muscle-head">
+                <span>{chosenLabel}</span>
+              </p>
+              {pills(groups.muscles[chosen], `No names count toward ${chosenLabel}`)}
             </div>
-            <div className="muscle-group" role="group" aria-label="Ignored" {...dropTo('ignore')}>
-              <p className="note">Ignored</p>
-              {pills(groups.ignored, 'None')}
+            <div className="muscle-other">
+              <h3 className="label">New and ignored</h3>
+              <div className="muscle-group" role="group" aria-label="Not counted">
+                <p className="note">Not counted</p>
+                {pills(groups.unknown, 'None')}
+              </div>
+              <div className="muscle-group" role="group" aria-label="Ignored" {...dropTo('ignore')}>
+                <p className="note">Ignored</p>
+                {pills(groups.ignored, 'None')}
+              </div>
             </div>
           </div>
         </>
