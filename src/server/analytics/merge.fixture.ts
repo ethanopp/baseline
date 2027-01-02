@@ -56,11 +56,11 @@ export const SESSIONS: { name: string; durationS: number; records: Rec[] }[] = [
     ],
   },
   {
-    name: "Peloton's imported copy of Oura's yardwork, 2 seconds off, under another name",
+    name: "Peloton's imported copy of Oura's yardwork, 2 seconds off at the start and 10 at the end, under another type",
     durationS: 2400,
     records: [
       { source: 'oura', vendorId: 's3', start: h(14), end: h(14, 40), kind: 'yardwork' },
-      { source: 'peloton', vendorId: 's3', start: h(14, 0, 2), end: h(14, 40, 1), kind: 'cardio', imported: true },
+      { source: 'peloton', vendorId: 's3', start: h(14, 0, 2), end: h(14, 39, 50), kind: 'cardio', imported: true },
     ],
   },
   {

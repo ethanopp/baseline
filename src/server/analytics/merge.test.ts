@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { SOURCES, type SourceId } from '../sources';
 import { workoutType } from '../workout-types';
 import { MEASURES, type MeasureId, type Overrides } from './measures';
-import { type MergeRecord, type MergedWorkout, type Placements, RESOLVED, canMergeByHand, mergeWorkouts } from './merge';
+import { type MergeRecord, type MergedWorkout, type Placements, RESOLVED, canMergeByHand, mergeWorkouts, sameSession } from './merge';
 import { MERGE_RULES } from './merge-rules';
 
 const NOON = Date.parse('2026-06-14T12:00:00.000Z');
@@ -108,12 +108,29 @@ describe('which records are one session', () => {
 describe('imported copies', () => {
   const tolerance = MERGE_RULES.importedMatchS;
 
-  test(`an imported Peloton copy whose start and end are within ${tolerance} s of an Oura workout merges whatever the names; Oura leads`, () => {
+  test(`an imported Peloton copy whose start is within ${tolerance} s of an Oura workout and that overlaps it by half merges whatever the names; Oura leads`, () => {
     const copy = rec('peloton', 'p', 2, 45, { kind: 'cardio', imported: 1, duration_s: 2700, calories: 300 });
     const oura = rec('oura', 'o', 0, 45, { kind: 'yardwork', duration_s: 2702, calories: null });
     const [w, ...rest] = merge([copy, oura]);
     expect(rest).toEqual([]);
     expect(w).toMatchObject({ id: 'oura:o', source: 'oura', kind: 'yardwork', duration_s: 2702, calories: 300, calories_source: 'peloton' });
+  });
+
+  test('whatever the end: an imported copy of another type ending 10 minutes after its original is one workout the original names and types', () => {
+    const copy = rec('peloton', 'p', 2, 45, { kind: 'cardio', imported: 1 });
+    const oura = rec('oura', 'o', 0, 35, { kind: 'yardwork' });
+    const [w, ...rest] = merge([copy, oura]);
+    expect(rest).toEqual([]);
+    expect(w).toMatchObject({ id: 'oura:o', source: 'oura', kind: 'yardwork', workout_type: 'other', ended_at: oura.ended_at });
+    expect(groups([w as MergedWorkout])).toEqual([['oura:o', 'peloton:p']]);
+  });
+
+  test('starts within the tolerance are not enough: the copy must overlap by half of the shorter', () => {
+    // A 4 s original and a 4 s copy starting 3 s later overlap by 1 s, under the 2 s half.
+    const oura = { ...rec('oura', 'o', 0, 0, { kind: 'yardwork' }), ended_at: iso(4) };
+    const copy = { ...rec('peloton', 'p', 3, 0, { kind: 'cardio', imported: 1 }), ended_at: iso(7) };
+    expect(sameSession(oura, copy)).toBe(false);
+    expect(sameSession(oura, { ...copy, started_at: iso(2), ended_at: iso(6) })).toBe(true);
   });
 
   test(`${tolerance + 1} s off, the import rule does not match`, () => {
