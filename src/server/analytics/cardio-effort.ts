@@ -1,16 +1,20 @@
 import type { Database } from 'bun:sqlite';
-import { localDate } from '../db';
+import { type Intensity, localDate } from '../db';
 import { type MaxHeartRate, readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { ouraSamplesBetween } from '../sources/oura';
-import { sampleSeconds } from './cardio-zones';
+import { cardioFamily } from '../workout-types';
+import { coverage, sampleSeconds } from './hr-samples';
 import { reportingSources, resolvedDailyValues } from './measures';
 import { AGE_MAX_HR_TANAKA, maxHrOn, median } from './muscles';
 
 /**
- * Baseline's effort score, in one place (engineering.md: constants in one place). It is Baseline's
- * own estimate, calibrated by the owner, and the one rule for a workout's effort wherever it is shown
- * or summed: the cardio effort chart (cardio.ts) and the workout sheet (workouts.ts).
+ * Baseline's effort score, in one place (engineering.md: constants in one place), and the one rule
+ * for a workout's effort wherever it is shown or summed: the cardio effort chart (cardio.ts) and the
+ * workout sheet (workouts.ts). The heart-rate formula and the cardio estimate are both Baseline's
+ * reverse engineering of Oura's Cardio Effort, fitted by the owner on estimates Oura gave for test
+ * entries (2027-01-02). They are not Oura's formula and can differ from Oura's figures; they are to
+ * be replaced by Oura's own values once Oura's API offers them (issue #88).
  *
  * With heart rate, each sample's heart rate reserve HRR = (bpm − resting) / (max − resting), limited
  * to 0..1, and effort = scale × (Σ minutes × max(HRR − floor, 0) × e^(growth × HRR)) ^ power, each
@@ -22,6 +26,11 @@ import { AGE_MAX_HR_TANAKA, maxHrOn, median } from './muscles';
  *   muscle map keeps its own 220 − age (muscle-load.ts AGE_MAX_HR).
  * - `strengthCoverage`, `strengthEstimate`: a strength workout whose samples cover less than this
  *   share of it is estimated from its length instead: perMinute × minutes + plus, marked estimated.
+ * - `cardioCoverage`, `cardioEstimate`: a cardio workout whose samples cover less than this share of
+ *   it is estimated instead: its row's value for a `minutes`-long workout at its Oura intensity
+ *   (moderate without one), times (its minutes / `minutes`) ^ `power`, marked estimated. A running
+ *   kind (`cardioFamily` 'run') takes the `running` row; walking, cycling and every other cardio
+ *   kind take the `walking` row.
  */
 export const EFFORT = {
   scale: 0.9558,
@@ -32,13 +41,20 @@ export const EFFORT = {
   restingFallback: 60,
   strengthCoverage: 0.5,
   strengthEstimate: { perMinute: 0.56, plus: 2.7 },
+  cardioCoverage: 0.25,
+  cardioEstimate: {
+    minutes: 30,
+    power: 0.77,
+    running: { easy: 45, moderate: 46, hard: 52 },
+    walking: { easy: 11, moderate: 20, hard: 52 },
+  },
 } as const;
 
 /** The workout types that get an effort score; every other type is neither scored nor summed. */
 export const EFFORT_TYPES = ['cardio', 'strength'] as const;
 export type EffortType = (typeof EFFORT_TYPES)[number];
 
-/** A workout's effort, and whether it was estimated from its length rather than its heart rate. */
+/** A workout's effort, and whether it was estimated (without enough heart rate) rather than scored from heart rate. */
 export type Effort = { value: number; estimated: boolean };
 
 type Series = readonly (readonly [number, number])[];
@@ -90,19 +106,32 @@ export function heartRateScore(series: Series, durationS: number | null, resting
   return EFFORT.scale * sum ** EFFORT.power;
 }
 
-/** The share of a workout its samples cover (`sampleSeconds`); 0 without a duration. */
-export function coverage(series: Series, durationS: number | null): number {
-  if (!durationS) return 0;
-  return sampleSeconds(series, durationS).reduce((a, b) => a + b, 0) / durationS;
+/** What the score reads of a workout. */
+export type EffortInput = {
+  startedAt: string;
+  durationS: number | null;
+  workoutType: string;
+  kind: string;
+  /** Oura's easy, moderate or hard mark; null without one. */
+  intensity: Intensity | null;
+  hrSeries: Series | null;
+};
+
+/** A cardio workout's estimate from its kind, intensity and length (EFFORT.cardioEstimate); null without a length. */
+export function cardioEstimate(w: EffortInput): Effort | null {
+  if (!w.durationS) return null;
+  const { minutes, power, running, walking } = EFFORT.cardioEstimate;
+  const row = cardioFamily(w.kind) === 'run' ? running : walking;
+  return { value: row[w.intensity ?? 'moderate'] * (w.durationS / 60 / minutes) ** power, estimated: true };
 }
 
-/** What the score reads of a workout. */
-export type EffortInput = { startedAt: string; durationS: number | null; workoutType: string; hrSeries: Series | null };
-
 /**
- * A workout's effort: the one rule. Heart rate comes first. A strength workout whose samples cover
- * under EFFORT.strengthCoverage of it, or that heart rate cannot score, is estimated from its length
- * (null without one). Any other workout is scored from heart rate, else not at all (null, never 0).
+ * A workout's effort: the one rule. A strength workout whose samples cover under
+ * EFFORT.strengthCoverage of it, or that heart rate cannot score, is estimated from its length. A
+ * cardio workout whose samples cover under EFFORT.cardioCoverage of it, or that heart rate cannot
+ * score (no samples, no max heart rate, max not above resting), is estimated from its kind,
+ * intensity and length (`cardioEstimate`). Either estimate is null without a length. Any other
+ * workout is scored from heart rate, else not at all (null, never 0).
  */
 export function workoutEffort(w: EffortInput, ctx: EffortContext): Effort | null {
   const day = localDate(new Date(w.startedAt));
@@ -112,6 +141,9 @@ export function workoutEffort(w: EffortInput, ctx: EffortContext): Effort | null
   if (w.workoutType === 'strength' && (fromHr === null || coverage(series, w.durationS) < EFFORT.strengthCoverage)) {
     const { perMinute, plus } = EFFORT.strengthEstimate;
     return w.durationS ? { value: perMinute * (w.durationS / 60) + plus, estimated: true } : null;
+  }
+  if (w.workoutType === 'cardio' && (fromHr === null || coverage(series, w.durationS) < EFFORT.cardioCoverage)) {
+    return cardioEstimate(w);
   }
   return fromHr === null ? null : { value: fromHr, estimated: false };
 }

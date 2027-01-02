@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { addDays, daysBetween, localDate, weekStart } from '../db';
+import { addDays, daysBetween, type Intensity, localDate, weekStart } from '../db';
 import { nameKey } from '../muscles';
 import { SOURCES, type SourceId } from '../sources';
 import { CARDIO_FAMILIES, type CardioFamily, cardioFamily, displayName, kindLabel } from '../workout-types';
@@ -58,7 +58,7 @@ export type EffortWorkout = {
   avgHr: number | null;
   /** Its score (`workoutEffort` in cardio-effort.ts); null when not scored. */
   effort: number | null;
-  /** The score was estimated from the workout's length, not its heart rate ("Est."). */
+  /** The score was estimated without enough heart rate (`workoutEffort`), not scored from it ("Est."). */
   estimated: boolean;
   /** It has a sheet (`opensSheet`). */
   opens: boolean;
@@ -100,14 +100,17 @@ export type CardioRow = {
   workoutType: EffortType;
   name: string | null;
   kind: string;
+  /** Oura's easy, moderate or hard mark, the merged workout's own (its lead record's); null without one. */
+  intensity: Intensity | null;
   durationS: number | null;
   distanceM: number | null;
   avgHr: number | null;
   /** Total work in kJ, where the source reports it. */
   output: number | null;
   /**
-   * Heart-rate samples, [seconds from start, bpm], from the heart-rate measure's top source; a
-   * workout without any of its own takes the all-day samples over its time (`withSamples`).
+   * Heart-rate samples, [seconds from start, bpm], from the member whose samples cover most of the
+   * workout (`mergeWorkouts`); a workout without any of its own takes the all-day samples over its
+   * time (`withSamples`).
    */
   hrSeries: [number, number][] | null;
 };
@@ -127,7 +130,7 @@ function cardioRows(
   const w = countedWorkouts(db, connected);
   return db
     .query<Omit<CardioRow, 'hrSeries'> & { hrSeries: string | null }, string[]>(
-      `SELECT id, source, started_at AS startedAt, ended_at AS endedAt, workout_type AS workoutType, name, kind,
+      `SELECT id, source, started_at AS startedAt, ended_at AS endedAt, workout_type AS workoutType, name, kind, intensity,
          duration_s AS durationS, distance_m AS distanceM, avg_hr AS avgHr, output, hr_series AS hrSeries
        FROM ${w.sql} w WHERE workout_type IN (${types.map(() => '?').join(', ')})`,
     )

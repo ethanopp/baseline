@@ -72,8 +72,8 @@ function expectedTotals(sessions: ExpectedSession[], connected: SourceId[]): Ret
   const count = sessions.length || null;
   const minutes = sum(sessions.map((s) => s.durationS)) || null;
   const ofType = (type: string) => sessions.filter((s) => s.workoutType === type).length;
-  // No record has heart-rate samples, so only strength is scored (estimated from its length).
-  const charted = ofType('strength') > 0;
+  // No record has heart-rate samples, so every cardio and strength workout with a length is estimated.
+  const charted = sessions.some((s) => (s.workoutType === 'cardio' || s.workoutType === 'strength') && s.durationS);
   return {
     kpiWorkouts: count,
     kpiTrainingTime: minutes,

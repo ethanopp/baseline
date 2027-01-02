@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { atMidnight, daysBetween, localDate, placeWorkouts } from '../db';
+import { atMidnight, daysBetween, INTENSITIES, localDate, placeWorkouts } from '../db';
 import { SOURCES, type SourceId, sourceLabel } from '../sources';
 import { type PerformanceMetric, storedPerformance } from '../sources/peloton';
 import { displayName, kindLabel, WORKOUT_TYPES, type WorkoutType } from '../workout-types';
@@ -336,6 +336,8 @@ function heartRateFigures(db: Database, connected: readonly SourceId[], w: Merge
       startedAt: w.started_at,
       endedAt: w.ended_at,
       workoutType,
+      kind: w.kind,
+      intensity: INTENSITIES.find((i) => i === w.intensity) ?? null,
       durationS: num(w.duration_s),
       avgHr: num(w.avg_hr),
       hrSeries: samplesOf(w),
