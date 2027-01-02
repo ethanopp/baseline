@@ -5,14 +5,16 @@
 // charts.fixture.ts for the movement chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
-// for All or for one type, or there, for All, its fitness trend has fewer than two lines, or a focused
+// for All or for one type, on Per heartbeat or on Pace, with or without a VO2 max figure (the Cardio
+// fixture again with VO2 max on every day of scores), or has no VO2 max figure on that fixture, or
+// there, for All, its fitness trend has fewer than two lines, or a focused
 // tip without a row and a coloured dot for each line that day; when the Overview scrolls down at 1440x900 or 2000x1650
 // (either page, and Body and Strength, at All time too), or at 2000x1650
 // is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
 // their card empty; when, at 1440x900, 2000x1650 or 390x844, the muscle load card has hover text or a
 // figure in a muscle's label; when, at 1440x900, the muscle load card has a note under its title or its
 // Fresh, Recovering and Fatigued groups, beside the figures, do not split its body's height; when Body, Strength, Workout
-// History, Strength without its score card, Cardio (also without its effort and body signals cards) or Settings, at
+// History, Strength without its score card, Cardio (also without its effort and body signals cards, and with VO2 max) or Settings, at
 // either size, scrolls down or sideways, is narrower than the window less its padding, leaves its bottom
 // empty under any card of its last row or under a card's chart, or (at 1440x900) has a long list that is
 // not cut by its card, or on a phone has a list that is, or leaves more than a little under the last row
@@ -170,7 +172,8 @@ const TABS_ROW = 41;
 /**
  * The pages that fill the window with one part (`fills`), the cards of its last row (`last`), each of
  * which must reach the bottom, and the long lists in it that scroll in their cards. `bare`: on the
- * database whose Cardio page has no effort and no body signals card. `unscored`: on the Overview's
+ * database whose Cardio page has no effort and no body signals card. `vo2`: on the Cardio database
+ * with a VO2 max figure. `unscored`: on the Overview's
  * database without strength scores, so Strength has no score card. `rows`: a list whose rows share its
  * height, so when it does not scroll it leaves no more than EMPTY_BOTTOM under its last row.
  */
@@ -180,7 +183,7 @@ const FILLED: readonly {
   fills: string;
   last: string;
   lists: readonly string[];
-  fixture?: 'bare' | 'unscored';
+  fixture?: 'bare' | 'vo2' | 'unscored';
   rows?: { list: string; row: string };
 }[] = [
   { view: 'body', label: 'Body', fills: '.body-grid', last: '.body-grid > :last-child', lists: [] },
@@ -204,6 +207,7 @@ const FILLED: readonly {
   { view: 'workouts', label: 'Workout History', fills: '.workouts', last: '.workouts', lists: ['.workout-list'] },
   { view: 'cardio', label: 'Cardio', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [] },
   { view: 'cardio', label: 'Cardio, no effort or signals', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], fixture: 'bare' },
+  { view: 'cardio', label: 'Cardio, VO2 max', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], fixture: 'vo2' },
   { view: 'settings', label: 'Settings', fills: '.settings-page', last: '.settings-column > :last-child', lists: ['.rankings'] },
 ];
 
@@ -269,7 +273,8 @@ async function main(): Promise<number> {
   }) as unknown as typeof fetch;
   // One scratch database and server per fixture: the Cardio page's, the same without heart rate,
   // workout lengths or daily scores (so no effort, not even an estimate, and no body signals), the
-  // Overview's with every source's data, and the charts neither draws.
+  // Cardio page's again with VO2 max on every day of scores, the Overview's with every source's data,
+  // and the charts neither draws.
   const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void, vendor = refuse) => {
     const db = openDb(join(scratch, name));
     cleanups.push(() => db.close());
@@ -284,6 +289,10 @@ async function main(): Promise<number> {
     seedCardio(db);
     db.run('DELETE FROM daily_scores');
     db.run('UPDATE workout_summaries SET avg_hr = NULL, hr_series = NULL, duration_s = NULL');
+  });
+  const vo2Url = serve('vo2', (db) => {
+    seedCardio(db);
+    db.run('UPDATE daily_scores SET vo2_max = 44.5 + (julianday(day) % 7) * 0.2');
   });
   const fullUrl = serve('full', seedOverview);
   const unscoredUrl = serve('unscored', (db) => {
@@ -707,8 +716,38 @@ async function main(): Promise<number> {
     for (const chart of m.letterboxed) failures.push(`${name}: chart drawn narrower or wider than its box (${chart})`);
   };
 
+  // One screen for All and the first type, on the first metric and on Pace, without and with a VO2 max
+  // figure. A blank page before each, as the address alone does not load the page again and would keep the type.
+  const chooseType = async () => {
+    const type = await page.evaluate<string>(`(() => {
+      const b = document.querySelectorAll('[aria-label="Workout type"] button')[1];
+      b.click();
+      return b.textContent;
+    })()`);
+    await until(page, `the ${type} filter`, `${LOADED.cardio} && document.querySelectorAll('[aria-label="Workout type"] button')[1].getAttribute('aria-pressed') === 'true'`);
+    return type;
+  };
+  for (const [base, vo2] of [[cardioUrl, false], [vo2Url, true]] as const) {
+    for (const typed of [false, true]) {
+      for (const pace of [false, true]) {
+        await page.send('Page.navigate', { url: 'about:blank' });
+        await open('cardio', ONE_SCREEN.width, ONE_SCREEN.height, false, base);
+        const type = typed ? await chooseType() : 'All';
+        if (pace) {
+          await page.evaluate(`[...document.querySelectorAll('[aria-label="Metric"] button')].find((b) => b.textContent === 'Pace').click()`);
+          await until(page, 'the Pace note', `document.querySelector('section[aria-label="Fitness trend"] .note')?.textContent.includes('lower is faster')`);
+        }
+        const state = `${vo2 ? 'VO2 max, ' : ''}${type}, ${pace ? 'Pace' : 'Per heartbeat'}`;
+        report(`Cardio 1440x900 ${state}`, await shot(`1440x900-${state.replaceAll(', ', '-').replaceAll(' ', '')}`), 'height');
+        if (vo2 && !(await page.evaluate<boolean>(`!!document.querySelector('[aria-label="VO2 max"]')`)))
+          failures.push(`Cardio 1440x900 ${state}: has no VO2 max figure, so the page with one is not checked`);
+      }
+    }
+  }
+
+  // The tip and the keyboard on the fixture without VO2 max: All on the first metric, then the first type.
+  await page.send('Page.navigate', { url: 'about:blank' });
   await open('cardio', ONE_SCREEN.width, ONE_SCREEN.height, false);
-  report('Cardio 1440x900 All', await shot('1440x900-all'), 'height');
   const trend = await page.evaluate<{ lines: number }>(`(() => {
     const card = document.querySelector('section[aria-label="Fitness trend"]');
     return { lines: card.querySelectorAll('svg.trend-chart path.line').length };
@@ -731,13 +770,7 @@ async function main(): Promise<number> {
   if (key.rows === 0 || key.dots !== key.rows || key.plain > 0 || key.rows !== key.rings)
     failures.push(`Cardio: the fitness trend's tip does not name each line that day by its colour (${key.rows} rows, ${key.dots} dots, ${key.plain} plain, ${key.rings} lines)`);
   await page.evaluate('document.activeElement.blur()');
-  const type = await page.evaluate<string>(`(() => {
-    const b = document.querySelectorAll('[aria-label="Workout type"] button')[1];
-    b.click();
-    return b.textContent;
-  })()`);
-  await until(page, `the ${type} filter`, `${LOADED.cardio} && document.querySelectorAll('[aria-label="Workout type"] button')[1].getAttribute('aria-pressed') === 'true'`);
-  report(`Cardio 1440x900 ${type}`, await shot(`1440x900-${type}`), 'height');
+  await chooseType();
 
   // The keyboard: a focused trend chart shows its newest day and the arrow keys move along it; a
   // focused week of the effort chart shows that week.
@@ -912,7 +945,7 @@ async function main(): Promise<number> {
     for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
       const size = `${width}x${height}`;
       const name = `${label} ${size}`;
-      await open(view, width, height, mobile, fixture && { bare: bareUrl, unscored: unscoredUrl }[fixture]);
+      await open(view, width, height, mobile, fixture && { bare: bareUrl, vo2: vo2Url, unscored: unscoredUrl }[fixture]);
       const m = await shot(`${size}-${fixture ?? 'full'}`);
       report(name, m, mobile ? 'width' : 'height');
       const r = await page.evaluate<{ width: number; bottom: number; under: number; cut: number[]; inner: number; optional: number; scores: number; rowsGap: number | null; readings: number }>(`(() => {

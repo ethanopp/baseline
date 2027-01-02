@@ -2404,6 +2404,15 @@ button.muscle-measure:focus-visible {
   grid-area: head;
 }
 
+/* VO2 max is a signal's head without a chart: it takes its own height and the two charts share the rest. */
+.cardio-signals .body-card.vo2 {
+  flex: none;
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    'head value'
+    'change value';
+}
+
 .cardio-signals .kpi {
   display: contents;
 }
