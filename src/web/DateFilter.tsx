@@ -25,7 +25,7 @@ export const periodLabel = (r: CardRange) => (r.since === null ? r.label : `Last
  * What a score's change is measured over: "over 90 days" from a reading before the chosen range, or
  * "since first reading" when there is none, as for all time (`changeOver` says which).
  */
-export const changeSuffix = (r: CardRange, against: ScoreChange['against']) =>
+export const changeSuffix = (r: Pick<CardRange, 'label'>, against: ScoreChange['against']) =>
   against === 'first' ? 'since first reading' : `over ${r.label.toLowerCase()}`;
 
 /** What a total is compared with, for the chosen range: "vs prior 90d"; null for all time, which has no period before it. */

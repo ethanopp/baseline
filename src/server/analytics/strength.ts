@@ -5,8 +5,20 @@ import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
 import { recordKey } from './merge';
 import { estimatedShares, parseShares } from './muscles';
-import { changeOver, type ScoreChange } from './overview';
-import { type CardRange, cardRanges, inRange, perRange, previousSince, type RangeId } from './ranges';
+import type { ChangeTone } from './measures';
+import {
+  type Agg,
+  changeOver,
+  type KpiTile,
+  type KpiUnit,
+  kpiTile,
+  type Reading,
+  type ScoreChange,
+  windowOf,
+  windowsOf,
+  workoutFigure,
+} from './overview';
+import { type CardRange, cardRanges, perRange, type RangeId } from './ranges';
 import { countedWorkouts } from './workout-records';
 
 /**
@@ -25,15 +37,6 @@ export const REGIONS = [
 
 export type RegionId = (typeof REGIONS)[number]['id'];
 
-/** One range's strength workouts from every connected source's common records. */
-export type TrainingFigures = {
-  sessions: number;
-  /** Null when no workout in the range reports a duration. */
-  trainingS: number | null;
-  /** Null when no workout in the range reports a volume. */
-  volumeKg: number | null;
-};
-
 /** One muscle's training time and volume in a range (see `credits` for what each counts). */
 export type MuscleRow = {
   key: string;
@@ -45,6 +48,8 @@ export type MuscleRow = {
   volumeKg: number | null;
   /** The volume in the period of the same length just before; null when it had none, and for all time. */
   previousVolumeKg: number | null;
+  /** The time in the period of the same length just before, classes without sets included; null when it had none, and for all time. */
+  previousTimeS: number | null;
 };
 
 /** One server-local day's scores; a series the day lacks is null. */
@@ -60,8 +65,8 @@ export type ScoreTile = {
 export type StrengthPage = {
   /** The range choices, each with its server-local first day (null for all time). */
   ranges: CardRange[];
-  /** Null when no connected source has a strength workout. */
-  training: Record<RangeId, TrainingFigures> | null;
+  /** Sessions, training time and volume (STRENGTH_FIGURES) per range; null when no connected source has a strength workout. */
+  training: Record<RangeId, KpiTile[]> | null;
   /** Every range, most time first, then by volume, then by label; empty when there is no strength workout at all. */
   muscles: Record<RangeId, MuscleRow[]>;
   /** Null unless SCORE_SOURCE is connected and has a score. */
@@ -79,6 +84,8 @@ const sumOrNull = (vs: (number | null)[]): number | null => {
 };
 
 type StrengthWorkout = {
+  source: string;
+  startedAt: string;
   day: string;
   durationS: number | null;
   volumeKg: number | null;
@@ -95,29 +102,54 @@ function strengthWorkouts(db: Database, connected: readonly SourceId[]): Strengt
   if (connected.length === 0) return [];
   const counted = countedWorkouts(db, connected);
   return db
-    .query<Omit<StrengthWorkout, 'day' | 'members'> & { startedAt: string; members: string }, string[]>(
-      `SELECT started_at AS startedAt, duration_s AS durationS, volume_kg AS volumeKg, kind, name,
+    .query<Omit<StrengthWorkout, 'day' | 'members'> & { members: string }, string[]>(
+      `SELECT source, started_at AS startedAt, duration_s AS durationS, volume_kg AS volumeKg, kind, name,
          muscle_shares AS muscleShares, members
        FROM ${counted.sql} w WHERE workout_type = 'strength'`,
     )
     .all(...counted.params)
-    .map(({ startedAt, members, ...w }) => ({
+    .map(({ members, ...w }) => ({
       ...w,
-      day: localDate(new Date(startedAt)),
+      day: localDate(new Date(w.startedAt)),
       members: JSON.parse(members) as StrengthWorkout['members'],
     }));
 }
 
-function training(workouts: readonly StrengthWorkout[], ranges: StrengthPage['ranges']): StrengthPage['training'] {
+/**
+ * The card's totals, in display order: each read from a counted strength workout (null when it has
+ * none) and aggregated over the range against the period before it, as the Overview's totals.
+ */
+export const STRENGTH_FIGURES = [
+  { id: 'sessions', label: 'Sessions', unit: 'count', agg: 'count', tone: 'normal', read: () => 1 },
+  { id: 'time', label: 'Training time', unit: 'seconds', agg: 'sum', tone: 'normal', read: (w) => w.durationS },
+  { id: 'volume', label: 'Volume', unit: 'kg', agg: 'sum', tone: 'normal', read: (w) => w.volumeKg },
+] as const satisfies readonly {
+  id: string;
+  label: string;
+  unit: KpiUnit;
+  agg: Agg;
+  tone: ChangeTone;
+  read: (w: StrengthWorkout) => number | null;
+}[];
+
+/**
+ * The totals per range, one tile per STRENGTH_FIGURES figure: the Overview's windows and figure
+ * (`windowsOf`, `workoutFigure`, `kpiTile`), as Cardio's strip builds its own, so a figure with no
+ * data in the range is null and its change null without any in the period before; all time has no
+ * period before. One slim row, so no per-source split.
+ */
+function training(workouts: readonly StrengthWorkout[], ranges: StrengthPage['ranges'], today: string): StrengthPage['training'] {
   if (workouts.length === 0) return null;
-  return perRange(ranges, ({ since }) => {
-    const ws = inRange(workouts, since);
-    return {
-      sessions: ws.length,
-      trainingS: sumOrNull(ws.map((w) => w.durationS)),
-      volumeKg: sumOrNull(ws.map((w) => w.volumeKg)),
-    };
-  });
+  return perRange(ranges, (range) =>
+    STRENGTH_FIGURES.map((spec) => {
+      const readings = workouts.flatMap((w): Reading[] => {
+        const value = spec.read(w);
+        return value === null ? [] : [{ source: w.source, day: w.day, at: w.startedAt, value }];
+      });
+      const { value, change, against } = workoutFigure(readings, spec.agg, windowsOf(range, today));
+      return kpiTile(spec, { value, change, against });
+    }),
+  );
 }
 
 /** One workout's sets of one movement, added up: each figure as its source reports it, null when no set has it. */
@@ -209,25 +241,37 @@ function muscles(
 ): StrengthPage['muscles'] {
   if (workouts.length === 0) return perRange(ranges, () => []);
   const all = credits(db, connected, workouts).filter((c) => c.timeS > 0 || c.volumeKg !== null);
-  return perRange(ranges, ({ id, since }) => {
+  return perRange(ranges, (range) => {
     const rows = new Map<string, MuscleRow>();
     const row = ({ key, label }: { key: string; label: string }): MuscleRow => {
-      const r = rows.get(key) ?? { key, label, timeS: 0, timePct: null, volumeKg: null, previousVolumeKg: null };
+      const r = rows.get(key) ?? {
+        key,
+        label,
+        timeS: 0,
+        timePct: null,
+        volumeKg: null,
+        previousVolumeKg: null,
+        previousTimeS: null,
+      };
       rows.set(key, r);
       return r;
     };
     for (const m of MUSCLES) row({ key: m.id, label: m.label });
-    for (const c of inRange(all, since)) {
-      const r = row(c);
-      r.timeS += c.timeS;
-      r.volumeKg = sumOrNull([r.volumeKg, c.volumeKg]);
-    }
-    const before = previousSince(today, id);
-    if (since !== null && before !== null) {
-      for (const c of all) {
-        if (c.volumeKg === null || c.day < before || c.day >= since) continue;
-        const r = row(c);
-        r.previousVolumeKg = (r.previousVolumeKg ?? 0) + c.volumeKg;
+    const w = windowsOf(range, today);
+    for (const c of all) {
+      switch (windowOf(c.day, w)) {
+        case 'current': {
+          const r = row(c);
+          r.timeS += c.timeS;
+          r.volumeKg = sumOrNull([r.volumeKg, c.volumeKg]);
+          break;
+        }
+        case 'previous': {
+          const r = row(c);
+          if (c.timeS > 0) r.previousTimeS = (r.previousTimeS ?? 0) + c.timeS;
+          r.previousVolumeKg = sumOrNull([r.previousVolumeKg, c.volumeKg]);
+          break;
+        }
       }
     }
     const totalS = [...rows.values()].reduce((sum, r) => sum + r.timeS, 0);
@@ -271,7 +315,7 @@ export function strengthPage(db: Database, connected: readonly SourceId[], now: 
   const workouts = strengthWorkouts(db, connected);
   return {
     ranges,
-    training: training(workouts, ranges),
+    training: training(workouts, ranges, today),
     muscles: muscles(db, connected, workouts, ranges, today),
     scores: scores(db, connected, ranges),
   };

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { FITNESS_METRICS, type FitnessMetricId, type FitnessTrend } from '../server/analytics/cardio';
 import type { RangeId } from '../server/analytics/ranges';
 import { seriesTone } from './chart';
-import { SeriesPills, toggleShown } from './SeriesPills';
 import { TrendChart } from './TrendChart';
 
 /** What a metric's line needs, for the note shown when no type has enough workouts. */
@@ -18,27 +17,23 @@ export type CardioViewProps = {
   data: FitnessTrend;
   range: RangeId;
   metric: FitnessMetricId;
-  /** The keys of the types the person has hidden. */
-  hidden: readonly string[];
   onMetric: (id: FitnessMetricId) => void;
-  onToggle: (key: string) => void;
 };
 
 /**
  * The fitness trend: a line per cardio workout type, as percent change from the range's first
- * point, with a pill to show or hide each and a metric switch. Every number comes
- * from the server.
+ * point, every one shown, and a metric switch. The chart's tip names each type by its line's colour.
+ * Every number comes from the server.
  */
-export function CardioView({ data, range: rangeId, metric, hidden, onMetric, onToggle }: CardioViewProps) {
+export function CardioView({ data, range: rangeId, metric, onMetric }: CardioViewProps) {
   const range = data.ranges.find((r) => r.id === rangeId);
   if (!range) return null;
   const metricLabel = FITNESS_METRICS.find((m) => m.id === metric)?.label ?? metric;
-  // The one list that gives each type its line and colour; the pills and the chart both read it.
+  // The one list that gives each type its line and colour; the chart and its tip read it.
   const lines = data.lines[range.id][metric].map((l) => {
     const i = data.types.findIndex((t) => t.key === l.key);
     return { key: l.key, label: data.types[i]?.label ?? l.key, tone: seriesTone(i), points: l.points };
   });
-  const visible = lines.filter((l) => !hidden.includes(l.key));
   return (
     <section className="card cardio" aria-label="Fitness trend">
       <div className="card-head">
@@ -56,12 +51,11 @@ export function CardioView({ data, range: rangeId, metric, hidden, onMetric, onT
       ) : (
         <>
           {metric === 'pace' && <p className="note">Pace: lower is faster, so a falling line is an improvement</p>}
-          <SeriesPills label="Workout types" lines={lines} shown={visible.map((l) => l.key)} onToggle={onToggle} />
           <TrendChart
-            lines={visible}
+            lines={lines}
             height="fill"
             format={percent}
-            label={`${metricLabel}, percent change over ${range.label.toLowerCase()}${metric === 'pace' ? ', lower is faster' : ''}: ${visible.map((l) => l.label).join(', ')}`}
+            label={`${metricLabel}, percent change over ${range.label.toLowerCase()}${metric === 'pace' ? ', lower is faster' : ''}: ${lines.map((l) => l.label).join(', ')}`}
           />
         </>
       )}
@@ -69,19 +63,8 @@ export function CardioView({ data, range: rangeId, metric, hidden, onMetric, onT
   );
 }
 
-/** The fitness trend over `range`, with its chosen metric and hidden types, which only change what is shown. */
+/** The fitness trend over `range`, with its chosen metric, which only changes what is shown. */
 export function Cardio({ data, range }: { data: FitnessTrend; range: RangeId }) {
   const [metric, setMetric] = useState<FitnessMetricId>('perBeat');
-  // Hidden rather than shown, so a type that appears on switching range is shown.
-  const [hidden, setHidden] = useState<readonly string[]>([]);
-  return (
-    <CardioView
-      data={data}
-      range={range}
-      metric={metric}
-      hidden={hidden}
-      onMetric={setMetric}
-      onToggle={(key) => setHidden((h) => toggleShown(h, key))}
-    />
-  );
+  return <CardioView data={data} range={range} metric={metric} onMetric={setMetric} />;
 }

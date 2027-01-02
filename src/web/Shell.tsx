@@ -5,7 +5,8 @@ import type { Page, View } from './pages';
 type Props = { tabs: readonly Page[]; view: View; filter?: ReactNode; children: ReactNode };
 
 /**
- * The frame around every view: the top bar with Settings, then a tab per page with the page's
+ * The frame around every view: the top bar (the logo, `public/logo.svg`, beside the app's name and
+ * subtitle, and Settings), then a tab per page with the page's
  * filters (`filter`), when it has any, at the end of their row.
  * Tabs are links marked with aria-current: they change the address, and native links
  * are reached by Tab and followed by Enter without key handling of our own. Where the tabs do not
@@ -31,9 +32,12 @@ export function Shell({ tabs, view, filter, children }: Props) {
   return (
     <>
       <header className="topbar">
-        <div>
-          <h1>Baseline</h1>
-          <p className="label">Your training, in one place</p>
+        <div className="brand">
+          <img className="brand-logo" src="/logo.svg" alt="" aria-hidden="true" />
+          <div>
+            <h1>Baseline</h1>
+            <p className="label">Your training, in one place</p>
+          </div>
         </div>
         <a className="settings-link" href="#settings" aria-current={current('settings')}>
           <Icon name="settings" />

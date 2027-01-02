@@ -173,6 +173,7 @@ function StrengthPageView({ range }: { range: RangeId }) {
               movements={list}
               progress={progress}
               effort={e}
+              range={range}
               selected={selected}
               onSelect={setChosen}
               units={s.units}

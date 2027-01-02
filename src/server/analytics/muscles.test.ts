@@ -342,7 +342,7 @@ describe("the readiness source's reading", () => {
     }
     expect(muscle(map, 'chest')?.level).toBe('fresh');
     expect(new Set(map.muscles.map((m) => m.level))).toEqual(new Set(['fresh', 'recovering', 'fatigued']));
-    expect(map.reading).toEqual({ sourceLabel: 'Tonal', state: 'used', readAt: READ_AT, levels: 'reading' });
+    expect(map.reading).toEqual({ sourceLabel: 'Tonal', levels: 'reading' });
     expect(listed(map)).toEqual(listed(notConnected));
   });
 
@@ -354,21 +354,21 @@ describe("the readiness source's reading", () => {
     }
     expect(muscle(map, 'chest')?.level).toBe('fatigued');
     for (const m of map.muscles.filter((x) => x.id !== 'chest' && x.id !== 'quads')) expect(m.levelFrom).toBe('reading');
-    expect(map.reading).toMatchObject({ state: 'used', levels: 'mixed' });
+    expect(map.reading).toEqual({ sourceLabel: 'Tonal', levels: 'mixed' });
     expect(listed(map)).toEqual(listed(notConnected));
   });
 
-  test('no reading stored (refused or failed): every level is the estimate, and the reading says none', () => {
+  test('no reading stored (refused or failed): every level is the estimate, and the reading says so', () => {
     const map = loadWith({ view: null });
     allEstimate(map);
-    expect(map.reading).toEqual({ sourceLabel: 'Tonal', state: 'none', readAt: null, levels: 'estimate' });
+    expect(map.reading).toEqual({ sourceLabel: 'Tonal', levels: 'estimate' });
     expect(listed(map)).toEqual(listed(notConnected));
   });
 
-  test('a stale reading is not used: every level is the estimate, and the reading says stale', () => {
+  test('a stale reading is not used: every level is the estimate, and the reading says so', () => {
     const map = loadWith({ view: view(SCORES, true) });
     allEstimate(map);
-    expect(map.reading).toEqual({ sourceLabel: 'Tonal', state: 'stale', readAt: READ_AT, levels: 'estimate' });
+    expect(map.reading).toEqual({ sourceLabel: 'Tonal', levels: 'estimate' });
     expect(listed(map)).toEqual(listed(notConnected));
   });
 });
@@ -442,7 +442,8 @@ describe('muscleMap', () => {
     });
     // The sync stored Tonal's readiness too: each muscle it scored takes its level from it.
     const view = muscleReadiness(ctx.db, syncNow);
-    expect(map.reading).toMatchObject({ state: 'used', readAt: view?.readAt });
+    expect(view?.stale).toBe(false);
+    expect(map.reading?.levels).not.toBe('estimate');
     for (const r of view?.muscles ?? []) {
       if (r.level !== null) expect(muscle(map, r.id)).toMatchObject({ level: r.level, levelFrom: 'reading', score: r.score });
     }

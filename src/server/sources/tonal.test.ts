@@ -493,7 +493,7 @@ describe('common records', () => {
   test('without the movements endpoint, sets are still stored and the list shows them unnamed', async () => {
     const { ctx } = await connected({ movements404: true });
     await tonalAdapter.sync(ctx);
-    expect(movementList(ctx.db, ['tonal']).map((m) => [m.id, m.name, m.muscleGroups, m.basis])).toEqual([
+    expect(movementList(ctx.db, ['tonal'], NOW).map((m) => [m.id, m.name, m.muscleGroups, m.basis])).toEqual([
       ['mv-bench', null, [], 'tonal-1rm'],
       ['mv-row', null, [], 'tonal-1rm'],
       ['mv-squat', null, [], 'tonal-1rm'],

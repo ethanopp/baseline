@@ -21,7 +21,7 @@ On this page:
 
 - [The date filter](#the-date-filter)
 - [Overview](#overview): score and body tiles, workout totals, activity heatmap, muscle load, cardio effort
-- [Strength](#strength): strength scores, muscles, movements and personal bests
+- [Strength](#strength): strength scores, muscles, movements and their effort
 - [Cardio](#cardio): headline figures, fitness trend, distance, heart rate zones, body signals
 - [Body](#body)
 - [Workout History](#workout-history): the workout window, ignored records, duplicates, merging
@@ -34,11 +34,11 @@ Each page has one filter: 30 days, 90 days, 1 year (365 days) or all time. It op
 
 - **Days and weeks.** A day starts and ends at midnight in the server's time zone. A week runs from Sunday to Saturday. A workout belongs to the day it started.
 - **Totals and averages** cover the days in the range. Their change compares them with the period of the same length just before. All time has nothing before it, so it shows no change.
-- **Latest readings** (scores, body measures, body signals) are compared with the last reading before the range began. If there is none, they are compared with the first reading in the range. For all time, that is the first reading ever.
+- **Latest readings** (scores, body measures, body signals, a movement's current value) are compared with the last reading before the range began. If there is none, they are compared with the first reading in the range. For all time, that is the first reading ever.
 - **How changes are shown.** Changes are in whole percent. Body fat is already a percentage, so its change is in percentage points, to one decimal. A dash means there is nothing to compare with. That includes a comparison with zero.
 - **Colours.** Up is green and down is orange. For body fat and resting heart rate it is the other way round. Weight and average heart rate have no good or bad direction.
 
-These keep a period of their own and ignore the filter: the activity heatmap (52 weeks), muscle load (four days), distance this year, a movement's best (all time) and a movement's sets by effort (30 days).
+These keep a period of their own and ignore the filter: the activity heatmap (52 weeks), muscle load (four days), distance this year, a movement's current value (its latest workout, whatever the range; its change follows the filter) and a movement's sets by effort (30 days).
 
 *Origin: Baseline's choice.*
 
@@ -210,6 +210,8 @@ Overall, upper body, lower body and core are Tonal's own scores. Each day keeps 
 
 These cover every connected source's counted strength workouts in the range, not only Tonal's. Training time adds up their durations. Volume adds up the volume of those that report one. A strength class titled as a warm-up or cool-down is not a strength workout here: it has [a type of its own](#workout-types-and-excluded-workouts).
 
+Each shows its percent change against the same figure over the period of the same length just before, as the Overview's [workout totals](#workout-totals) do. The change is a dash when that period has none of the figure, or has zero. All time has no period before, so it shows no change. A range with no strength workout shows a dash for every figure, Sessions included.
+
 *Origin: the figures are Vendor. What is counted is Baseline's choice.*
 
 ### Set weight and volume
@@ -235,26 +237,27 @@ Each muscle's time and volume in the range, from the same workouts as the totals
 
 **The percent** is a muscle's share of all muscles' time added together. Because of the half credits, that sum is not the same as the training time above it.
 
-**The mark on the volume bar** is the muscle's volume in the period of the same length just before. All time has none.
+**The marks on the bars.** The mark on the time bar is the muscle's time in the period of the same length just before, credited the same way, so time from classes without sets counts. The mark on the volume bar is its volume in that period. A muscle with nothing in the range but something before still gets a bar, empty, to carry the mark. All time has no period before, so it has no marks. Each bar's tip gives the figure for the range and the one for the period before.
 
 **Names Baseline does not know, or that you chose to ignore.** In recorded sets, such a name keeps a row of its own here, under the source's name. In a class's reported shares it gets no row: it is [left out, and its time goes to the class's other muscles](#which-muscles-a-workout-works).
 
 *Origin: time and volume are Vendor, unofficial. The half credit and the rest are Baseline's choice.*
 
-### Movements, personal bests and trends
+### Movements and trends
 
-This list comes from Tonal's sets.
+This list comes from Tonal's sets. It is ordered by the day each movement was last trained, newest first, then by name.
 
 - **Est. 1RM** (estimated one-rep max) is Tonal's estimate of the most you could lift once. It is used if any set of the movement has one. Its unit is unconfirmed; Baseline reads it as pounds.
 - **Heaviest** is used for a movement with no such estimate. It is the highest set weight, [on one cable](#set-weight-and-volume).
-- **The best** is the highest value ever, on the first day it was reached. Matching it later does not move the date.
+- **A movement's value** is its current one: the highest estimate (or heaviest set) in its latest workout that has one, not its highest ever. A made-up example: 65 kg two months ago and 60 kg in the latest workout shows 60 kg.
+- **Its change** follows [the date filter](#the-date-filter) as a latest reading does: the value against the latest workout before the range, else the first workout in it (for all time, the first ever). With no workout in the range, or only one workout to compare, there is no change.
 - **The chart** has one point per workout, the highest value in that workout. **Range** is the lowest and highest point in the chosen dates. **Change** is the last point minus the first, and needs two workouts.
 
-Warm-up sets count. The list and the bests use **every Tonal set ever stored**, including workouts of an unticked type, workouts shorter than your minimum, and workouts since deleted in Tonal.
+Warm-up sets count. The list and its values use **every Tonal set ever stored**, including workouts of an unticked type, workouts shorter than your minimum, and workouts since deleted in Tonal.
 
-*Origin: the values are Vendor, unofficial. How the best and the change are picked is Baseline's choice.*
+*Origin: the values are Vendor, unofficial. How the current value and the changes are picked is Baseline's choice.*
 
-### Sets by effort and "Room to push"
+### Sets by effort and effort tags
 
 Tonal estimates how many more reps you could have done in each set (reps in reserve). Over the last 30 days, today included:
 
@@ -264,11 +267,17 @@ Tonal estimates how many more reps you could have done in each set (reps in rese
 | 1 to less than 4 | Optimal |
 | Less than 1 | Max |
 
-**Room to push** appears when 60% or more of a movement's sets were easy.
+Each movement with counted sets carries one tag, checked in this order:
+
+1. **Room to push** when 60% or more of its sets were easy.
+2. **At the limit** when 40% or more were max.
+3. **On target** otherwise.
+
+So a movement that is both, such as 3 easy and 2 max of 5 sets, has room to push. The list can be narrowed to one tag. The selected movement's card shows its sets by zone as a bar, with each zone's name and share written in its segment; a zone with no sets has no segment.
 
 Warm-up sets and sets without an estimate are left out here. Workouts deleted in Tonal are left out too, but unticked types and short workouts are not.
 
-*Origin: the reps left are Vendor, unofficial. The effort bands and the 30 days are Baseline's choice. The 60% is a Draft.*
+*Origin: the reps left are Vendor, unofficial. The effort bands, the 30 days and the order of the tags are Baseline's choice. The 60% and the 40% are Drafts.*
 
 ## Cardio
 
@@ -392,7 +401,7 @@ These appear nowhere in Workout History, and in no total:
 
 Peloton workouts that Peloton does not mark as complete are not read at all.
 
-The exceptions are Tonal's [movements and bests](#movements-personal-bests-and-trends) and [sets by effort](#sets-by-effort-and-room-to-push).
+The exceptions are Tonal's [movements](#movements-and-trends) and [sets by effort](#sets-by-effort-and-effort-tags).
 
 *Origin: the half and the 15 minutes are Drafts. The rest is Baseline's choice.*
 
@@ -460,7 +469,7 @@ A disconnected source's data is hidden, not deleted. It returns when you reconne
 
 ### Workout types and excluded workouts
 
-Unticking a type takes its workouts out of every total and chart, except Tonal's [movements and bests](#movements-personal-bests-and-trends) and [sets by effort](#sets-by-effort-and-room-to-push). They stay in Workout History, marked Excluded. Ticking it again brings them back. A merged workout follows the type of the record that names it.
+Unticking a type takes its workouts out of every total and chart, except Tonal's [movements](#movements-and-trends) and [sets by effort](#sets-by-effort-and-effort-tags). They stay in Workout History, marked Excluded. Ticking it again brings them back. A merged workout follows the type of the record that names it.
 
 A type seen for the first time counts. The one exception is **Warm-up & cool-down**, which starts unticked. It holds every workout whose title says warm up or cool down, whatever the activity.
 
