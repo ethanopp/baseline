@@ -497,6 +497,12 @@ Owner's decision, 2027-01-02. Where this differs from an earlier line, this sect
 
 - [ ] A Workout History row also shows the workout's distance and average heart rate when it has them, and nothing in their place when it does not.
 
+### Keep Oura's mark on merged workouts (before Phase 8)
+
+Owner's decision, 2027-01-02. Where this differs from an earlier line, this section wins.
+
+- [ ] A merged workout keeps Oura's easy, moderate or hard mark when Oura's record has one, whichever record names the workout. The mark is used only where it is today: when there is not enough heart rate, or for muscle load when there is no better measure.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
