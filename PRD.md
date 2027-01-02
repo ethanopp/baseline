@@ -455,10 +455,10 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 Owner's decision, 2027-01-02, replacing the one of 2027-01-01 that removed forearms everywhere. Tonal's fatigue chart shows eleven muscles and no forearms, but its movement library tags forearms (13 movements, checked on the owner's data), so only the muscle load card drops them. Where this differs from an earlier line, this section wins.
 
-- [ ] Forearms stays a muscle everywhere it is today (Strength's muscle rows and filter, Movements' muscle filter, the muscle names setting, class shares, title words, movements), except on the muscle load card.
-- [ ] The muscle load card (the body figure with its Fresh, Recovering and Fatigued tags), wherever it appears, shows Tonal's eleven: no forearm score, estimate or tag.
-- [ ] On that card the body figure still draws the forearms, in the plain body colour, never shaded by a level, and choosing them does nothing.
-- [ ] Stored data is not changed and no name is read differently.
+- [x] Forearms stays a muscle everywhere it is today (Strength's muscle rows and filter, Movements' muscle filter, the muscle names setting, class shares, title words, movements), except on the muscle load card.
+- [x] The muscle load card (the body figure with its Fresh, Recovering and Fatigued tags), wherever it appears, shows Tonal's eleven: no forearm score, estimate or tag.
+- [x] On that card the body figure still draws the forearms, in the plain body colour, never shaded by a level, and choosing them does nothing.
+- [x] Stored data is not changed and no name is read differently.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 

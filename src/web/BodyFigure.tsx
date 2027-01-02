@@ -105,7 +105,7 @@ function Paths({ shape, className }: { shape: Shape; className?: string }) {
 export type FigureMuscle = { id: MuscleId; label: string; className?: string };
 
 /**
- * One view of the body: what is not a muscle in grey, then each given muscle that has a shape on
+ * One view of the body: what is not a muscle, and any muscle not given, in grey, then each given muscle that has a shape on
  * this view as a group chosen by click or by Enter or Space, its label shown on hover. `targetProps` lets a screen make each
  * muscle a drop target.
  */
@@ -140,6 +140,13 @@ export function BodyFigure({
       aria-label={`${view === 'front' ? 'Front' : 'Back'} of the body`}
     >
       <Paths shape={BODY} className="body" />
+      {/* A muscle the screen does not give is drawn as body: no level, nothing to choose. */}
+      {(Object.keys(SHAPES) as MuscleId[])
+        .filter((id) => !muscles.some((m) => m.id === id))
+        .map((id) => {
+          const shape = SHAPES[id][view];
+          return shape && <Paths key={id} shape={shape} className="body" />;
+        })}
       {muscles.map((m) => {
         const shape = SHAPES[m.id][view];
         if (!shape) return null;

@@ -4,6 +4,14 @@
  * does not break them. One readiness test pins `READINESS_LEVELS` on purpose.
  */
 import type { Intensity } from '../db';
+import { MUSCLES } from '../muscles';
+
+/**
+ * The muscles the map scores, in MUSCLES order: Tonal's eleven, as its fatigue chart shows them.
+ * Forearms stays a muscle everywhere else (Tonal's movements tag it), but has no level here; the
+ * figure draws it as plain body (web/BodyFigure.tsx).
+ */
+export const LOAD_MUSCLES = MUSCLES.filter((m) => m.id !== 'forearms');
 
 /** The days that count: today and the 3 server-local days before it. */
 export const WINDOW_DAYS = 4;
