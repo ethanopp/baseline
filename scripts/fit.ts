@@ -5,20 +5,29 @@
 // charts.fixture.ts for the movement chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
-// for All or for one type; when the Overview scrolls down at 1440x900 or 2000x1650
+// for All or for one type, or there, for All, its fitness trend has pills, fewer than two lines, or a focused
+// tip without a row and a coloured dot for each line that day; when the Overview scrolls down at 1440x900 or 2000x1650
 // (either page, and Body and Strength, at All time too), or at 2000x1650
 // is narrower than the window or leaves its bottom empty, or its muscle figures, as drawn, leave
-// their card empty; when Body, Strength, Workout
-// History, Cardio (also without its effort and body signals cards) or Settings, at either size, scrolls down or
-// sideways, is narrower than the window less its padding, leaves its bottom empty under any card of its
-// last row or under a card's chart, or (at 1440x900) has a long list that is not cut by its card, or on a phone
-// has a list that is; when changing what such a list shows leaves it part way down; when pressing
+// their card empty; when, at 1440x900, the muscle load card has a note under its title or its
+// Fresh, Recovering and Fatigued groups, beside the figures, do not split its body's height; when Body, Strength, Workout
+// History, Strength without its score card, Cardio (also without its effort and body signals cards) or Settings, at
+// either size, scrolls down or sideways, is narrower than the window less its padding, leaves its bottom
+// empty under any card of its last row or under a card's chart, or (at 1440x900) has a long list that is
+// not cut by its card, or on a phone has a list that is, or leaves more than a little under the last row
+// of a muscle list that does not scroll; when hovering, focusing or (on a phone) tapping a Strength muscle
+// bar shows no tip, or a top row's tip is out of the window, a mouse leaving leaves it, ArrowDown does not
+// move it to the next row, or a swipe up from a bar leaves one; when changing what such a list shows leaves it part way down; when pressing
 // 30 days leaves Workout History's older workouts listed; when, at 390x844, choosing a
 // movement by press or by Enter does not bring its row, name and whole chart on screen, chart under
-// row, or loses the sort or the focus, or when loading Strength scrolls the page; when an old
+// row, or loses the effort filter or the focus, or when loading Strength scrolls the page; when, at
+// 1440x900, 2000x1650 or 390x844, the chosen movement's card is not titled "<movement> One Rep Max"
+// (or "Heaviest"), its effort bar has no segment, a cut-off label or a segment for an empty zone, or a
+// movement dropdown is not the search box's height, border and corners; when an old
 // #movements address does not open the Strength page; when Body's cards are not each a full-width row,
 // or a day hovered, clicked (after another chart was) or, on a phone, tapped on one of its charts is not
-// shown at one place on all four, with "No reading" where there is none, or stays once the mouse leaves; when a page scrolls
+// shown at one place on all four, with "No reading" where there is none, or stays once the mouse leaves, or
+// a Body card has a line of its readings; when a page scrolls
 // sideways on a 390 px phone; when any chart's drawing is not the size the chart is drawn at; when hovering the Overview's cardio
 // chart, focusing a trend chart, a cardio week or a heatmap day, pressing ArrowLeft on a trend
 // chart, or tapping one shows no values (or the wrong ones); when, at 390x844, a swipe up from a Body
@@ -39,8 +48,10 @@
 // and leave the row "Not connected"; or when, on Settings or in its open source dialog at those sizes, the
 // action buttons are not all one height or a form's buttons do not sit side by side, or a heart rate
 // the server refuses stays in the form; or when, on any page or Settings at
-// 1440x900, 2000x1650 or 390 px, a card's title is not 17 px in from its card's corner, the label of
-// the totals beside the heatmap is not level with its title, a trend or line chart has no dates under it, or dates that
+// 1440x900, 2000x1650 or 390 px, the logo in the top bar does not load, is not square and as tall as
+// the title and subtitle together, or is not left of them with Settings to their right, a card's
+// title is not 17 px in from its card's corner, the totals beside the heatmap have a label over
+// them, a trend or line chart has no dates under it, or dates that
 // overlap or leave it (at the default range or All time), or the date filter is not at the right of the
 // tab row (under it on a phone), makes that row taller, or shows on a page where nothing follows it, or Cardio's type
 // filter is not beside it (above it on a phone); or when
@@ -48,7 +59,10 @@
 // the page scrolls sideways; or when, at 390x844, any page's own tab is not wholly in view in the tab bar
 // once the page has opened (which must not scroll the page or move the focus), Workout History's after a
 // reload or a change of address, the Overview's after going Back, or Body's when tabs before it come
-// late; or when new data moves a tab bar scrolled by hand.
+// late; or when new data moves a tab bar scrolled by hand; or when, at 1440x900, 2000x1650 or 390 px,
+// choosing a muscle (a tag by click, a figure's region by Enter) or a cardio effort week (by click, on
+// the Overview and on Cardio) opens no workout sheet, opens one not on its first workout, draws a list
+// under the card, or closing it does not give focus back to what opened it.
 // `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -144,14 +158,40 @@ const TABS_ROW = 41;
 /**
  * The pages that fill the window with one part (`fills`), the cards of its last row (`last`), each of
  * which must reach the bottom, and the long lists in it that scroll in their cards. `bare`: on the
- * database whose Cardio page has no effort and no body signals card.
+ * database whose Cardio page has no effort and no body signals card. `unscored`: on the Overview's
+ * database without strength scores, so Strength has no score card. `rows`: a list whose rows share its
+ * height, so when it does not scroll it leaves no more than EMPTY_BOTTOM under its last row.
  */
-const FILLED: readonly { view: keyof typeof LOADED; label: string; fills: string; last: string; lists: readonly string[]; bare?: true }[] = [
+const FILLED: readonly {
+  view: keyof typeof LOADED;
+  label: string;
+  fills: string;
+  last: string;
+  lists: readonly string[];
+  fixture?: 'bare' | 'unscored';
+  rows?: { list: string; row: string };
+}[] = [
   { view: 'body', label: 'Body', fills: '.body-grid', last: '.body-grid > :last-child', lists: [] },
-  { view: 'strength', label: 'Strength', fills: '.strength-page', last: '.strength-page > :last-child > *', lists: ['.muscle-list', '.movement-rows'] },
+  {
+    view: 'strength',
+    label: 'Strength',
+    fills: '.strength-page',
+    last: '.strength-page > :last-child > *',
+    lists: ['.muscle-list', '.movement-rows'],
+    rows: { list: '.muscle-list', row: '.muscle-row' },
+  },
+  {
+    view: 'strength',
+    label: 'Strength, no scores',
+    fills: '.strength-page',
+    last: '.strength-page > :last-child > *',
+    lists: ['.muscle-list', '.movement-rows'],
+    fixture: 'unscored',
+    rows: { list: '.muscle-list', row: '.muscle-row' },
+  },
   { view: 'workouts', label: 'Workout History', fills: '.workouts', last: '.workouts', lists: ['.workout-list'] },
   { view: 'cardio', label: 'Cardio', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [] },
-  { view: 'cardio', label: 'Cardio, no effort or signals', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], bare: true },
+  { view: 'cardio', label: 'Cardio, no effort or signals', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], fixture: 'bare' },
   { view: 'settings', label: 'Settings', fills: '.settings-page', last: '.settings-column > :last-child', lists: ['.rankings'] },
 ];
 
@@ -234,6 +274,10 @@ async function main(): Promise<number> {
     db.run('UPDATE workout_summaries SET avg_hr = NULL, hr_series = NULL');
   });
   const fullUrl = serve('full', seedOverview);
+  const unscoredUrl = serve('unscored', (db) => {
+    seedOverview(db);
+    db.run('UPDATE daily_scores SET strength_score = NULL, strength_upper = NULL, strength_lower = NULL, strength_core = NULL');
+  });
   const chartsUrl = serve('charts', seedCharts);
   // A day of several workouts, whose sheet pages.
   const pagedUrl = serve('paged', (db) => {
@@ -287,7 +331,7 @@ async function main(): Promise<number> {
   /** The text of the tip beside the element `selector` finds, or '' when it shows none. */
   const tipBy = (selector: string) =>
     page.evaluate<string>(`(() => {
-      const box = document.querySelector(${JSON.stringify(selector)})?.closest('.chart-box, .heatmap-body');
+      const box = document.querySelector(${JSON.stringify(selector)})?.closest('.chart-box, .heatmap-body, .muscle-list-box');
       const tip = box?.querySelector(':scope > .chart-tip');
       return tip && !tip.hidden && tip.getBoundingClientRect().width > 0 ? tip.textContent : '';
     })()`);
@@ -391,12 +435,14 @@ async function main(): Promise<number> {
   };
 
   /**
-   * Fails unless the open page's date filter ends at the content's right edge, on the tabs' row on a
+   * Fails unless the top bar's logo has loaded, is square, as tall as the title and subtitle together
+   * and left of them, with Settings right of them; the open page's date filter ends at the content's
+   * right edge, on the tabs' row on a
    * computer and under them on a phone (or is absent where nothing follows it), the page's filters
    * starting directly under the tabs there; Cardio's type filter comes before it, on its left on a
    * computer and above it on a phone, and is on no other page; every card's
    * title sits TITLE_AT from its card's corner (a card inside another, a phone's inline progression, is
-   * part of that one); and the label of the totals beside the heatmap is level with its title.
+   * part of that one); and the totals beside the heatmap have no label or heading over them.
    */
   const frame = async (name: string, mobile: boolean) => {
     const r = await page.evaluate<{
@@ -407,11 +453,15 @@ async function main(): Promise<number> {
       types: { top: number; bottom: number; right: number } | null;
       filter: { top: number; bottom: number; left: number; right: number } | null;
       titles: { card: string; x: number; y: number }[];
-      level: [number, number] | null;
+      sideLabel: boolean;
+      logo: { top: number; bottom: number; left: number; right: number; loaded: boolean };
+      title: { top: number; left: number };
+      subtitle: number;
+      settings: number;
+      brand: number;
     }>(`(() => {
       const box = (el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
       const boxOf = (selector) => { const el = document.querySelector(selector); return el && box(el); };
-      const side = document.querySelector('.heatmap-side .label');
       return {
         row: box(document.querySelector('.tabs-row')).bottom - box(document.querySelector('.tabs-row')).top,
         tabs: box(document.querySelector('.tabs')),
@@ -425,15 +475,27 @@ async function main(): Promise<number> {
           const [c, t] = [card.getBoundingClientRect(), title.getBoundingClientRect()];
           return [{ card: title.textContent, x: Math.round(t.left - c.left), y: Math.round(t.top - c.top) }];
         }),
-        level: side && [box(side).top, box(document.querySelector('.heatmap-body > .label')).top],
+        sideLabel: !!document.querySelector('.heatmap-side > .label, .heatmap-side > :is(h1, h2, h3, h4, h5, h6), .heatmap-side > * > .label'),
+        logo: (() => { const img = document.querySelector('.topbar .brand-logo'); return { ...box(img), loaded: img.complete && img.naturalWidth > 0 }; })(),
+        title: box(document.querySelector('.topbar h1')),
+        subtitle: box(document.querySelector('.topbar .label')).bottom,
+        settings: box(document.querySelector('.topbar .settings-link')).left,
+        brand: box(document.querySelector('.topbar .brand')).right,
       };
     })()`);
     lines.push(`${`${name} frame`.padEnd(30)} tab row ${Math.round(r.row)}, filter ${r.filter ? `ends at ${Math.round(r.filter.right)} of ${Math.round(r.right)}` : 'none'}, ${r.titles.length} titles`);
     for (const t of r.titles)
       if (Math.abs(t.x - TITLE_AT) > 1 || Math.abs(t.y - TITLE_AT) > 1) failures.push(`${name}: the title "${t.card}" is at ${t.x},${t.y} in its card, not ${TITLE_AT},${TITLE_AT}`);
     if (r.titles.length === 0) failures.push(`${name}: no card has a title, so where they sit is not checked`);
-    if (r.level && !mobile && Math.abs(r.level[0] - r.level[1]) > 1) failures.push(`${name}: the label of the totals beside the heatmap is not level with its title (${r.level.join(' and ')})`);
+    if (r.sideLabel) failures.push(`${name}: the totals beside the heatmap have a label over them`);
     if (!mobile && r.row > TABS_ROW) failures.push(`${name}: the tab row is ${r.row} px tall`);
+    const both = r.subtitle - r.title.top;
+    const logo = { width: r.logo.right - r.logo.left, height: r.logo.bottom - r.logo.top };
+    if (!r.logo.loaded) failures.push(`${name}: the logo in the top bar did not load`);
+    if (Math.abs(logo.height - both) > 1) failures.push(`${name}: the logo is ${logo.height} px tall, not the title and subtitle's ${both}`);
+    if (Math.abs(logo.width - logo.height) > 1) failures.push(`${name}: the logo is ${logo.width} by ${logo.height} px, not square`);
+    if (r.logo.right > r.title.left) failures.push(`${name}: the logo is not left of the title`);
+    if (r.settings < r.brand) failures.push(`${name}: the settings link is not right of the logo, title and subtitle`);
     if (!FILTERED.includes(current)) {
       if (r.filter) failures.push(`${name}: has a date filter and nothing that follows it`);
       return;
@@ -607,6 +669,29 @@ async function main(): Promise<number> {
 
   await open('cardio', ONE_SCREEN.width, ONE_SCREEN.height, false);
   report('Cardio 1440x900 All', await shot('1440x900-all'), 'height');
+  const trend = await page.evaluate<{ pills: boolean; lines: number }>(`(() => {
+    const card = document.querySelector('section[aria-label="Fitness trend"]');
+    return { pills: !!card.querySelector('.series-pills'), lines: card.querySelectorAll('svg.trend-chart path.line').length };
+  })()`);
+  lines.push(`Cardio 1440x900 fitness trend: ${trend.lines} lines${trend.pills ? ', with pills' : ''}`);
+  if (trend.pills) failures.push('Cardio 1440x900: the fitness trend has pills');
+  if (trend.lines < 2) failures.push(`Cardio 1440x900: the fitness trend has ${trend.lines} lines, so its tip's colour key is not checked`);
+  // Focused, its tip names each line that day by the line's colour: a row with a dot for each ring.
+  await focus('section[aria-label="Fitness trend"] svg.trend-chart');
+  const key = await page.evaluate<{ rows: number; dots: number; plain: number; rings: number }>(`(() => {
+    const box = document.querySelector('section[aria-label="Fitness trend"] .chart-box');
+    const tip = box.querySelector(':scope > .chart-tip');
+    return {
+      rows: tip.querySelectorAll(':scope > .chart-tip-row').length,
+      dots: tip.querySelectorAll(':scope > .chart-tip-row > .series-dot').length,
+      plain: tip.querySelectorAll(':scope > span:not(.chart-tip-title):not(.chart-tip-row)').length,
+      rings: box.querySelectorAll('.chart-guide circle').length,
+    };
+  })()`);
+  lines.push(`Cardio fitness trend tip: ${key.rows} rows, ${key.dots} dots, ${key.plain} plain, ${key.rings} rings`);
+  if (key.rows === 0 || key.dots !== key.rows || key.plain > 0 || key.rows !== key.rings)
+    failures.push(`Cardio: the fitness trend's tip does not name each line that day by its colour (${key.rows} rows, ${key.dots} dots, ${key.plain} plain, ${key.rings} lines)`);
+  await page.evaluate('document.activeElement.blur()');
   const type = await page.evaluate<string>(`(() => {
     const b = document.querySelectorAll('.cardio-filter button')[1];
     b.click();
@@ -664,6 +749,36 @@ async function main(): Promise<number> {
 
   await open('overview', ONE_SCREEN.width, ONE_SCREEN.height, false);
   report('Overview 1440x900', await shot('1440x900'), 'height');
+  // Muscle load: no note under its title; beside the figures, its three groups share the body's height.
+  const groups = await page.evaluate<{ note: boolean; beside: boolean; body: [number, number]; share: number; groups: { top: number; bottom: number; need: number }[] }>(`(() => {
+    const card = document.querySelector('.muscles');
+    const body = card.querySelector('.muscle-body').getBoundingClientRect();
+    const levels = card.querySelector('.muscle-levels');
+    const gap = parseFloat(getComputedStyle(levels).rowGap) || 0;
+    const groups = [...levels.querySelectorAll(':scope > .muscle-level')].map((el) => {
+      const r = el.getBoundingClientRect();
+      const need = el.lastElementChild.getBoundingClientRect().bottom - el.firstElementChild.getBoundingClientRect().top;
+      return { top: r.top, bottom: r.bottom, need };
+    });
+    return {
+      note: !!card.querySelector(':scope > h2.label + p.note'),
+      beside: levels.getBoundingClientRect().left >= card.querySelector('.muscle-figures').getBoundingClientRect().right,
+      body: [body.top, body.bottom],
+      share: (body.height - gap * (groups.length - 1)) / groups.length,
+      groups,
+    };
+  })()`);
+  lines.push(`Overview 1440x900 muscle groups: ${groups.beside ? 'beside' : 'under'} the figures, ${groups.groups.map((g) => Math.round(g.bottom - g.top)).join('/')} px of ${Math.round(groups.body[1] - groups.body[0])}`);
+  if (groups.note) failures.push('Overview 1440x900: the muscle load card has a note under its title');
+  if (!groups.beside) failures.push('Overview 1440x900: the muscle groups are not beside the figures, so their height is not checked');
+  else {
+    const [first, last] = [groups.groups[0], groups.groups.at(-1)];
+    if (groups.groups.length !== 3 || !first || !last || Math.abs(first.top - groups.body[0]) > 2 || Math.abs(last.bottom - groups.body[1]) > 2)
+      failures.push("Overview 1440x900: the muscle groups do not span the card's body");
+    // Equal parts, unless a group's tags need more than its part.
+    else if (groups.groups.every((g) => g.need <= groups.share + 1) && groups.groups.some((g) => Math.abs(g.bottom - g.top - groups.share) > 2))
+      failures.push(`Overview 1440x900: the muscle groups do not share the card's height (${groups.groups.map((g) => Math.round(g.bottom - g.top)).join('/')} px)`);
+  }
   const wide = await page.evaluate<number>(`(() => { const el = document.querySelector('.heatmap-scroll'); return el.scrollWidth - el.clientWidth; })()`);
   if (wide > 0) failures.push(`Overview 1440x900: the heatmap scrolls sideways by ${wide} px`);
   // A window narrowed (or a phone turned) after the Overview loaded still shows the newest week.
@@ -736,14 +851,15 @@ async function main(): Promise<number> {
 
   // The pages one part fills: the whole window on a computer, their long list cut by its card and
   // scrolling there; everything at full length on a phone.
-  for (const { view, label, fills, last, lists, bare } of FILLED) {
+  for (const { view, label, fills, last, lists, fixture, rows } of FILLED) {
+    const bare = fixture === 'bare';
     for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
       const size = `${width}x${height}`;
       const name = `${label} ${size}`;
-      await open(view, width, height, mobile, bare && bareUrl);
-      const m = await shot(`${size}-${bare ? 'bare' : 'full'}`);
+      await open(view, width, height, mobile, fixture && { bare: bareUrl, unscored: unscoredUrl }[fixture]);
+      const m = await shot(`${size}-${fixture ?? 'full'}`);
       report(name, m, mobile ? 'width' : 'height');
-      const r = await page.evaluate<{ width: number; bottom: number; under: number; cut: number[]; inner: number; optional: number }>(`(() => {
+      const r = await page.evaluate<{ width: number; bottom: number; under: number; cut: number[]; inner: number; optional: number; scores: number; rowsGap: number | null; readings: number }>(`(() => {
         const part = document.querySelector(${JSON.stringify(fills)}).getBoundingClientRect();
         const over = (el) => el.scrollHeight - el.clientHeight;
         return {
@@ -754,10 +870,21 @@ async function main(): Promise<number> {
           cut: ${JSON.stringify(lists)}.map((sel) => over(document.querySelector(sel))),
           inner: [...document.querySelectorAll('.fill-scroll')].filter((el) => over(el) > 1).length,
           optional: document.querySelectorAll('[aria-label="Cardio effort"], [aria-label="Body signals"]').length,
+          scores: document.querySelectorAll('[aria-label="Strength score"]').length,
+          rowsGap: (() => {
+            const rows = ${JSON.stringify(rows ?? null)};
+            const list = rows && document.querySelector(rows.list);
+            const row = list && [...list.querySelectorAll(rows.row)].at(-1);
+            if (!row || over(list) > 1) return null;
+            return Math.round(list.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom);
+          })(),
+          readings: [...document.querySelectorAll('.body-card')].filter((c) => c.querySelector('.body-figures .note') || /\\d+ readings? ·/.test(c.textContent)).length,
         };
       })()`);
-      lines.push(`${''.padEnd(30)} content ${r.width} wide, ends at ${r.bottom}, ${r.under} px under a chart at most, lists hide ${r.cut.join('/') || '-'} px, ${r.inner} scrolling inside`);
+      lines.push(`${''.padEnd(30)} content ${r.width} wide, ends at ${r.bottom}, ${r.under} px under a chart at most, lists hide ${r.cut.join('/') || '-'} px, ${r.inner} scrolling inside${r.rowsGap === null ? '' : `, ${r.rowsGap} px under the last row of ${rows?.list}`}`);
+      if (r.readings > 0) failures.push(`${name}: ${r.readings} cards have a line of their readings`);
       if (bare && r.optional > 0) failures.push(`${name}: has the effort or the body signals card, so the page without them is not checked`);
+      if (view === 'strength' && (r.scores > 0) !== (fixture !== 'unscored')) failures.push(`${name}: the score card is ${r.scores ? 'there' : 'missing'}`);
       if (mobile) {
         if (r.inner > 0) failures.push(`${name}: ${r.inner} lists scroll inside their card on a phone`);
         continue;
@@ -766,9 +893,72 @@ async function main(): Promise<number> {
       if (r.width !== m.width - FRAME_PADDING) failures.push(`${name}: the content is ${r.width} px wide`);
       if (m.height - r.bottom > EMPTY_BOTTOM) failures.push(`${name}: ${m.height - r.bottom} px empty under the last row`);
       if (r.under > EMPTY_BOTTOM) failures.push(`${name}: ${r.under} px empty under a card's chart`);
+      if (r.rowsGap !== null && r.rowsGap > EMPTY_BOTTOM) failures.push(`${name}: ${r.rowsGap} px empty under the last row of ${rows?.list}`);
       if (height === ONE_SCREEN.height)
         for (const [i, list] of lists.entries()) if (!r.cut[i]) failures.push(`${name}: ${list} does not scroll inside its card`);
     }
+  }
+
+  // Strength's muscle bars: hovering a top-row bar shows its tip whole, in view, above the list's
+  // head; a key moves it; a tap on a phone shows it and a swipe from a bar leaves none.
+  const topBar = `.muscle-list button.muscle-measure`;
+  const tipBox = () =>
+    page.evaluate<{ top: number; list: number; left: number; right: number; width: number }>(`(() => {
+      const tip = document.querySelector('.muscle-list-box > .chart-tip').getBoundingClientRect();
+      const list = document.querySelector('.muscle-list').getBoundingClientRect();
+      return { top: Math.round(tip.top), list: Math.round(list.top), left: Math.round(tip.left), right: Math.round(tip.right), width: innerWidth };
+    })()`);
+  const barAt = (selector: string) =>
+    page.evaluate<{ x: number; y: number }>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      el.scrollIntoView({ block: 'nearest' });
+      const r = el.querySelector('.strength-bar').getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+  for (const [width, height] of [[ONE_SCREEN.width, ONE_SCREEN.height], [LARGE_SCREEN.width, LARGE_SCREEN.height]] as const) {
+    const name = `Strength ${width}x${height} muscle bar`;
+    await open('strength', width, height, false);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...(await barAt(topBar)) });
+    await Bun.sleep(100);
+    const hovered = await tipBy(topBar);
+    const box = await tipBox();
+    if (shots) {
+      const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shots, `strength-${width}x${height}-bar-tip.png`), Buffer.from(data, 'base64'));
+    }
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    await Bun.sleep(100);
+    const left = await tipBy(topBar);
+    await focus(`${topBar}[tabindex="0"]`);
+    const focused = await tipBy(topBar);
+    await press('ArrowDown', 40);
+    const moved = await page.evaluate<string>(`document.activeElement.getAttribute('aria-label') ?? ''`);
+    const movedTip = await tipBy(topBar);
+    await page.evaluate('document.activeElement.blur()');
+    lines.push(`${name.padEnd(30)} hover "${hovered}" (top ${box.top}, list ${box.list}), focus "${focused}", ArrowDown to "${moved}"`);
+    if (!hovered) failures.push(`${name}: hovering a top-row bar shows no tip`);
+    else if (box.top < 0 || box.left < 0 || box.right > box.width) failures.push(`${name}: a top-row bar's tip is out of the window`);
+    if (left) failures.push(`${name}: the tip stays after the mouse leaves`);
+    if (!focused) failures.push(`${name}: focusing a bar shows no tip`);
+    if (!movedTip || movedTip === focused || !movedTip.startsWith(moved.split(':')[0] ?? '-')) failures.push(`${name}: ArrowDown does not move the tip to the next row's bar`);
+  }
+  {
+    const name = 'Strength 390x844 muscle bar';
+    await open('strength', 390, 844, true);
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    const at = await barAt(topBar);
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await Bun.sleep(300);
+    const tapped = await tipBy(topBar);
+    const box = await tipBox();
+    lines.push(`${name.padEnd(30)} tap "${tapped}"`);
+    if (!tapped) failures.push(`${name}: tapping a bar shows no tip`);
+    else if (box.left < 0 || box.right > box.width) failures.push(`${name}: the tip is out of the window sideways`);
+    await page.evaluate('document.activeElement.blur()');
+    await Bun.sleep(100);
+    await swipeUp(`${name} swipe`, await barAt(`.muscle-list li:nth-child(4) button.muscle-measure`));
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   }
 
   // Body: a card to a row, and one chosen day on all four charts.
@@ -914,13 +1104,13 @@ async function main(): Promise<number> {
   lines.push(`${'Workout History list'.padEnd(30)} at 200, behind the sheet and once closed ${[...new Set(kept)].join('/')}`);
   if (kept.some((y) => y !== 200)) failures.push('Workout History: the list moves behind the workout sheet');
 
-  // A list scrolled to its end opens at its top once its filter, sort or range changes what it shows. A blank
+  // A list scrolled to its end opens at its top once its filter or range changes what it shows. A blank
   // page first, as the address alone does not load the page again and would keep the last one's choices.
   for (const { view, name, list, change } of [
     { view: 'workouts', name: 'Workout History by type', list: '.workout-list', change: strengthOnly },
     { view: 'workouts', name: 'Workout History by range', list: '.workout-list', change: rangeButton('30 days') },
     { view: 'strength', name: 'Strength muscles by range', list: '.muscle-list', change: rangeButton('30 days') },
-    { view: 'strength', name: 'Strength movements by name', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
+    { view: 'strength', name: 'Strength movements by effort', list: '.movement-rows', change: `(() => { const s = document.querySelector('.movement-filters label:last-child select'); s.value = 'at-the-limit'; s.dispatchEvent(new Event('change', { bubbles: true })); })()` },
   ] as const) {
     await page.send('Page.navigate', { url: 'about:blank' });
     await open(view, ONE_SCREEN.width, ONE_SCREEN.height, false);
@@ -984,7 +1174,7 @@ async function main(): Promise<number> {
     await until(
       page,
       `the chart of ${row.title}`,
-      `document.querySelector('.movement-progress h2')?.textContent === ${JSON.stringify(row.title)} && !!document.querySelector('svg.movement-chart') && ${NOT_BUSY}`,
+      `['One Rep Max', 'Heaviest'].some((t) => document.querySelector('.movement-progress h2')?.textContent === ${JSON.stringify(row.title)} + ' ' + t) && !!document.querySelector('svg.movement-chart') && ${NOT_BUSY}`,
     );
     await Bun.sleep(300);
     const r = await page.evaluate<{ parts: Record<string, [number, number]>; scrollWidth: number; focused: boolean }>(`(() => {
@@ -1008,15 +1198,46 @@ async function main(): Promise<number> {
   // The first is chosen on load, and again once another has been.
   for (const n of [1, 20, 40, 1]) await chosenInView(n, 'press');
   await chosenInView(20, 'Enter');
-  const sort = `document.querySelector('.movement-filters label:last-child select')`;
-  await page.evaluate(`(() => { const s = ${sort}; s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  await chosenInView(30, 'press');
-  const sorted = await page.evaluate<string>(`${sort}.value`);
-  if (sorted !== 'name') failures.push(`Strength 390x844: choosing a movement changes the sort to ${sorted}`);
+  const effortFilter = `document.querySelector('.movement-filters label:last-child select')`;
+  await page.evaluate(`(() => { const s = ${effortFilter}; s.value = 'room-to-push'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await chosenInView(10, 'press');
+  const filtered = await page.evaluate<string>(`${effortFilter}.value`);
+  if (filtered !== 'room-to-push') failures.push(`Strength 390x844: choosing a movement changes the effort filter to ${filtered}`);
   if (shots) {
     // The viewport only: what the person sees after the tap.
     const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(shots, 'strength-390x844-chosen.png'), Buffer.from(data, 'base64'));
+  }
+
+  // The chosen movement's card is titled by its value, and holds its effort bar with every label whole
+  // and no segment for an empty zone; the list's dropdowns are drawn like its search box.
+  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
+    const name = `Strength movement ${width}x${height}`;
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await open('strength', width, height, mobile);
+    await until(page, `the effort bar at ${width}x${height}`, `!!document.querySelector('.movement-progress .effort-bar') && ${NOT_BUSY}`);
+    const m = await page.evaluate<{ title: string; segments: { text: string; clipped: boolean }[]; empty: number; selects: string[]; search: string }>(`(() => {
+      const look = (el) => { const c = getComputedStyle(el); return [c.height, c.borderTopWidth, c.borderTopStyle, c.borderTopColor, c.borderRadius].join(' '); };
+      const segments = [...document.querySelectorAll('.movement-progress .effort-bar > span')];
+      return {
+        title: document.querySelector('.movement-progress h2').textContent,
+        segments: segments.map((el) => ({ text: el.textContent, clipped: el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > el.parentElement.getBoundingClientRect().right + 0.5 })),
+        empty: segments.filter((el) => / 0%$/.test(el.textContent) || el.getBoundingClientRect().width === 0).length,
+        selects: [...document.querySelectorAll('.movement-filters select')].map(look),
+        search: look(document.querySelector('.movement-filters input')),
+      };
+    })()`);
+    lines.push(`${name.padEnd(30)} "${m.title}", bar ${m.segments.map((x) => x.text).join(' | ')}, ${m.selects.length} dropdowns`);
+    if (!/ (One Rep Max|Heaviest)$/.test(m.title)) failures.push(`${name}: the card is titled "${m.title}"`);
+    if (m.segments.length === 0) failures.push(`${name}: the card has no effort bar segments`);
+    for (const x of m.segments.filter((x) => x.clipped)) failures.push(`${name}: the effort label "${x.text}" is cut off`);
+    if (m.empty > 0) failures.push(`${name}: the effort bar has ${m.empty} segment(s) for an empty zone`);
+    if (m.selects.length !== 2) failures.push(`${name}: ${m.selects.length} dropdowns, not Muscle and Effort`);
+    for (const look of m.selects) if (look !== m.search) failures.push(`${name}: a dropdown is drawn ${look}, the search box ${m.search}`);
+    if (shots) {
+      const { data } = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shots, `strength-${width}x${height}-movement.png`), Buffer.from(data, 'base64'));
+    }
   }
 
   // The Movements page is now part of Strength's: its old address opens it. A blank page first, as a
@@ -1050,6 +1271,61 @@ async function main(): Promise<number> {
   const pagedBack = await page.evaluate<boolean>(`!document.querySelector('.sheet') && document.activeElement === ${pagedDay}`);
   lines.push(`${'Paged sheet'.padEnd(30)} closed on its second workout, focus ${pagedBack ? 'back on' : 'not on'} the day`);
   if (!pagedBack) failures.push('Paged sheet: closing it after paging does not give focus back to the day that opened it');
+
+  /**
+   * Opens the workout sheet from the first of `selector`'s elements (the latest first with
+   * `latestFirst`) that has a workout with a sheet, by a real click or by focus and Enter. Fails unless
+   * one opens, on the first of its workouts, with no list drawn under its card, and Escape gives focus
+   * back to it.
+   */
+  const opensFrom = async (name: string, selector: string, by: 'click' | 'Enter', latestFirst = false) => {
+    const all = `[...document.querySelectorAll(${JSON.stringify(selector)})]`;
+    const count = await page.evaluate<number>(`${all}.length`);
+    for (let n = 0; n < Math.min(count, 12); n++) {
+      const el = `${all}[${latestFirst ? count - 1 - n : n}]`;
+      const at = await page.evaluate<{ x: number; y: number }>(`(() => {
+        const el = ${el};
+        el.scrollIntoView({ block: 'center' });
+        const b = el.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      })()`);
+      if (by === 'click') {
+        for (const type of ['mousePressed', 'mouseReleased'])
+          await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      } else {
+        await page.evaluate(`${el}.focus()`);
+        await press('Enter', 13);
+      }
+      let opened = false;
+      for (let i = 0; i < 15 && !opened; i++) {
+        opened = await page.evaluate<boolean>(`!!document.querySelector('.sheet')`);
+        if (!opened) await Bun.sleep(100);
+      }
+      // Nothing in it has a sheet, so it opens nothing: try the next.
+      if (!opened) continue;
+      const pager = await page.evaluate<string>(`document.querySelector('.sheet-pager .chip')?.textContent ?? ''`);
+      const listed = await page.evaluate<boolean>(`!!document.querySelector('.cardio-workouts, .muscle-workouts, .muscles .muscle-detail')`);
+      await windowShot(name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+      await press('Escape', 27);
+      await until(page, `the ${name} sheet to close`, `!document.querySelector('.sheet')`);
+      const back = await page.evaluate<boolean>(`document.activeElement === ${el}`);
+      lines.push(`${name.padEnd(30)} opens ${pager || 'one workout'}, focus ${back ? 'back on' : 'not on'} it once closed`);
+      if (pager && !pager.startsWith('1 of ')) failures.push(`${name}: opens on "${pager}", not the first workout`);
+      if (listed) failures.push(`${name}: a list of workouts is drawn under the card`);
+      if (!back) failures.push(`${name}: closing the sheet does not give focus back to what opened it`);
+      return;
+    }
+    failures.push(`${name}: none of ${count} ${selector} opens a workout sheet`);
+  };
+  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
+    const size = `${width}x${height}`;
+    await open('overview', width, height, mobile, pagedUrl);
+    await opensFrom(`Muscle tag ${size}`, '.muscles .muscle-tag', 'click');
+    await opensFrom(`Muscle region ${size}`, '.muscles g.muscle', 'Enter');
+    await opensFrom(`Overview week ${size}`, '.cardio .week-target', 'click', true);
+    await open('cardio', width, height, mobile);
+    await opensFrom(`Cardio week ${size}`, '.cardio .week-target', 'click', true);
+  }
 
   const tonalSettings = '[aria-label="Tonal settings"]';
   const openTonal = async (name: string) => {

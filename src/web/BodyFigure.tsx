@@ -118,7 +118,8 @@ export function BodyFigure({
 }: {
   view: View;
   muscles: readonly FigureMuscle[];
-  picked: MuscleId | null;
+  /** The chosen muscle, which makes each muscle a toggle (`aria-pressed`); without it each is a plain button. */
+  picked?: MuscleId | null;
   onPick: (id: MuscleId) => void;
   targetProps?: (id: MuscleId) => Pick<SVGProps<SVGGElement>, 'onDragOver' | 'onDrop'>;
 }) {
@@ -148,7 +149,7 @@ export function BodyFigure({
             className={m.className ? `muscle ${m.className}` : 'muscle'}
             tabIndex={0}
             role="button"
-            aria-pressed={m.id === picked}
+            aria-pressed={picked === undefined ? undefined : m.id === picked}
             aria-label={m.label}
             onClick={() => onPick(m.id)}
             onKeyDown={onKey(m.id)}

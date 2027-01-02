@@ -4,11 +4,9 @@ import type { RangeId } from '../server/analytics/ranges';
 import { ChartGuide, ChartTip, type TipPoint, tipLabel, useChartTip } from './ChartTip';
 import { niceStep, smoothPath, useChartSize } from './chart';
 import { DATE_AXIS_HEIGHT, DateAxis } from './DateAxis';
-import { Icon } from './Icon';
-import { ShowAllButton, useShortList } from './ShortList';
-import { EffortFigure } from './WorkoutSheet';
 import { RangeBand } from './RangeBand';
-import { formatDay, formatMinutes } from './units';
+import { formatDay } from './units';
+import { type SheetPage, sheetPages } from './WorkoutSheet';
 
 const STATUS_TEXT: Record<EffortStatus, string> = {
   above: 'Above your usual range',
@@ -30,31 +28,32 @@ export const weekTip = (w: EffortWeek): Pick<TipPoint, 'title' | 'lines'> => ({
 const FALLBACK = { width: 320, height: 150 };
 const PAD = { left: 8, right: 36, top: 10, bottom: DATE_AXIS_HEIGHT };
 
-const bpm = (hr: number | null) => (hr === null ? '—' : `${Math.round(hr)} bpm`);
-/** The browser-local day a workout started, as "Jun 8". */
-const workoutDay = (iso: string) => {
-  const d = new Date(iso);
-  return formatDay(`${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`);
-};
-
 /**
  * The weekly cardio effort trend over the page's range (every week with a day in it): a line over the
- * person's usual range and a week chosen by click
- * or keyboard, the latest at first. Choosing a week opens its cardio and strength workouts; choosing it again
- * closes them (`initialWeek`, a week's start, opens one). Every figure comes from the server as given.
+ * person's usual range and a selected week, the latest at first (`initialWeek`, a week's start, selects
+ * another). Choosing a week by click or Enter selects it and opens the workout sheet on its cardio and
+ * strength workouts (`onOpen`, with `sheetPages`); a week with none that has a sheet opens nothing, and
+ * the arrow keys move the selection without opening. Every figure comes from the server as given.
  */
-export function CardioEffortCard({ data, range, initialWeek }: { data: CardioEffort; range: RangeId; initialWeek?: string }) {
+export function CardioEffortCard({
+  data,
+  range,
+  initialWeek,
+  onOpen,
+}: {
+  data: CardioEffort;
+  range: RangeId;
+  initialWeek?: string;
+  onOpen?: (pages: SheetPage[]) => void;
+}) {
   // The chosen week's start; until one is chosen, the latest is shown.
   const [picked, setPicked] = useState<string | null>(initialWeek ?? null);
-  // The week whose workouts are listed; none until one is chosen.
-  const [openWeek, setOpenWeek] = useState<string | null>(initialWeek ?? null);
   const since = data.ranges.find((r) => r.id === range)?.since ?? null;
   const weeks = since === null ? data.weeks : data.weeks.filter((w) => w.end >= since);
   // A choice outside the range falls back to the latest week.
   const at = weeks.findIndex((w) => w.start === picked);
   const selected = at === -1 ? weeks.length - 1 : at;
   const week = weeks[selected];
-  const workouts = useShortList(week?.workouts ?? [], week?.start ?? '');
   const maxHrNote = data.needsMaxHeartRate && (
     <p className="note">Set your max heart rate or birthday in Settings to score workouts from heart rate.</p>
   );
@@ -66,17 +65,10 @@ export function CardioEffortCard({ data, range, initialWeek }: { data: CardioEff
       </section>
     );
 
-  // Choosing a week opens its list, or closes it when it is the one open.
+  const move = (i: number) => setPicked(weeks[i]?.start ?? null);
   const choose = (i: number) => {
-    const start = weeks[i]?.start ?? null;
-    setPicked(start);
-    setOpenWeek((open) => (open === start ? null : start));
-  };
-  // Moving to a week keeps the list open, now on that week, if it was open.
-  const move = (i: number) => {
-    const start = weeks[i]?.start ?? null;
-    setPicked(start);
-    setOpenWeek((open) => (open === null ? null : start));
+    move(i);
+    onOpen?.(sheetPages(weeks[i]?.workouts ?? []));
   };
 
   return (
@@ -96,37 +88,6 @@ export function CardioEffortCard({ data, range, initialWeek }: { data: CardioEff
         </div>
       </div>
       <EffortChart weeks={weeks} selected={selected} onChoose={choose} onMove={move} />
-      {openWeek === week.start && (
-        <>
-          {week.workouts.length === 0 ? (
-            <p className="note">No workouts this week</p>
-          ) : (
-            <ul className="cardio-workouts">
-              {workouts.rows.map((w) => (
-                <li key={w.id}>
-                  <span className="cardio-workout-icon">
-                    <Icon name={w.workoutType} />
-                  </span>
-                  <div className="cardio-workout-name">
-                    <span>{w.name}</span>
-                    <span className="note">{`${workoutDay(w.startedAt)} · ${w.sourceLabel}`}</span>
-                  </div>
-                  <span className="note">{formatMinutes(w.durationS)}</span>
-                  <span className="note">{bpm(w.avgHr)}</span>
-                  <span className={w.effort === null ? 'chip empty' : 'chip'}>
-                    {w.effort === null ? '—' : <EffortFigure effort={{ value: w.effort, estimated: w.estimated }} />}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <ShowAllButton hidden={workouts.hidden} count={week.workouts.length} onClick={workouts.showAll} />
-          <p className="note">
-            Baseline's estimate from heart rate against your resting and max heart rate; strength without enough heart rate is
-            estimated from its length (Est.).
-          </p>
-        </>
-      )}
     </section>
   );
 }

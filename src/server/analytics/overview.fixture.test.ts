@@ -43,7 +43,7 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
   for (const t of [...(latest?.tiles ?? []), ...(totals?.tiles ?? [])]) {
     expect([t.id, t.value !== null, t.change !== null]).toEqual([t.id, true, true]);
   }
-  expect(muscleMap(db, CONNECTED, NOW)?.reading).toMatchObject({ state: 'used', levels: 'mixed' });
+  expect(muscleMap(db, CONNECTED, NOW)?.reading).toEqual({ sourceLabel: 'Tonal', levels: 'mixed' });
   expect(cardioEffort(db, CONNECTED, NOW)?.weeks.length).toBeGreaterThanOrEqual(12);
 
   const body = bodyPage(db, CONNECTED, NOW).measures;
@@ -52,7 +52,7 @@ test('the fit fixture fills every part of the Overview, Body, Strength and Worko
   const [weight, ...others] = body.map((m) => m.points.map((p) => p.day));
   for (const days of others) expect(weight?.filter((d) => !days.includes(d))).toEqual(['2026-11-27']);
 
-  const movements = movementList(db, CONNECTED);
+  const movements = movementList(db, CONNECTED, NOW);
   expect(movements).toHaveLength(40);
   expect(movementProgress(db, CONNECTED, movements[0]?.id ?? '', NOW, '1y')?.points.length).toBeGreaterThanOrEqual(2);
 

@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { addDays, localDate } from '../db';
 import type { SourceId } from '../sources';
-import { EFFORT_WINDOW_DAYS, type EffortZone, hasRoomToPush, zoneOf } from './effort-zones';
+import { EFFORT_WINDOW_DAYS, type EffortTag, type EffortZone, effortTag, zoneOf } from './effort-zones';
 import { movementInfo } from './movements';
 import { tonalActivities } from './tonal-activities';
 
@@ -16,8 +16,8 @@ export type MovementEffort = {
   easy: number;
   optimal: number;
   max: number;
-  /** From `hasRoomToPush`; the screen shows it as given. */
-  roomToPush: boolean;
+  /** From `effortTag`; the screen shows it as given. */
+  tag: EffortTag;
 };
 
 export type EffortByMovement = {
@@ -52,7 +52,7 @@ export function effortByMovement(db: Database, connected: readonly SourceId[], n
   if (byMovement.size === 0) return null;
   const movements = [...byMovement].map(([id, { sessions, zones }]): MovementEffort => {
     const sets = zones.easy + zones.optimal + zones.max;
-    return { id, name: movementInfo(db, id).name, sessions: sessions.size, sets, ...zones, roomToPush: hasRoomToPush(zones.easy, sets) };
+    return { id, name: movementInfo(db, id).name, sessions: sessions.size, sets, ...zones, tag: effortTag(zones.easy, zones.max, sets) };
   });
   movements.sort(
     (a, b) => b.sets - a.sets || (a.name ?? a.id).localeCompare(b.name ?? b.id) || a.id.localeCompare(b.id),

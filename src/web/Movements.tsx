@@ -1,15 +1,14 @@
 import { type ReactNode, type Ref, useLayoutEffect, useRef, useState } from 'react';
 import type { EffortByMovement, MovementEffort } from '../server/analytics/effort-by-movement';
-import { EFFORT_WINDOW_DAYS, type EffortZone } from '../server/analytics/effort-zones';
-import {
-  type MovementProgress,
-  type MovementRow,
-  type ValueBasis,
-} from '../server/analytics/movements';
+import { EFFORT_WINDOW_DAYS, type EffortTag, type EffortZone } from '../server/analytics/effort-zones';
+import type { MovementProgress, MovementRow, ValueBasis } from '../server/analytics/movements';
+import { RANGES, type RangeId } from '../server/analytics/ranges';
 import type { Units } from '../server/settings';
 import { ChartGuide, ChartTip, useChartTip } from './ChartTip';
 import { niceStep, smoothPath, useChartSize } from './chart';
+import { changeSuffix } from './DateFilter';
 import { DATE_AXIS_HEIGHT, DateAxis } from './DateAxis';
+import { changeTone, formatChange } from './KpiBar';
 import { useSideBySide } from './layout';
 import { Loaded, type Read } from './Loaded';
 import { formatDay, formatWeight, toUnits } from './units';
@@ -17,14 +16,18 @@ import { formatDay, formatWeight, toUnits } from './units';
 /** The muscle filter's choice for movements with no muscle group; '' is every muscle. */
 export const NO_MUSCLE = '(none)';
 
-export type MovementSort = 'recent' | 'name';
-export type MovementFilter = { search: string; muscle: string; sort: MovementSort };
-const ALL: MovementFilter = { search: '', muscle: '', sort: 'recent' };
+/** `effort` is one tag, '' every movement (those with no effort too). */
+export type MovementFilter = { search: string; muscle: string; effort: EffortTag | '' };
+const ALL: MovementFilter = { search: '', muscle: '', effort: '' };
 
 const TAG: Record<ValueBasis, string> = { 'tonal-1rm': 'Est. 1RM', heaviest: 'Heaviest' };
-const BASIS: Record<ValueBasis, string> = {
-  'tonal-1rm': "Tonal's estimated one-rep max",
-  heaviest: 'Heaviest weight lifted — Tonal gives no estimated one-rep max for this movement',
+/** The chosen movement's card title after its name. */
+const TITLE: Record<ValueBasis, string> = { 'tonal-1rm': 'One Rep Max', heaviest: 'Heaviest' };
+/** Each effort tag's words, in the filter's order; the row's pill and the filter both read them. */
+const EFFORT_TAG: Record<EffortTag, string> = {
+  'room-to-push': 'Room to push',
+  'on-target': 'On target',
+  'at-the-limit': 'At the limit',
 };
 
 /** A movement's name, else its id: Tonal's movement records are not always there (field note). */
@@ -36,8 +39,8 @@ const weight = (kg: number, units: Units) => {
 };
 
 /**
- * One row of the Movements card: a movement, its best value (`row`, null when it has no weight and
- * no one-rep max, so no best and no chart) and its effort over the last days (`effort`, null when
+ * One row of the Movements card: a movement, its current value (`row`, null when it has no weight and
+ * no one-rep max, so no value and no chart) and its effort over the last days (`effort`, null when
  * Tonal gave no estimate for it). Every movement in either answer has exactly one line.
  */
 export type MovementLine = { id: string; name: string; row: MovementRow | null; effort: MovementEffort | null };
@@ -57,20 +60,19 @@ export function movementLines(list: readonly MovementRow[], effort: EffortByMove
 const musclesOf = (l: MovementLine) => l.row?.muscleGroups ?? [];
 
 /**
- * The rows a filter shows: name search (any case), a muscle among the movement's groups, and the
- * order. Recently trained puts the movements with no best value last, by name.
+ * The rows a filter shows: name search (any case), a muscle among the movement's groups and an
+ * effort tag, most recently trained first, then by name; movements with no value come last.
  */
-export function visibleMovements(lines: readonly MovementLine[], { search, muscle, sort }: MovementFilter): MovementLine[] {
+export function visibleMovements(lines: readonly MovementLine[], { search, muscle, effort }: MovementFilter): MovementLine[] {
   const q = search.trim().toLowerCase();
-  const rows = lines.filter(
-    (l) =>
-      l.name.toLowerCase().includes(q) &&
-      (muscle === '' || (muscle === NO_MUSCLE ? musclesOf(l).length === 0 : musclesOf(l).includes(muscle))),
-  );
-  const byName = (a: MovementLine, b: MovementLine) => a.name.localeCompare(b.name);
-  const byRecent = (a: MovementLine, b: MovementLine) =>
-    (b.row?.lastDay ?? '').localeCompare(a.row?.lastDay ?? '') || byName(a, b);
-  return rows.sort(sort === 'name' ? byName : byRecent);
+  return lines
+    .filter(
+      (l) =>
+        l.name.toLowerCase().includes(q) &&
+        (muscle === '' || (muscle === NO_MUSCLE ? musclesOf(l).length === 0 : musclesOf(l).includes(muscle))) &&
+        (effort === '' || l.effort?.tag === effort),
+    )
+    .sort((a, b) => (b.row?.lastDay ?? '').localeCompare(a.row?.lastDay ?? '') || a.name.localeCompare(b.name));
 }
 
 const ZONES: { zone: EffortZone; label: string }[] = [
@@ -84,28 +86,34 @@ const shares = (m: MovementEffort) => ZONES.map(({ zone, label }) => ({ zone, la
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** A movement's effort under its name: the segmented bar, then its shares, counts and tag in words. */
-function EffortFigures({ m }: { m: MovementEffort }) {
+/**
+ * A movement's sets by zone in the effort window: one segment per zone that has sets, as wide as its
+ * share and at least as wide as its name and percent, which it holds; then its counts.
+ */
+function EffortBar({ m }: { m: MovementEffort }) {
+  const parts = shares(m).filter(({ zone }) => m[zone] > 0);
   return (
-    <span className="movement-effort">
-      {/* The words after it say what the bar shows. */}
-      <span className="effort-bar" aria-hidden="true">
-        {ZONES.filter(({ zone }) => m[zone] > 0).map(({ zone }) => (
-          <span key={zone} className={`effort-${zone}`} style={{ width: `${(m[zone] / m.sets) * 100}%` }} />
+    <div className="movement-effort">
+      <div className="effort-bar" role="img" aria-label={`Effort: ${parts.map((p) => `${p.label} ${p.pct}%`).join(', ')}`}>
+        {parts.map(({ zone, label, pct }) => (
+          <span key={zone} className={`effort-${zone}`} style={{ flex: `${m[zone]} 1 0` }}>
+            {`${label} ${pct}%`}
+          </span>
         ))}
-      </span>
-      <span className="movement-effort-text note">
-        <span>{shares(m).map((p) => `${p.label} ${p.pct}%`).join(' · ')}</span>
-        <span>{`${plural(m.sessions, 'session')} · ${plural(m.sets, 'set')}`}</span>
-        {m.roomToPush && <span className="effort-tag">Room to push</span>}
-      </span>
-    </span>
+      </div>
+      <p className="note">{`${plural(m.sessions, 'session')} · ${plural(m.sets, 'set')} · last ${EFFORT_WINDOW_DAYS} days`}</p>
+    </div>
   );
 }
 
-/** A row's name and muscles on the left, its best value on the right. */
-function MovementHead({ line, units }: { line: MovementLine; units: Units }) {
+/**
+ * A row's name, muscles and effort tag on the left; its current value and that value's change over
+ * the page's range on the right.
+ */
+function MovementHead({ line, range, units }: { line: MovementLine; range: RangeId; units: Units }) {
   const m = line.row;
+  const c = m?.change[range];
+  const label = RANGES.find((r) => r.id === range)?.label ?? range;
   return (
     <>
       <span className="movement-main">
@@ -113,24 +121,27 @@ function MovementHead({ line, units }: { line: MovementLine; units: Units }) {
         {m && (m.muscleGroups.length > 0 || m.equipment) && (
           <span className="note">{[m.muscleGroups.join(', '), m.equipment].filter(Boolean).join(' · ')}</span>
         )}
+        {line.effort && <span className="effort-tag">{EFFORT_TAG[line.effort.tag]}</span>}
       </span>
       <span className="movement-best">
-        <span className="movement-value">{m ? weight(m.bestKg, units) : '—'}</span>
-        {m && <span className="note">{`${TAG[m.basis]} · ${formatDay(m.bestDay)}`}</span>}
+        <span className="movement-value">{m ? weight(m.currentKg, units) : '—'}</span>
+        {m && <span className="note">{TAG[m.basis]}</span>}
+        {c && <span className={changeTone(c.change)}>{formatChange(c.change, changeSuffix({ label }, c.against))}</span>}
       </span>
     </>
   );
 }
 
 /**
- * The searchable list, one row per movement: its best value and, when Tonal gave estimates, its
- * effort under it. A movement with a best opens its chart; one with only effort has no chart, so its
- * row is not a button. `under` shows inside the selected movement's row, after its button, so it
- * hides with the row when a filter does. Stateless: the row holds the filter.
+ * The searchable list, one row per movement: its current value with its change and, when Tonal gave
+ * estimates, its effort tag. A movement with a value opens its chart; one with only effort has no
+ * chart, so its row is not a button. `under` shows inside the selected movement's row, after its
+ * button, so it hides with the row when a filter does. Stateless: the row holds the filter.
  */
 export function MovementList({
-  movements,
+  lines,
   effort,
+  range,
   filter,
   onFilter,
   selected,
@@ -139,8 +150,10 @@ export function MovementList({
   under,
   selectedRow,
 }: {
-  movements: readonly MovementRow[];
+  /** From `movementLines`. */
+  lines: readonly MovementLine[];
   effort: EffortByMovement | null;
+  range: RangeId;
   filter: MovementFilter;
   onFilter: (f: MovementFilter) => void;
   selected: string | null;
@@ -149,8 +162,7 @@ export function MovementList({
   under?: ReactNode;
   selectedRow?: Ref<HTMLLIElement>;
 }) {
-  const lines = movementLines(movements, effort);
-  const groups = [...new Set(movements.flatMap((m) => m.muscleGroups))].sort();
+  const groups = [...new Set(lines.flatMap(musclesOf))].sort();
   const rows = visibleMovements(lines, filter);
   return (
     <section className="card movement-list" aria-label="Movements">
@@ -181,19 +193,25 @@ export function MovementList({
             {lines.some((l) => musclesOf(l).length === 0) && <option value={NO_MUSCLE}>No muscle group</option>}
           </select>
         </label>
-        <label>
-          <span>Sort</span>
-          <select value={filter.sort} onChange={(e) => onFilter({ ...filter, sort: e.target.value as MovementSort })}>
-            <option value="recent">Recently trained</option>
-            <option value="name">Name</option>
-          </select>
-        </label>
+        {effort && (
+          <label>
+            <span>Effort</span>
+            <select value={filter.effort} onChange={(e) => onFilter({ ...filter, effort: e.target.value as EffortTag | '' })}>
+              <option value="">All</option>
+              {Object.entries(EFFORT_TAG).map(([tag, words]) => (
+                <option key={tag} value={tag}>
+                  {words}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       {rows.length === 0 ? (
         <p className="note">No movements match</p>
       ) : (
         // Keyed by the filter, so a changed list opens at its top; choosing a movement keeps its place.
-        <ul key={`${filter.search}/${filter.muscle}/${filter.sort}`} className="movement-rows fill-scroll">
+        <ul key={`${filter.search}/${filter.muscle}/${filter.effort}`} className="movement-rows fill-scroll">
           {rows.map((l) => (
             <li key={l.id} ref={l.id === selected ? selectedRow : undefined}>
               {l.row ? (
@@ -203,13 +221,11 @@ export function MovementList({
                   aria-pressed={l.id === selected}
                   onClick={() => onSelect(l.id)}
                 >
-                  <MovementHead line={l} units={units} />
-                  {l.effort && <EffortFigures m={l.effort} />}
+                  <MovementHead line={l} range={range} units={units} />
                 </button>
               ) : (
                 <div className="movement-row">
-                  <MovementHead line={l} units={units} />
-                  {l.effort && <EffortFigures m={l.effort} />}
+                  <MovementHead line={l} range={range} units={units} />
                 </div>
               )}
               {l.id === selected && under}
@@ -284,35 +300,42 @@ const changeText = (kg: number, units: Units) => {
   return `${kg > 0 ? '+' : ''}${w.value} ${w.unit}`;
 };
 
-/** The chosen movement over the page's range: what its value is, the summary and the chart. */
+/**
+ * The chosen movement over the page's range: titled by what its value is, the summary with its effort
+ * bar beside it (when Tonal gave estimates), and the chart.
+ */
 export function MovementProgressCard({
   progress,
+  effort,
   units,
 }: {
   progress: MovementProgress;
+  effort: MovementEffort | null;
   units: Units;
 }) {
   const { lowKg, highKg, changeKg } = progress;
   return (
     <section className="card movement-progress" aria-label="Progression">
-      <h2 className="label">{movementName(progress)}</h2>
-      <p className="movement-basis">{BASIS[progress.basis]}</p>
-      <dl className="movement-stats">
-        <div>
-          <dt>Sessions</dt>
-          <dd>{progress.sessions}</dd>
-        </div>
-        <div>
-          <dt>Range</dt>
-          <dd>{lowKg === null || highKg === null ? '—' : `${formatWeight(lowKg, units).value} – ${weight(highKg, units)}`}</dd>
-        </div>
-        <div>
-          <dt>Change</dt>
-          <dd className={changeKg === null || changeKg === 0 ? undefined : changeKg > 0 ? 'change up' : 'change down'}>
-            {changeKg === null ? '—' : changeText(changeKg, units)}
-          </dd>
-        </div>
-      </dl>
+      <h2 className="label">{`${movementName(progress)} ${TITLE[progress.basis]}`}</h2>
+      <div className="movement-figures">
+        <dl className="movement-stats">
+          <div>
+            <dt>Sessions</dt>
+            <dd>{progress.sessions}</dd>
+          </div>
+          <div>
+            <dt>Range</dt>
+            <dd>{lowKg === null || highKg === null ? '—' : `${formatWeight(lowKg, units).value} – ${weight(highKg, units)}`}</dd>
+          </div>
+          <div>
+            <dt>Change</dt>
+            <dd className={changeKg === null || changeKg === 0 ? undefined : changeKg > 0 ? 'change up' : 'change down'}>
+              {changeKg === null ? '—' : changeText(changeKg, units)}
+            </dd>
+          </div>
+        </dl>
+        {effort && <EffortBar m={effort} />}
+      </div>
       {progress.points.length === 0 ? (
         <p className="note">No sessions in this range</p>
       ) : (
@@ -323,15 +346,17 @@ export function MovementProgressCard({
 }
 
 /**
- * The Strength page's movements row: every movement Tonal has sets for, searchable, with its best value and its effort
- * when Tonal gave estimates, and the chosen movement's progression: beside the list, or directly
- * under its row where cards stack. The progression loads and fails in that place, leaving the list.
- * Every figure comes from the server as given.
+ * The Strength page's movements row: every movement Tonal has sets for, searchable, with its current
+ * value, its change over `range` and its effort tag when Tonal gave estimates, and the chosen
+ * movement's progression with its effort: beside the list, or directly under its row where cards
+ * stack. The progression loads and fails in that place, leaving the list. Every figure comes from
+ * the server as given.
  */
 export function MovementsRow({
   movements,
   progress,
   effort,
+  range,
   selected,
   onSelect,
   units,
@@ -340,10 +365,12 @@ export function MovementsRow({
   progress: Read<MovementProgress>;
   /** Null when Tonal's sets in the window carry no estimate: the rows show no effort. */
   effort: EffortByMovement | null;
+  range: RangeId;
   selected: string | null;
   onSelect: (id: string) => void;
   units: Units;
 }) {
+  const lines = movementLines(movements, effort);
   const [filter, setFilter] = useState<MovementFilter>(ALL);
   const sideBySide = useSideBySide();
   const selectedRow = useRef<HTMLLIElement>(null);
@@ -362,20 +389,21 @@ export function MovementsRow({
     if (settled) setTap(null);
   }, [tap, settled, sideBySide]);
 
-  const row = movements.find((m) => m.id === selected);
+  const line = lines.find((l) => l.id === selected && l.row);
   // Keyed by movement, so a failed read never shows the previous movement's card as its own.
-  const chosen = row && (
-    <div key={row.id} className="movement-chosen">
-      <Loaded label={movementName(row)} results={[{ data, error: progress.error, refetch: progress.refetch }]}>
-        {(p) => <MovementProgressCard progress={p} units={units} />}
+  const chosen = line && (
+    <div key={line.id} className="movement-chosen">
+      <Loaded label={line.name} results={[{ data, error: progress.error, refetch: progress.refetch }]}>
+        {(p) => <MovementProgressCard progress={p} effort={line.effort} units={units} />}
       </Loaded>
     </div>
   );
   return (
     <div className="movements fill-height">
       <MovementList
-        movements={movements}
+        lines={lines}
         effort={effort}
+        range={range}
         filter={filter}
         onFilter={setFilter}
         selected={selected}

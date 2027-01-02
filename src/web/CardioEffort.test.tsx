@@ -45,6 +45,7 @@ function data(): CardioEffort {
         avgHr: 132,
         effort: 412.4,
         estimated: false,
+        opens: true,
       },
       {
         id: 'tonal:3',
@@ -58,6 +59,7 @@ function data(): CardioEffort {
         avgHr: null,
         effort: 19.5,
         estimated: true,
+        opens: true,
       },
       {
         id: 'oura:2',
@@ -71,6 +73,7 @@ function data(): CardioEffort {
         avgHr: null,
         effort: null,
         estimated: false,
+        opens: false,
       },
     ],
   };
@@ -86,12 +89,18 @@ describe('the cardio effort card', () => {
     expect(html).toContain('Usual 210–340');
     expect(html).toContain('Above your usual range');
     expect(html).not.toContain('Settings');
-    // No week's workouts are listed until a week is chosen.
-    expect(html).not.toContain('cardio-workouts');
-    expect(html).not.toContain('No workouts this week');
   });
 
-  test('the week in progress reads "so far", with its usual range and workouts but no word', () => {
+  test('no list of workouts is drawn under the chart, even with a week chosen', () => {
+    const chosen = renderToString(<CardioEffortCard range="30d" data={data()} initialWeek={day(7 * 25)} />);
+    for (const h of [html, chosen]) {
+      expect(h).not.toContain('cardio-workouts');
+      expect(h).not.toContain('45 min Ride');
+      expect(h).not.toContain('No workouts this week');
+    }
+  });
+
+  test('the week in progress reads "so far", with its usual range but no word', () => {
     const { weeks } = data();
     const current: EffortWeek = { ...(weeks[25] as EffortWeek), inProgress: true, status: null };
     const text = renderToString(
@@ -100,7 +109,6 @@ describe('the cardio effort card', () => {
     expect(text).toContain('<p class="note">Jun 28 – Jul 4 · so far</p>');
     expect(text).toContain('<p class="note">Usual 210–340</p>');
     expect(text).not.toMatch(/your usual range/);
-    expect(text).toContain('45 min Ride');
     const targets = [...text.matchAll(/class="week-target"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1]?.includes('so far'));
     expect(targets).toEqual([false, false, false, false, true]);
   });
@@ -137,30 +145,12 @@ describe('the cardio effort card', () => {
     expect(weekTip(weeks(1)[0] as EffortWeek).lines).toEqual(['Effort 100']);
   });
 
-  test("a chosen week's workouts: icon, duration, heart rate, effort; another source's has none", () => {
-    const html = renderToString(<CardioEffortCard range="30d" data={data()} initialWeek={day(7 * 25)} />);
-    expect(html).toContain('45 min');
-    expect(html).toContain('132 bpm');
-    expect(html).toContain('<span class="chip">412</span>');
-    expect(html).toContain('<span class="chip empty">—</span>');
-    expect(html.match(/<span class="cardio-workout-icon"><svg/g)).toHaveLength(3);
-  });
-
-  test('a strength workout estimated from its length reads "Est." beside its score, with its own icon', () => {
-    const html = renderToString(<CardioEffortCard range="30d" data={data()} initialWeek={day(7 * 25)} />);
-    const chips = [...html.matchAll(/<span class="chip[^"]*">(.*?)<\/span>/g)].map((m) => m[1]?.replace(/<[^>]+>/g, ''));
-    expect(chips).toEqual(['412', '20 Est.', '—']);
-    const icons = [...html.matchAll(/<span class="cardio-workout-icon">(<svg.*?<\/svg>)<\/span>/g)].map((m) => m[1]);
-    expect(icons[1]).not.toBe(icons[0]);
-  });
-
-  test('before 12 weeks there is no band and no word; an empty week says so', () => {
+  test('before 12 weeks there is no band and no word', () => {
     const short: CardioEffort = { ranges: cardRanges(day(20)), weeks: weeks(3), needsMaxHeartRate: false };
     const text = renderToString(<CardioEffortCard range="30d" data={short} initialWeek={day(14)} />);
     expect(text).toContain('Usual range after 12 weeks');
     expect(text).not.toMatch(/your usual range/);
     expect(text).not.toContain('class="band"');
-    expect(text).toContain('No workouts this week');
   });
 
   const MAX_HR_NOTE = 'Set your max heart rate or birthday in Settings to score workouts from heart rate.';

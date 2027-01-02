@@ -396,7 +396,7 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 **Strength: an All / Upper / Lower / Core filter for the whole page**
 
 - [ ] Beside the date filter, All / Upper / Lower / Core buttons, as on Cardio, narrow every figure on the Strength page: sessions, training time, volume, muscle rows and percentages, the movements list and the selected movement.
-- [ ] Upper is chest, back, shoulders, biceps, triceps and forearms; lower is glutes, quads, hamstrings and calves; core is abs and obliques. A movement belongs to the region of its first listed muscle.
+- [ ] Upper is chest, back, shoulders, biceps and triceps; lower is glutes, quads, hamstrings and calves; core is abs and obliques. A movement belongs to the region of its first listed muscle.
 - [ ] The strength score card keeps all four lines and figures whatever is chosen; its line pills are removed.
 
 **Modals: wider, scroll inside, close on a click outside**
@@ -416,9 +416,9 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 **Overview: Activity and Muscle load**
 
-- [ ] The Activity card has no period label ("Last 90 days") beside its totals.
-- [ ] The Muscle load card has no "From Tonal, read ..." note, nor the line about estimated muscles.
-- [ ] Its fresh, recovering and fatigued groups share the card's full height.
+- [x] The Activity card has no period label ("Last 90 days") beside its totals.
+- [x] The Muscle load card has no "From Tonal, read ..." note, nor the line about estimated muscles.
+- [x] Its fresh, recovering and fatigued groups share the card's full height.
 
 **Muscle load and cardio effort: workouts open in the workout window**
 
@@ -440,16 +440,25 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 **Cardio fitness trend**
 
-- [ ] The Running, Walking and Cycling pills go; every line shows, and the tip names each with its colour (as with the other multi-line charts).
+- [x] The Running, Walking and Cycling pills go; every line shows, and the tip names each with its colour (as with the other multi-line charts).
 
 **Body**
 
-- [ ] No card on Body shows the "n readings · low–high · change" line.
+- [x] No card on Body shows the "n readings · low–high · change" line.
 
 **Settings**
 
 - [ ] Settings fits one screen with no scroll down at 1440x900 and 2000x1650, and is as wide as the window less its padding, as every other page is.
 - [ ] Its cards are consolidated where they can share one, and every button is the same height; a form's buttons sit side by side (Save beside Clear), and each value shows once (the birthday is not repeated).
+
+### Forearms are not a tracked muscle (before Phase 8)
+
+Owner's request, 2027-01-01. Tonal's muscle readiness tracks eleven muscles and no forearms, so Baseline tracks the same eleven. Where this differs from an earlier line, this section wins.
+
+- [ ] The muscles are Tonal's eleven: Chest, Shoulders, Back, Biceps, Triceps, Abs, Obliques, Quads, Glutes, Hamstrings, Calves. Forearms is no longer one of them, anywhere: the muscle map and its Fresh, Recovering and Fatigued tags, Strength's muscle rows and filter, Movements' muscle filter, the muscle names setting and its figure.
+- [ ] A source's forearm name (Peloton's "forearms", a movement's muscle group) counts toward no muscle, as an ignored name does: in a class's shares its time goes to the class's other muscles. Title words lose it too: arms are biceps and triceps, upper body and pull no longer include it, and jumping rope is calves, quads and shoulders.
+- [ ] The body figure still draws the forearms, in the plain body colour, never shaded by a level, and choosing them does nothing.
+- [ ] Stored data is not changed; only how it is read.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 

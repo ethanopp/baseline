@@ -42,8 +42,9 @@ function workout(db: Database, movementId: string, daysAgo: number, sets: Set[])
 
 /**
  * bench: Tonal's one-rep max, four workouts over 400 days; a set without one is ignored.
- * A workout's highest set is never its last, so its value is its highest, not its latest.
- * row: weights only, its best tied by a later workout. squat: no movement record.
+ * A workout's highest set is never its last, so its value is its highest, not its latest. Its
+ * highest ever (60 days ago) is above its latest. row: weights only, its latest below an earlier
+ * workout. squat: no movement record.
  * curl: one workout. deadlift: weights at 90 and 89 days ago, on the 90-day edge.
  * ghost: sets with no weight and no one-rep max.
  */
@@ -55,10 +56,10 @@ function fixtures(): Database {
   upsertMovement(db, { source: 'tonal', vendorId: 'deadlift', name: 'Deadlift', muscleGroups: ['Hamstrings'], equipment: 'Smart Bar' });
   workout(db, 'bench', 400, [{ weightKg: 30, oneRepMaxKg: 45 }]);
   workout(db, 'bench', 200, [{ weightKg: 36, oneRepMaxKg: 52 }, { weightKg: 35, oneRepMaxKg: 50 }]);
-  workout(db, 'bench', 60, [{ weightKg: 38, oneRepMaxKg: 55 }]);
+  workout(db, 'bench', 60, [{ weightKg: 38, oneRepMaxKg: 65 }]);
   workout(db, 'bench', 10, [{ weightKg: 40, oneRepMaxKg: 60 }, { weightKg: 100, oneRepMaxKg: null }]);
   workout(db, 'row', 20, [{ weightKg: 45 }, { weightKg: 40 }]);
-  workout(db, 'row', 5, [{ weightKg: 45 }]);
+  workout(db, 'row', 5, [{ weightKg: 42 }]);
   workout(db, 'squat', 2, [{ weightKg: 80 }]);
   workout(db, 'curl', 1, [{ weightKg: 20, oneRepMaxKg: 25 }]);
   workout(db, 'deadlift', 90, [{ weightKg: 100 }]);
@@ -68,14 +69,41 @@ function fixtures(): Database {
 }
 
 describe('the movement list', () => {
-  test('most recently trained first, each with its basis, best value and the day it was first reached', () => {
-    expect(movementList(fixtures(), ['tonal'])).toEqual([
-      { id: 'curl', name: 'Biceps Curl', muscleGroups: ['Biceps'], equipment: null, basis: 'tonal-1rm', bestKg: 25, bestDay: day(1), lastDay: day(1) },
-      { id: 'squat', name: null, muscleGroups: [], equipment: null, basis: 'heaviest', bestKg: 80, bestDay: day(2), lastDay: day(2) },
-      { id: 'row', name: 'Bent Over Row', muscleGroups: ['Back'], equipment: 'Smart Bar', basis: 'heaviest', bestKg: 45, bestDay: day(20), lastDay: day(5) },
-      { id: 'bench', name: 'Bench Press', muscleGroups: ['Chest', 'Triceps'], equipment: 'Smart Handles', basis: 'tonal-1rm', bestKg: 60, bestDay: day(10), lastDay: day(10) },
-      { id: 'deadlift', name: 'Deadlift', muscleGroups: ['Hamstrings'], equipment: 'Smart Bar', basis: 'heaviest', bestKg: 110, bestDay: day(89), lastDay: day(89) },
+  const none = { change: null, against: 'first' } as const;
+  const once = { '30d': none, '90d': none, '1y': none, all: none };
+
+  test('most recently trained first, each with its basis and its value in its latest workout, not its highest ever', () => {
+    const list = movementList(fixtures(), ['tonal'], NOW);
+    expect(list.map(({ change: _, ...m }) => m)).toEqual([
+      { id: 'curl', name: 'Biceps Curl', muscleGroups: ['Biceps'], equipment: null, basis: 'tonal-1rm', currentKg: 25, lastDay: day(1) },
+      { id: 'squat', name: null, muscleGroups: [], equipment: null, basis: 'heaviest', currentKg: 80, lastDay: day(2) },
+      { id: 'row', name: 'Bent Over Row', muscleGroups: ['Back'], equipment: 'Smart Bar', basis: 'heaviest', currentKg: 42, lastDay: day(5) },
+      { id: 'bench', name: 'Bench Press', muscleGroups: ['Chest', 'Triceps'], equipment: 'Smart Handles', basis: 'tonal-1rm', currentKg: 60, lastDay: day(10) },
+      { id: 'deadlift', name: 'Deadlift', muscleGroups: ['Hamstrings'], equipment: 'Smart Bar', basis: 'heaviest', currentKg: 110, lastDay: day(89) },
     ]);
+  });
+
+  test("each value's change over every range: against the last workout before it, else the first in it; none with no workout in it", () => {
+    const change = Object.fromEntries(movementList(fixtures(), ['tonal'], NOW).map((m) => [m.id, m.change]));
+    // 60 against 65 (60 days ago), 52 (200 days ago), 45 (400 days ago); all time against the first ever.
+    expect(change.bench).toEqual({
+      '30d': { change: -8, against: 'start' },
+      '90d': { change: 15, against: 'start' },
+      '1y': { change: 33, against: 'start' },
+      all: { change: 33, against: 'first' },
+    });
+    // No workout in the last 30 days; 100 the day before the 90-day range began; none before a year.
+    expect(change.deadlift).toEqual({
+      '30d': { change: null, against: 'start' },
+      '90d': { change: 10, against: 'start' },
+      '1y': { change: 10, against: 'first' },
+      all: { change: 10, against: 'first' },
+    });
+    // Both workouts in every range: against the first in it.
+    expect(change.row?.['30d']).toEqual({ change: -7, against: 'first' });
+    // One workout only: nothing to compare.
+    expect(change.curl).toEqual(once);
+    expect(change.squat).toEqual(once);
   });
 
   test('the same day sorts by name', () => {
@@ -83,12 +111,12 @@ describe('the movement list', () => {
     upsertMovement(db, { source: 'tonal', vendorId: 'z', name: 'Arnold Press', muscleGroups: [], equipment: null });
     workout(db, 'b', 1, [{ weightKg: 10 }]);
     workout(db, 'z', 1, [{ weightKg: 10 }]);
-    expect(movementList(db, ['tonal']).map((m) => m.id)).toEqual(['z', 'b']);
+    expect(movementList(db, ['tonal'], NOW).map((m) => m.id)).toEqual(['z', 'b']);
   });
 
   test('is empty while Tonal is not connected', () => {
-    expect(movementList(fixtures(), [])).toEqual([]);
-    expect(movementList(fixtures(), ['oura', 'withings'])).toEqual([]);
+    expect(movementList(fixtures(), [], NOW)).toEqual([]);
+    expect(movementList(fixtures(), ['oura', 'withings'], NOW)).toEqual([]);
   });
 });
 
@@ -103,16 +131,16 @@ describe('a movement over a range', () => {
     expect(p).toMatchObject({ id: 'bench', name: 'Bench Press', basis: 'tonal-1rm', range: '1y' });
     expect(p?.points).toEqual([
       { day: day(200), startedAt: noon(200).toISOString(), valueKg: 52 },
-      { day: day(60), startedAt: noon(60).toISOString(), valueKg: 55 },
+      { day: day(60), startedAt: noon(60).toISOString(), valueKg: 65 },
       { day: day(10), startedAt: noon(10).toISOString(), valueKg: 60 },
     ]);
   });
 
   test('sessions, range and change for each range', () => {
     expect(summary('bench', '30d')).toEqual({ sessions: 1, low: 60, high: 60, change: null, values: [60] });
-    expect(summary('bench', '90d')).toEqual({ sessions: 2, low: 55, high: 60, change: 5, values: [55, 60] });
-    expect(summary('bench', '1y')).toEqual({ sessions: 3, low: 52, high: 60, change: 8, values: [52, 55, 60] });
-    expect(summary('bench', 'all')).toEqual({ sessions: 4, low: 45, high: 60, change: 15, values: [45, 52, 55, 60] });
+    expect(summary('bench', '90d')).toEqual({ sessions: 2, low: 60, high: 65, change: -5, values: [65, 60] });
+    expect(summary('bench', '1y')).toEqual({ sessions: 3, low: 52, high: 65, change: 8, values: [52, 65, 60] });
+    expect(summary('bench', 'all')).toEqual({ sessions: 4, low: 45, high: 65, change: 15, values: [45, 52, 65, 60] });
   });
 
   test('the heaviest weight when Tonal gives no one-rep max; the range starts that many days back, today included', () => {
