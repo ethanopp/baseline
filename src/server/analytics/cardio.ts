@@ -337,8 +337,6 @@ type DayValue = { day: string; value: number };
 const dayOf = (r: CardioRow) => localDate(new Date(r.startedAt));
 /** A type's on-screen label: its Settings label (`labels`, by `nameKey`), else its `kindLabel`. */
 const typeLabel = (kind: string, labels: ReadonlyMap<string, string>) => labels.get(nameKey(kind)) ?? kindLabel(kind);
-/** The distance a workout counts for, in metres; a zero counts as none. */
-const distanceOf = (r: CardioRow) => ((r.distanceM ?? 0) > 0 ? r.distanceM : null);
 const mean = (vs: number[]) => vs.reduce((a, b) => a + b, 0) / vs.length;
 
 /**
@@ -363,9 +361,9 @@ export function cardioTypes(rows: readonly CardioRow[]): CardioType[] {
 export const CARDIO_FIGURES = [
   { id: 'time', label: 'Time', unit: 'seconds', agg: 'sum', tone: 'normal', read: (r) => r.durationS },
   { id: 'workouts', label: 'Workouts', unit: 'count', agg: 'count', tone: 'normal', read: () => 1 },
-  { id: 'distance', label: 'Distance', unit: 'metres', agg: 'sum', tone: 'normal', read: distanceOf },
+  { id: 'distance', label: 'Distance', unit: 'metres', agg: 'sum', tone: 'normal', read: (r) => r.distanceM },
   { id: 'output', label: 'Output', unit: 'kj', agg: 'sum', tone: 'normal', read: (r) => metricValue(r, 'output') },
-  { id: 'avgHr', label: 'Avg heart rate', unit: 'bpm', agg: 'mean', tone: 'neutral', read: (r) => (r.avgHr ?? 0) > 0 ? r.avgHr : null },
+  { id: 'avgHr', label: 'Avg heart rate', unit: 'bpm', agg: 'mean', tone: 'neutral', read: (r) => r.avgHr },
 ] as const satisfies readonly {
   id: string;
   label: string;
@@ -466,7 +464,7 @@ export function distanceByYear(rows: readonly CardioRow[], today: string): Dista
   const days = Array.from({ length: daysBetween(newYearsDay, today) + 1 }, (_, i) => addDays(newYearsDay, i));
   const total = (year: number): DistanceYear => {
     const done = rows
-      .map((r) => ({ day: dayOf(r), metres: distanceOf(r) ?? 0 }))
+      .map((r) => ({ day: dayOf(r), metres: r.distanceM ?? 0 }))
       .filter((d) => Number(d.day.slice(0, 4)) === year)
       .sort((a, b) => (a.day < b.day ? -1 : 1));
     let next = 0;

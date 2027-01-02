@@ -103,12 +103,6 @@ export function sourceChips(w: Supplied): SourceLabel[] {
   });
 }
 
-/**
- * A figure a row has, or null. A source's 0 means it did not measure it (Peloton reports 0 for what
- * a class does not measure, and a heart rate of 0 is no reading), so the row shows nothing.
- */
-const present = (v: number | null) => (v !== null && v > 0 ? v : null);
-
 type Row = {
   id: string;
   source: SourceId;
@@ -182,8 +176,8 @@ export function workoutHistory(
       exerciseCount: r.exerciseCount,
       volumeKg: r.volumeKg,
       output: r.output,
-      distanceM: present(r.distanceM),
-      avgHr: present(r.avgHr),
+      distanceM: r.distanceM,
+      avgHr: r.avgHr,
       startedAt: r.startedAt,
       day,
       daysAgo: daysBetween(day, today),

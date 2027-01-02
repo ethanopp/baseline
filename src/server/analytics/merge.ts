@@ -45,6 +45,20 @@ export type ResolvedColumn = keyof typeof RESOLVED;
 const FIGURES = ['avg_hr', 'max_hr', 'calories', 'duration_s', 'distance_m', 'output', 'effort', 'volume_kg'] as const;
 export type FigureColumn = (typeof FIGURES)[number];
 
+/**
+ * Columns where a source's 0 means it did not measure it (Peloton sends 0 for what a class does not
+ * measure; a heart rate of 0 is no reading). Output, calories, effort, duration and volume keep a real 0.
+ */
+export const ZERO_MEANS_ABSENT = ['avg_hr', 'max_hr', 'distance_m'] as const satisfies readonly FigureColumn[];
+
+/** The record with each ZERO_MEANS_ABSENT column of 0 read as null; a copy, never the stored row changed. */
+function measured(r: MergeRecord): MergeRecord {
+  if (!ZERO_MEANS_ABSENT.some((c) => r[c] === 0)) return r;
+  const out: MergeRecord = { ...r };
+  for (const c of ZERO_MEANS_ABSENT) if (out[c] === 0) out[c] = null;
+  return out;
+}
+
 /** A source record that is part of a merged workout, with its own figures as that source stored them. */
 export type Member = {
   source: SourceId;
@@ -243,6 +257,9 @@ function fullestSeries(ranked: readonly MergeRecord[], durationS: number | null)
  * ranks and the minimum workout length, so a ranking change, a manual choice or a new minimum
  * reaches every merged workout at once.
  *
+ * A record's 0 in a ZERO_MEANS_ABSENT column (average or max heart rate, distance) counts as no
+ * figure from the start, so it never wins a figure, fills one or counts toward a fold's fullness.
+ *
  * First `sessionRecords` ignores records shorter than `minLengthS` and backed-out class starts,
  * and folds one source's copies of one session into one record; what it ignores appears nowhere
  * and joins nothing. The rest runs on what it returns.
@@ -274,7 +291,7 @@ export function mergeWorkouts(
   placements: Placements,
   minLengthS: number,
 ): MergedWorkout[] {
-  const sessions = sessionRecords(records, minLengthS, placements);
+  const sessions = sessionRecords(records.map(measured), minLengthS, placements);
   const sorted = [...sessions.records].sort(byStart);
   const placed = new Map<string, MergeRecord[]>();
   const unplaced: MergeRecord[] = [];
