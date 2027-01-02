@@ -437,3 +437,25 @@ describe('records that are not sessions, and copies of one session (before mergi
     });
   });
 });
+
+describe("Oura's intensity mark", () => {
+  const oura = rec('oura', 'o', 0, 30, { kind: 'cycling', intensity: 'hard' });
+  const peloton = rec('peloton', 'p', 60, 30, { kind: 'cycling', name: 'HIIT Ride', imported: 0 });
+  const tonal = rec('tonal', 't', 60, 30, { kind: 'cycling', name: 'Cardio' });
+
+  test('a workout named by Tonal or Peloton keeps the mark of the Oura record merged into it', () => {
+    expect(merge([tonal, oura])[0]).toMatchObject({ source: 'tonal', intensity: 'hard' });
+    expect(merge([peloton, oura])[0]).toMatchObject({ source: 'peloton', intensity: 'hard' });
+    expect(merge([peloton, { ...oura, intensity: null }])[0]).toMatchObject({ source: 'peloton', intensity: null });
+  });
+
+  test('a workout Oura names keeps it too, and manual merges and splits follow the members', () => {
+    expect(merge([peloton, oura], { workoutName: ['oura'] })[0]).toMatchObject({ source: 'oura', intensity: 'hard' });
+    expect(merge([peloton, oura], {}, placed(['peloton:p', 'oura:o']))[0]).toMatchObject({ source: 'peloton', intensity: 'hard' });
+    const split = merge([peloton, oura], {}, placed(['peloton:p'], ['oura:o']));
+    expect(split.map((w) => [w.source, w.intensity])).toEqual([
+      ['oura', 'hard'],
+      ['peloton', null],
+    ]);
+  });
+});

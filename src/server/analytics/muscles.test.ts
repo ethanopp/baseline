@@ -479,6 +479,16 @@ describe('muscleMap', () => {
     expect(loaded(map)).toEqual({ abs: [oneDecimal(sets * 0.5), 'fresh'], glutes: [oneDecimal(sets * 0.5), 'fresh'] });
   });
 
+  test('a run named by Peloton keeps the hard mark of the Oura record merged into it', () => {
+    const db = tempDb();
+    store(db, 'peloton', 0, { name: 'Tempo Run' });
+    store(db, 'oura', 0, { intensity: 'hard' });
+    const map = muscleMap(db, ['oura', 'peloton'], NOW) as MuscleMap;
+    const total = (MODERATE_POINTS * INTENSITY_FACTOR.hard) / POINTS_PER_SET;
+    expect(loaded(map)).toEqual(Object.fromEntries(RUN.map((m) => [m, [oneDecimal(total / RUN.length), 'fresh']])));
+    expect(new Set(map.muscles.flatMap((m) => m.workouts.map((w) => w.source)))).toEqual(new Set(['peloton']));
+  });
+
   test('a max heart rate set in Settings estimates stored heart rate at once, without a re-sync', () => {
     const db = tempDb();
     store(db, 'oura', 0, { hrSeries: [[0, 190]] });
