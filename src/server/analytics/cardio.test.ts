@@ -973,8 +973,7 @@ describe('cardioPage: the type filter and the figures', () => {
   }
   /**
    * Three Peloton rides and three Oura walks (with heart rate) in the last three weeks, an Oura
-   * indoor ride (Ride too), a Peloton row and bike bootcamp (in no family) and a Tonal lift;
-   * Oura's and Withings' resting heart rate.
+   * indoor ride (Ride too), a Peloton row and bike bootcamp (in no family) and a Tonal lift.
    */
   function fixture(): Database {
     const db = tempDb();
@@ -987,18 +986,11 @@ describe('cardioPage: the type filter and the figures', () => {
     put(db, 'peloton', 'row', addDays(weeksAgo(1), 4), 'caesar', { output: 300 });
     put(db, 'peloton', 'bootcamp', addDays(weeksAgo(1), 5), 'bike_bootcamp', { output: 300 });
     put(db, 'tonal', 'lift', addDays(weeksAgo(1), 6), 'Strength', { workoutType: 'strength' });
-    for (const [day, oura, withings] of [
-      [TODAY, 52, 58],
-      [addDays(TODAY, -40), 56, 60],
-    ] as const) {
-      upsertDailyScores(db, { source: 'oura', day, restingHr: oura, hrv: 40 });
-      upsertDailyScores(db, { source: 'withings', day, restingHr: withings });
-    }
     return db;
   }
   const CONNECTED: SourceId[] = ['oura', 'peloton', 'tonal', 'withings'];
 
-  test('a family narrows every workout figure to its kinds; the body figure is the same', () => {
+  test('a family narrows every workout figure to its kinds', () => {
     const db = fixture();
     const all = cardioPage(db, CONNECTED, NOW);
     const bike = cardioPage(db, CONNECTED, NOW, 'bike');
@@ -1012,10 +1004,6 @@ describe('cardioPage: the type filter and the figures', () => {
     // Only the walks have distance, 3 km each.
     expect([all, bike, cardioPage(db, CONNECTED, NOW, 'walk')].map((p) => p.distance[0]?.points.at(-1)?.value)).toEqual([9000, undefined, 9000]);
     expect([all.heartRateZones['30d'].totalS, bike.heartRateZones['30d'].totalS]).toEqual([9 * 1800, 4 * 1800]);
-    for (const { id } of RANGES) {
-      expect(bike.figures[id].body).toEqual(all.figures[id].body);
-      expect(all.figures[id].body.map((t) => t.id)).toEqual(['restingHeartRate']);
-    }
     expect(bike.filter).toEqual({ types: all.filter.types, type: 'bike' });
   });
 
@@ -1047,19 +1035,6 @@ describe('cardioPage: the type filter and the figures', () => {
     for (const unknown of ['run', 'caesar', 'cycling', 'rowing']) {
       expect(cardioPage(db, CONNECTED, NOW, unknown)).toEqual(cardioPage(db, CONNECTED, NOW));
     }
-  });
-
-  test("resting heart rate is the range's mean of the source Settings ranks first, against the period before", () => {
-    const db = fixture();
-    const rhr = () => cardioPage(db, CONNECTED, NOW).figures['30d'].body[0];
-    expect(rhr()).toMatchObject({ value: 52, change: -7, source: { id: 'oura' }, unit: 'bpm', tone: 'inverted' });
-    // 90 days hold both readings, with none before them; all time has nothing before it.
-    for (const range of ['90d', 'all'] as const) {
-      expect(cardioPage(db, CONNECTED, NOW).figures[range].body[0]).toMatchObject({ value: 54, change: null });
-    }
-    writeSettings(db, { measureSources: { restingHeartRate: ['withings', 'oura'] } });
-    expect(rhr()).toMatchObject({ value: 58, change: -3, source: { id: 'withings' } });
-    expect(cardioPage(db, ['peloton'], NOW).figures['30d'].body).toEqual([]);
   });
 });
 

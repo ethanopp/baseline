@@ -22,7 +22,6 @@ import {
   type KpiTile,
   type KpiUnit,
   kpiTile,
-  measureFigures,
   percentChange,
   type Reading,
   type ScoreChange,
@@ -118,8 +117,8 @@ export type CardioRow = {
 /**
  * The counted workouts of `types` of the connected sources, over all time, each with
  * the all-day samples over its time when it has none of its own (`withSamples`). The one selection
- * of cardio and strength records: the Overview's effort card and the Cardio page (every figure of it
- * but the body measures) read it.
+ * of cardio and strength records: the Overview's effort card and the Cardio page's workout figures
+ * read it.
  */
 function cardioRows(
   db: Database,
@@ -321,15 +320,14 @@ export type CardioType = { key: CardioFamily; label: string };
 
 /**
  * The Cardio page, narrowed to `filter.type` (null: every type): its fitness trend, weekly effort,
- * distance by year, heart rate zones and headline figures, the last two for every range. `figures`'
- * `body` is the body measures' figures, which a type never narrows.
+ * distance by year, heart rate zones and workout figures, the last two for every range.
  */
 export type CardioPage = FitnessTrend & {
   /** This year, then last year when it has distance by this day; empty when neither has (`distanceByYear`). */
   distance: DistanceYear[];
   heartRateZones: Record<RangeId, ZoneTime>;
   effort: CardioEffort | null;
-  figures: Record<RangeId, { workouts: KpiTile[]; body: KpiTile[] }>;
+  figures: Record<RangeId, { workouts: KpiTile[] }>;
   /** The families with data, in CARDIO_FAMILIES order, and the one applied. */
   filter: { types: CardioType[]; type: CardioFamily | null };
 };
@@ -392,23 +390,6 @@ export function cardioWorkoutTiles(rows: readonly CardioRow[], range: CardRange,
     const { value, change, against } = workoutFigure(readings, spec.agg, windowsOf(range, today));
     return kpiTile(spec, { value, change, against });
   });
-}
-
-/**
- * The strip's body figure per range: resting heart rate's mean over the range against the period
- * before it, from the source Settings ranks first (`measureFigures`). It reads no workout, so no
- * type narrows it. Empty when no connected source reports it.
- */
-function cardioBodyTiles(
-  db: Database,
-  connected: readonly SourceId[],
-  ranges: readonly CardRange[],
-  today: string,
-): Record<RangeId, KpiTile[]> {
-  const measure = 'restingHeartRate';
-  const figures = measureFigures(db, { measure, unit: 'bpm', agg: 'mean' }, connected, overridesIn(db), ranges, today);
-  const spec = { id: measure, label: 'Resting heart rate', unit: 'bpm', tone: toneOf(measure) } as const;
-  return perRange(ranges, (r) => (figures ? [kpiTile(spec, figures[r.id])] : []));
 }
 
 /**
@@ -535,7 +516,7 @@ export function heartRateZones(
  * kind. From those rows: the fitness trend (whose lines keep to their ranges), this year's distance
  * against last year's, and each range's heart rate zones and workout figures.
  * The weekly effort (`effortOf`) reads strength records too, which a family leaves out (no strength
- * kind is in one). The body figure reads no workout, so the type never narrows it.
+ * kind is in one).
  */
 export function cardioPage(db: Database, connected: readonly SourceId[], now: Date, type: string | null = null): CardioPage {
   const labels = new Map(workoutKinds(db, connected).map((k) => [k.key, k.label]));
@@ -547,13 +528,12 @@ export function cardioPage(db: Database, connected: readonly SourceId[], now: Da
   const applied = types.find((t) => t.key === type)?.key ?? null;
   const rows = ofType(all, applied);
   const ranges = cardRanges(today);
-  const body = cardioBodyTiles(db, connected, ranges, today);
   return {
     ...cardioFigures(rows, labels, today),
     distance: distanceByYear(rows, today),
     heartRateZones: heartRateZones(rows, ctx.maxHeartRate, ranges, today),
     effort: effortOf(ofType(scored, applied), ctx, today, opensSheet(db, connected)),
-    figures: perRange(ranges, (r) => ({ workouts: cardioWorkoutTiles(rows, r, today), body: body[r.id] })),
+    figures: perRange(ranges, (r) => ({ workouts: cardioWorkoutTiles(rows, r, today) })),
     filter: { types, type: applied },
   };
 }

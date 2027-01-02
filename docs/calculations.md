@@ -324,7 +324,7 @@ The workout figures on this page count cardio workouts only. The one exception i
 
 **Run** is running and treadmill running. **Walk** is walking and hiking. **Ride** is cycling, indoor cycling and mountain biking. Other cardio, such as rowing, shows only under All.
 
-A type narrows every workout figure on the page, including the weekly effort and its usual range. It does not change resting heart rate or the body signals.
+A type narrows every workout figure on the page, including the weekly effort and its usual range. It does not change the body signals.
 
 *Origin: Baseline's choice.*
 
@@ -332,7 +332,6 @@ A type narrows every workout figure on the page, including the weekly effort and
 
 - **Time**, **Distance** and **Output** are totals, and **Workouts** is a count. Output leaves out a workout whose average power would be more than 600 watts, which no person can hold.
 - **Avg heart rate** is the plain average of the workouts' own averages. A long workout counts the same as a short one.
-- **Resting heart rate** is the average of the daily readings in the range, from one source, chosen as for [the tiles](#score-and-body-tiles).
 
 *Origin: the figures are Vendor. The averages are Baseline's choice. The 600 watts are a Draft.*
 
@@ -497,7 +496,7 @@ This decides which source wins when two or more report the same thing. A measure
 | Workout name | Tonal, Peloton, Oura |
 | Strength score | Tonal (the only source) |
 
-The order is used in two ways. The Overview's tiles and the Cardio page's resting heart rate average take [one source for the whole figure](#score-and-body-tiles). Body, Body signals and the resting heart rate behind the effort score choose day by day. In a merged workout, [originals come before imported copies](#one-session-two-sources) whatever the order.
+The order is used in two ways. The Overview's tiles take [one source for the whole figure](#score-and-body-tiles). Body, Body signals and the resting heart rate behind the effort score choose day by day. In a merged workout, [originals come before imported copies](#one-session-two-sources) whatever the order.
 
 Steps can be ordered, but no screen shows them yet. When Withings has several devices on one day, the highest count is used, never the sum. Withings' workouts are stored but not shown.
 
