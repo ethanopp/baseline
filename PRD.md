@@ -514,6 +514,12 @@ Owner's review, 2027-01-02. Where this differs from an earlier line, this sectio
 - [ ] Settings does not scroll down at 1440x900 or 2000x1650 however long its lists are; a long list scrolls inside its card. `bun run fit` checks it with long lists.
 - [ ] At 844x390 and 932x430 every Strength card is as tall as its content or scrolls inside itself, and none overlaps another, after a rotation too. `bun run fit` checks it.
 
+### Movement change as weight and percent (before Phase 8)
+
+Owner's decision, 2027-01-02. Where this differs from an earlier line, this section wins.
+
+- [ ] The selected movement card's Change shows the weight with its percent, e.g. "+5.0 lb (12%)", the percent being the same figure as its list row's.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
