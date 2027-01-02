@@ -34,8 +34,9 @@ On this page:
 Each page has one filter: 30 days, 90 days, 1 year (365 days) or all time. It opens on 90 days. Today is one of the days counted.
 
 - **Days and weeks.** A day starts and ends at midnight in the server's time zone. A week runs from Sunday to Saturday. A workout belongs to the day it started.
-- **Totals and averages** cover the days in the range. Their change compares them with the period of the same length just before. All time has nothing before it, so it shows no change.
-- **Latest readings** (scores, body measures, body signals, a movement's current value) are compared with the last reading before the range began. If there is none, they are compared with the first reading in the range. For all time, that is the first reading ever.
+- **Totals and averages** (workouts, training time, volume, distance, output, average heart rate, muscle rows) cover the days in the range. Their change is against the period of the same length just before. All time has nothing before it, so it shows no change.
+- **Measurements** (scores, weight and body composition, resting heart rate, HRV, one-rep max and heaviest set) change from where they stood when the range began: the last reading before it, else the first in it. For all time, that is the first reading ever.
+- **A new figure** follows one of these two rules. The [fitness trend](#fitness-trend) and [distance this year](#distance-this-year) keep their own.
 - **How changes are shown.** Changes are in whole percent. Body fat is already a percentage, so its change is in percentage points, to one decimal. A dash means there is nothing to compare with. That includes a comparison with zero.
 - **Colours.** Up is green and down is orange. For body fat and resting heart rate it is the other way round. Weight and average heart rate have no good or bad direction.
 
@@ -247,7 +248,7 @@ Overall, upper body, lower body and core are Tonal's own scores. Each day keeps 
 
 These cover every connected source's counted strength workouts in the range, not only Tonal's. Training time adds up their durations. Volume adds up the volume of those that report one. A strength class titled as a warm-up or cool-down is not a strength workout here: it has [a type of its own](#workout-types-and-excluded-workouts).
 
-Each shows its percent change against the same figure over the period of the same length just before, as the Overview's [workout totals](#workout-totals) do. The change is a dash when that period has none of the figure, or has zero. All time has no period before, so it shows no change. A range with no strength workout shows a dash for every figure, Sessions included.
+Each shows its percent change as [the date filter](#the-date-filter)'s totals do. The change is a dash when the period before has none of the figure, or has zero. A range with no strength workout shows a dash for every figure, Sessions included.
 
 *Origin: the figures are Vendor. What is counted is Baseline's choice.*
 
@@ -287,8 +288,8 @@ This list comes from Tonal's sets. It is ordered by the day each movement was la
 - **Est. 1RM** (estimated one-rep max) is Tonal's estimate of the most you could lift once. It is used if any set of the movement has one. Its unit is unconfirmed; Baseline reads it as pounds.
 - **Heaviest** is used for a movement with no such estimate. It is the highest set weight, [on one cable](#set-weight-and-volume).
 - **A movement's value** is its current one: the highest estimate (or heaviest set) in its latest workout that has one, not its highest ever. A made-up example: 65 kg two months ago and 60 kg in the latest workout shows 60 kg.
-- **Its change** follows [the date filter](#the-date-filter) as a latest reading does: the value against the latest workout before the range, else the first workout in it (for all time, the first ever). With no workout in the range, or only one workout to compare, there is no change.
-- **The chart** has one point per workout, the highest value in that workout. **Range** is the lowest and highest point in the chosen dates. **Change** is the last point minus the first, and needs two workouts.
+- **Its change** follows [the date filter](#the-date-filter)'s rule for measurements, with each workout's value as a reading. With no workout in the range, or only one workout to compare, there is no change.
+- **The chart** has one point per workout, the highest value in that workout. **Range** is the lowest and highest point in the chosen dates. **Change** is the list row's change, shown as a weight, so the two never disagree. It can be measured from a workout before the chart's first point.
 
 Warm-up sets count. The list and its values use **every Tonal set ever stored**, including workouts of an unticked type, workouts shorter than your minimum, and workouts since deleted in Tonal.
 

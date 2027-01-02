@@ -155,18 +155,33 @@ describe('a movement over a range', () => {
     ]);
   });
 
-  test('sessions, range and change for each range', () => {
-    expect(summary('bench', '30d')).toEqual({ sessions: 1, low: 60, high: 60, change: null, values: [60] });
-    expect(summary('bench', '90d')).toEqual({ sessions: 2, low: 60, high: 65, change: -5, values: [65, 60] });
-    expect(summary('bench', '1y')).toEqual({ sessions: 3, low: 52, high: 65, change: 8, values: [52, 65, 60] });
+  test("sessions and range over the range's workouts; change from the last workout before it, else the first in it", () => {
+    // 60 against 65 (60 days ago), 52 (200 days ago) and 45 (400 days ago): each before its range.
+    expect(summary('bench', '30d')).toEqual({ sessions: 1, low: 60, high: 60, change: -5, values: [60] });
+    expect(summary('bench', '90d')).toEqual({ sessions: 2, low: 60, high: 65, change: 8, values: [65, 60] });
+    expect(summary('bench', '1y')).toEqual({ sessions: 3, low: 52, high: 65, change: 15, values: [52, 65, 60] });
     expect(summary('bench', 'all')).toEqual({ sessions: 4, low: 45, high: 65, change: 15, values: [45, 52, 65, 60] });
   });
 
   test('the heaviest weight when Tonal gives no one-rep max; the range starts that many days back, today included', () => {
     expect(movementProgress(fixtures(), ['tonal'], 'deadlift', NOW, '90d')?.basis).toBe('heaviest');
+    // No workout in the last 30 days: nothing to compare. 110 against 100, the day before the 90-day range began.
     expect(summary('deadlift', '30d')).toEqual({ sessions: 0, low: null, high: null, change: null, values: [] });
-    expect(summary('deadlift', '90d')).toEqual({ sessions: 1, low: 110, high: 110, change: null, values: [110] });
+    expect(summary('deadlift', '90d')).toEqual({ sessions: 1, low: 110, high: 110, change: 10, values: [110] });
     expect(summary('deadlift', '1y')).toEqual({ sessions: 2, low: 100, high: 110, change: 10, values: [100, 110] });
+  });
+
+  test("its change is its list row's, as a weight: the same direction, and none where the row has none", () => {
+    const db = fixtures();
+    // Both of row's workouts are in the last 30 days: 42 against the first in it, 45.
+    expect(movementProgress(db, ['tonal'], 'row', NOW, '30d')?.changeKg).toBe(-3);
+    for (const m of movementList(db, ['tonal'], NOW)) {
+      for (const range of ['30d', '90d', '1y', 'all'] as const) {
+        const kg = movementProgress(db, ['tonal'], m.id, NOW, range)?.changeKg ?? null;
+        const pct = m.change[range].change;
+        expect([m.id, range, kg === null ? null : Math.sign(kg)]).toEqual([m.id, range, pct === null ? null : Math.sign(pct)]);
+      }
+    }
   });
 
   test('a movement with no record has no name; one with no values, no movement or Tonal unconnected gives null', () => {

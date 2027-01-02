@@ -278,22 +278,32 @@ export type ScoreChange = {
 };
 
 /**
- * A score's change over a range: the latest reading against a baseline, which is the last reading
- * on a day before `since` (`start`), else the first reading (`first`; always for all time, whose
- * `since` is null), in whole percent or percentage points (changeBetween). The change is null when
- * the baseline is the latest reading itself, or there is no reading. `readings` are oldest first.
+ * The readings a change over a range compares: the latest, and the baseline, which is the last
+ * reading on a day before `since` (`start`), else the first reading (`first`; always for all time,
+ * whose `since` is null). `readings` are oldest first.
+ */
+export function changeReadings<R extends Pick<Reading, 'day' | 'value'>>(
+  readings: readonly R[],
+  since: string | null,
+): { latest: R | undefined; baseline: R | undefined; against: ScoreChange['against'] } {
+  const before = since === null ? undefined : readings.findLast((r) => r.day < since);
+  return { latest: readings.at(-1), baseline: before ?? readings[0], against: before ? 'start' : 'first' };
+}
+
+/**
+ * A score's change over a range: its latest reading against its baseline (`changeReadings`), in
+ * whole percent or percentage points (changeBetween). The change is null when the baseline is the
+ * latest reading itself, or there is no reading.
  */
 export function changeOver(
   readings: readonly Pick<Reading, 'day' | 'value'>[],
   since: string | null,
   changeUnit: ChangeUnit = 'percent',
 ): ScoreChange {
-  const before = since === null ? undefined : readings.findLast((r) => r.day < since);
-  const baseline = before ?? readings[0];
-  const latest = readings.at(-1);
+  const { latest, baseline, against } = changeReadings(readings, since);
   return {
     change: !latest || !baseline || baseline === latest ? null : changeBetween(latest.value, baseline.value, changeUnit),
-    against: before ? 'start' : 'first',
+    against,
   };
 }
 

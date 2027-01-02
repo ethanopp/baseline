@@ -3,7 +3,7 @@ import { localDate } from '../db';
 import { bodyRegion, movementRegion } from '../muscles';
 import { readSettings } from '../settings';
 import type { SourceId } from '../sources';
-import { changeOver, type ScoreChange } from './overview';
+import { changeOver, changeReadings, type ScoreChange } from './overview';
 import { cardRanges, perRange, type RangeId, rangeSince } from './ranges';
 
 /** What a movement's value is: Tonal's own estimated one-rep max, else the heaviest weight lifted. */
@@ -38,7 +38,10 @@ export type MovementProgress = {
   sessions: number;
   lowKg: number | null;
   highKg: number | null;
-  /** Last value minus first; null with fewer than two workouts. */
+  /**
+   * The latest value minus the baseline the list row's change is measured from (`changeReadings`):
+   * the last workout before the range, else the first in it. Null when there is nothing to compare.
+   */
   changeKg: number | null;
 };
 
@@ -97,6 +100,9 @@ function workoutValues(sets: readonly SetRow[], basis: ValueBasis): MovementPoin
   return [...byWorkout.values()];
 }
 
+/** A movement's workout values as the readings its change is measured over. */
+const readingsOf = (points: readonly MovementPoint[]) => points.map((p) => ({ day: p.day, value: p.valueKg }));
+
 const groupBy = (sets: readonly SetRow[]) => {
   const m = new Map<string, SetRow[]>();
   for (const s of sets) {
@@ -126,7 +132,7 @@ export function movementList(db: Database, connected: readonly SourceId[], now: 
     const points = workoutValues(sets, basis);
     const current = points.at(-1);
     if (!current) continue;
-    const readings = points.map((p) => ({ day: p.day, value: p.valueKg }));
+    const readings = readingsOf(points);
     const last = sets.at(-1)?.startedAt ?? current.startedAt;
     rows.push({
       id,
@@ -159,8 +165,7 @@ export function movementProgress(
   const from = rangeSince(localDate(now), range);
   const points = from === null ? all : all.filter((p) => p.day >= from);
   const values = points.map((p) => p.valueKg);
-  const first = points[0];
-  const last = points.at(-1);
+  const { latest, baseline } = changeReadings(readingsOf(all), from);
   return {
     id,
     name: movementInfo(db, id).name,
@@ -170,6 +175,6 @@ export function movementProgress(
     sessions: points.length,
     lowKg: values.length ? Math.min(...values) : null,
     highKg: values.length ? Math.max(...values) : null,
-    changeKg: first && last && points.length >= 2 ? last.valueKg - first.valueKg : null,
+    changeKg: latest && baseline && latest !== baseline ? latest.value - baseline.value : null,
   };
 }
