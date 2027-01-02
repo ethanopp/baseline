@@ -503,6 +503,17 @@ Owner's decision, 2027-01-02. Where this differs from an earlier line, this sect
 
 - [ ] A merged workout keeps Oura's easy, moderate or hard mark when Oura's record has one, whichever record names the workout. The mark is used only where it is today: when there is not enough heart rate, or for muscle load when there is no better measure.
 
+### Fixes from the owner's check (before Phase 8)
+
+Owner's review, 2027-01-02. Where this differs from an earlier line, this section wins.
+
+- [ ] The heart rate samples come from whichever record covers the largest share of the workout, an imported copy included. An original wins only a tie. This replaces "originals first" for samples only.
+- [ ] An imported copy is one session with an original when their starts are within 5 seconds and they overlap by at least half of the shorter, whatever their types or ends. The original still names the workout and gives its type.
+- [ ] With Upper, Lower or Core chosen, the strength score card shows only that region's figure and line; All shows all four. This replaces the earlier line that kept all four.
+- [ ] The muscle load card's muscle pills show a pointer cursor, as the figure does.
+- [ ] Settings does not scroll down at 1440x900 or 2000x1650 however long its lists are; a long list scrolls inside its card. `bun run fit` checks it with long lists.
+- [ ] At 844x390 and 932x430 every Strength card is as tall as its content or scrolls inside itself, and none overlaps another, after a rotation too. `bun run fit` checks it.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
