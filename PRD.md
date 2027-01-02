@@ -518,7 +518,7 @@ Owner's review, 2027-01-02. Where this differs from an earlier line, this sectio
 
 Owner's decision, 2027-01-02. Where this differs from an earlier line, this section wins.
 
-- [ ] The selected movement card's Change shows the weight with its percent, e.g. "+5.0 lb (12%)", the percent being the same figure as its list row's.
+- [x] The selected movement card's Change shows the weight with its percent, e.g. "+5.0 lb (12%)", the percent being the same figure as its list row's.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 

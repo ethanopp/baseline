@@ -43,6 +43,11 @@ export type MovementProgress = {
    * the last workout before the range, else the first in it. Null when there is nothing to compare.
    */
   changeKg: number | null;
+  /**
+   * The list row's change for this range (`MovementRow.change[range].change`): a whole percent from
+   * `changeOver` over the same readings. Null when there is nothing to compare, or the baseline is 0.
+   */
+  changePct: number | null;
 };
 
 type SetRow = {
@@ -165,7 +170,8 @@ export function movementProgress(
   const from = rangeSince(localDate(now), range);
   const points = from === null ? all : all.filter((p) => p.day >= from);
   const values = points.map((p) => p.valueKg);
-  const { latest, baseline } = changeReadings(readingsOf(all), from);
+  const readings = readingsOf(all);
+  const { latest, baseline } = changeReadings(readings, from);
   return {
     id,
     name: movementInfo(db, id).name,
@@ -176,5 +182,6 @@ export function movementProgress(
     lowKg: values.length ? Math.min(...values) : null,
     highKg: values.length ? Math.max(...values) : null,
     changeKg: latest && baseline && latest !== baseline ? latest.value - baseline.value : null,
+    changePct: changeOver(readings, from).change,
   };
 }

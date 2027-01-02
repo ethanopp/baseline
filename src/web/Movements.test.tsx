@@ -66,6 +66,7 @@ const BENCH_PROGRESS: MovementProgress = {
   lowKg: 52,
   highKg: 60,
   changeKg: 8,
+  changePct: 15,
 };
 const ROW_PROGRESS: MovementProgress = {
   id: 'row',
@@ -77,6 +78,7 @@ const ROW_PROGRESS: MovementProgress = {
   lowKg: 45,
   highKg: 45,
   changeKg: null,
+  changePct: null,
 };
 const EMPTY_PROGRESS: MovementProgress = { ...ROW_PROGRESS, points: [], sessions: 0, lowKg: null, highKg: null };
 
@@ -223,7 +225,7 @@ describe('the chosen movement', () => {
     expect(c).not.toContain("Tonal's estimated one-rep max");
     expect(c).toContain('Sessions 3');
     expect(c).toContain('Range 52.0 – 60.0 kg');
-    expect(c).toContain('Change +8.0 kg');
+    expect(c).toContain('Change +8.0 kg (15%)');
     expect(html).toContain('class="change up"');
     expect(html.match(/<circle/g)).toHaveLength(3);
     expect(html).toContain('class="line"');
@@ -234,13 +236,19 @@ describe('the chosen movement', () => {
   test('in pounds', () => {
     const c = card(page(BENCH_PROGRESS, { units: 'lb' }));
     expect(c).toContain('Range 114.6 – 132.3 lb');
-    expect(c).toContain('Change +17.6 lb');
+    expect(c).toContain('Change +17.6 lb (15%)');
   });
 
-  test('a fall is shown as one', () => {
-    const html = page({ ...BENCH_PROGRESS, changeKg: -2.5 });
-    expect(card(html)).toContain('Change -2.5 kg');
+  test('a fall is shown as one, its percent unsigned as the weight gives the direction', () => {
+    const html = page({ ...BENCH_PROGRESS, changeKg: -2.5, changePct: -4 });
+    expect(card(html)).toContain('Change -2.5 kg (4%)');
     expect(html).toContain('class="change down"');
+  });
+
+  test('a change with no percent (a starting value of 0) shows the weight alone', () => {
+    const c = card(page({ ...BENCH_PROGRESS, changeKg: 3, changePct: null }));
+    expect(c).toContain('Change +3.0 kg');
+    expect(c).not.toContain('Change +3.0 kg (');
   });
 
   test('without it: titled its heaviest; one session has no change and draws only its dot', () => {
