@@ -68,7 +68,9 @@
 // the page scrolls sideways; or when, at 390x844, any page's own tab is not wholly in view in the tab bar
 // once the page has opened (which must not scroll the page or move the focus), Workout History's after a
 // reload or a change of address, the Overview's after going Back, or Body's when tabs before it come
-// late; or when new data moves a tab bar scrolled by hand; or when, at 1440x900, 2000x1650 or 390 px,
+// late, or Body's and Workout History's after turning to 844x390 and back or after opening at 844x390
+// and turning upright (which must not scroll the page or move the focus); or when new data moves a tab
+// bar scrolled by hand; or when, at 1440x900, 2000x1650 or 390 px,
 // choosing a muscle (a tag by click, a figure's region by Enter) or a cardio effort week (by click, on
 // the Overview and on Cardio) opens no workout sheet, opens one not on its first workout, draws a list
 // under the card, or closing it does not give focus back to what opened it.
@@ -1654,6 +1656,31 @@ async function main(): Promise<number> {
   await tabInView('Overview to Workout History', 'workouts');
   await page.evaluate('history.back()');
   await tabInView('Back to Overview', 'overview');
+
+  // Turning the phone changes only the window's size: tabs that fitted in landscape may not upright.
+  /** Turns the phone to `width` x `height` without reloading. */
+  const turn = async (width: number, height: number) => {
+    asked = { width, height };
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+    await until(page, `the tab bar at ${width} px`, `document.querySelector('.tabs').getBoundingClientRect().right <= ${width}`);
+    await Bun.sleep(200);
+  };
+  /** Fails unless `view`'s tab is wholly in view, and the page unscrolled and unfocused, after a turn. */
+  const turnedInView = async (name: string, view: PageId) => {
+    const r = await tabInView(name, view);
+    if (r.page !== '0,0') failures.push(`${name}: turning the phone scrolls the page to ${r.page}`);
+    if (r.focus !== 'BODY') failures.push(`${name}: turning the phone moves the focus to ${r.focus}`);
+  };
+  for (const { id, label } of [{ id: 'body', label: 'Body' }, { id: 'workouts', label: 'Workout History' }] as const) {
+    await openAfresh(id);
+    await turn(844, 390);
+    await turn(390, 844);
+    await turnedInView(`${label} turned and back`, id);
+    await page.send('Page.navigate', { url: 'about:blank' });
+    await open(id, 844, 390, true, fullUrl);
+    await turn(390, 844);
+    await turnedInView(`${label} opened turned, upright`, id);
+  }
 
   // The workout types answer late, so Strength's and Cardio's tabs come after Body's and push it along.
   await page.send('Page.enable');
