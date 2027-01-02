@@ -524,7 +524,7 @@ Owner's decision, 2027-01-02. Where this differs from an earlier line, this sect
 
 Owner's review, 2027-01-02: Settings still scrolled on a laptop. Where this differs from an earlier line, this section wins.
 
-- [ ] On a computer Settings does not scroll down at any window from 1280x720 up: both columns shrink with the window and a card that is too tall scrolls inside itself, Sources and Measure sources included. `bun run fit` checks 1280x720, 1440x780 and 1512x860, with every source and measure row showing and long lists.
+- [x] On a computer Settings does not scroll down at any window from 1280x720 up: both columns shrink with the window and a card that is too tall scrolls inside itself, Sources and Measure sources included. `bun run fit` checks 1280x720, 1440x780 and 1512x860, with every source and measure row showing and long lists.
 
 ### Lighter buttons and saving (before Phase 8)
 

@@ -44,16 +44,19 @@ body {
 
 /* Every page's frame is the whole window, as wide and at least as tall (design.md, Layout), Settings
    too. Its height is a floor, not a lock: a window too small for the rows' own floors
-   (.fill-scroll, .chart-box.fill) scrolls the page. */
+   (.fill-scroll, .chart-box.fill) scrolls the page. On Settings a card shrinks to its floor and then
+   scrolls inside itself (below). */
 .page.wide {
   min-height: 100dvh;
+  /* The shortest a long list gets before the page scrolls: a list still worth reading. */
+  --list-floor: 200px;
 }
 
 /* A row that takes the height the frame's other rows leave. It starts from 0, so its floor is what
    its content needs: a basis in px counts as content, and makes the page taller than a window that
    would fit it (a 400 px one overran 1440x900). Inside such a row, in a card that is a flex column,
    a long list (.fill-scroll) or a chart (.chart-box.fill) takes the height the card has left: the
-   list scrolls there and its rows never size the card (contain). On a phone nothing stretches and
+   list scrolls there, down to the list floor, and its rows never size the card (contain). On a phone nothing stretches and
    lists show at full length. */
 @media (min-width: 600px) {
   .page.wide .fill-height {
@@ -64,7 +67,7 @@ body {
     /* Keeps absolutely placed children inside the scroller. */
     position: relative;
     flex: 1 1 0;
-    min-height: 200px;
+    min-height: var(--list-floor);
     overflow-y: auto;
     scrollbar-width: thin;
     contain: size;
@@ -2045,10 +2048,14 @@ button.muscle-measure:focus-visible {
 }
 
 /* Settings: one screen in the wide frame, four columns from 1240 px, two from 600 px, stacked on a
-   phone. Sources, Preferences and Workout types each need about 460 px, so no two share a column in a
-   900 px window. The last card of each column takes what the column leaves, so the columns end
-   together. A long list (Measure sources, Workout types, Muscle names' pills) scrolls in its card
-   (.fill-scroll), so no list makes the page taller. No contain, transform or filter here: a source's dialog is a fixed box inside. */
+   phone. The last card of each column takes what the column leaves, so the columns end together, and
+   a long list (Measure sources, Workout types, Muscle names' pills) scrolls in its card (.fill-scroll).
+   In four columns every card shrinks with the window too: one its column leaves too little for
+   shrinks to its floor (its title and one list at the list floor) and then scrolls inside itself,
+   Sources included, so the page scrolls only in a window too short for the cards' floors. A card
+   above the last keeps its own height while there is room. In two columns the page scrolls instead
+   and the cards keep their full height: squeezed there, they would scroll inside themselves in a page
+   that scrolls anyway. No contain, transform or filter here: a source's dialog is a fixed box inside. */
 .settings-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2078,6 +2085,24 @@ button.muscle-measure:focus-visible {
 @media (min-width: 1240px) {
   .settings-page {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* Basis 0, not auto: with auto, the column's own height is its cards' full content, the grid's row
+     keeps it, and nothing shrinks. With 0 the column's floor is the sum of its cards' floors. */
+  .settings-column > * {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    /* Its title and one list at the list floor: title 14, the list's margin 16, padding and border 34. */
+    min-height: calc(var(--list-floor) + 64px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  /* Takes free space before the last card, but no more than its own height. */
+  .settings-column > :not(:last-child) {
+    flex-grow: 1000;
+    max-height: max-content;
   }
 }
 

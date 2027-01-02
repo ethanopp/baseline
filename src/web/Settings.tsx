@@ -120,8 +120,9 @@ export function SettingsView({ report }: { report: Report }) {
   // The open dialog's source, after the columns so it is never the last card of one.
   const source = sources.data?.find((s) => s.id === open);
 
-  // One screen in four columns, the last card of each taking what its column leaves: Sources and
-  // Measure sources, Preferences, Workout types, Muscle names. Every source syncs from its row in the
+  // One screen in four columns, the last card of each taking what its column leaves and a card too
+  // tall for its share scrolling inside itself: Sources and Measure sources, Preferences, Workout
+  // types, Muscle names. Every source syncs from its row in the
   // Sources card, and connects and disconnects in its dialog.
   return (
     <div className="settings-page fill-height">
