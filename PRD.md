@@ -469,6 +469,12 @@ Owner's decision, 2027-01-02. This is Baseline's attempt to reverse engineer Our
 - [ ] The estimate is a 30-minute value by type and Oura's intensity, times (minutes / 30) ^ 0.77. Walking and cycling: easy 11, moderate 20, hard 52. Running: easy 45, moderate 46, hard 52. Other cardio uses the walking row. A workout with no Oura intensity counts as moderate. Constants live in one place.
 - [ ] Strength and unscored types are unchanged.
 
+### Muscle readiness cut-off (before Phase 8)
+
+Owner's decision, 2027-01-02. The Tonal app showed a muscle as recovering that Baseline showed as fresh. Where this differs from an earlier line, this section wins.
+
+- [ ] A Tonal readiness score of 30 or less is fatigued, 31 to 70 recovering, above 70 fresh. Tonal publishes no cut-offs: these are a draft kept in one place, retuned whenever the owner's Tonal app disagrees.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
