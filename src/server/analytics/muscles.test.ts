@@ -23,6 +23,7 @@ import {
   EFFORT_NORMAL,
   INTENSITY_FACTOR,
   LEVELS,
+  LOAD_MUSCLES,
   MODERATE_MINUTES,
   MODERATE_POINTS,
   POINTS_PER_SET,
@@ -122,7 +123,7 @@ describe('recorded sets', () => {
       shoulders: [LEVELS.fatigued, 'recovering'],
       back: [LEVELS.fatigued + 1, 'fatigued'],
     });
-    expect(map.muscles.map((m) => m.id)).toEqual(MUSCLES.map((m) => m.id));
+    expect(map.muscles.map((m) => m.id)).toEqual(LOAD_MUSCLES.map((m) => m.id));
     expect(muscle(map, 'calves')).toMatchObject({ sets: 0, level: 'fresh', workouts: [] });
     for (const m of map.muscles.filter((x) => x.sets > 0)) {
       expect(m.workouts.every((w) => w.basis === 'recorded')).toBe(true);
@@ -220,10 +221,11 @@ describe('an estimated workout', () => {
     const sets = MODERATE_POINTS / POINTS_PER_SET;
     const upper = muscleLoads('Strength training', 'Upper Body').muscles;
     const map = muscleLoad(input({ workouts: [row('tonal', 0, { kind: 'Strength training', name: 'Upper Body' })] }));
-    expect(Object.keys(loaded(map))).toEqual([...upper]);
+    // Forearms takes its share of an upper body workout, but the map has no level for it.
+    expect(Object.keys(loaded(map))).toEqual(upper.filter((m) => m !== 'forearms'));
     expect(muscle(map, 'chest')?.sets).toBe(oneDecimal(sets / upper.length));
     const vague = muscleLoad(input({ workouts: [row('tonal', 0, { kind: 'Strength training', name: 'Power Hour' })] }));
-    expect(Object.keys(loaded(vague))).toEqual(MUSCLES.map((m) => m.id));
+    expect(Object.keys(loaded(vague))).toEqual(LOAD_MUSCLES.map((m) => m.id));
   });
 
   test('a workout with recorded sets ignores its title', () => {
@@ -318,9 +320,9 @@ describe("the readiness source's reading", () => {
   const lift = row('tonal', 0, { kind: 'Strength training' });
   const sets = new Map([[lift.id, [...Array.from({ length: LEVELS.fatigued + 1 }, () => ['chest']), ['quads']] as MuscleId[][]]]);
   const loadWith = (readiness: LoadInput['readiness']) => muscleLoad(input({ workouts: [lift], sets, readiness }));
-  /** A score per muscle on every side of the cutoffs, chest recovered. */
+  /** A score per muscle the map scores (Tonal's eleven, no forearms) on every side of the cutoffs, chest recovered. */
   const SCORES = Object.fromEntries(
-    MUSCLES.map(({ id }, i) => [id, id === 'chest' ? 100 : [READINESS_LEVELS.fresh + 1, READINESS_LEVELS.recovering + 1, READINESS_LEVELS.recovering][i % 3]]),
+    LOAD_MUSCLES.map(({ id }, i) => [id, id === 'chest' ? 100 : [READINESS_LEVELS.fresh + 1, READINESS_LEVELS.recovering + 1, READINESS_LEVELS.recovering][i % 3]]),
   ) as Record<MuscleId, number>;
   const notConnected = loadWith(null);
   /** What each muscle lists, which no reading changes. */

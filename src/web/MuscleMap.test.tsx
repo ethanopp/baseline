@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
-import { LEVELS, MODERATE_POINTS, POINTS_PER_SET, READINESS_LEVELS, readinessLevelOf } from '../server/analytics/muscle-load';
+import { LEVELS, LOAD_MUSCLES, MODERATE_POINTS, POINTS_PER_SET, READINESS_LEVELS, readinessLevelOf } from '../server/analytics/muscle-load';
 import { type LoadInput, type LoadRow, type MuscleMap, muscleLoad } from '../server/analytics/muscles';
 import type { MuscleReadinessView } from '../server/analytics/readiness';
 import { addDays } from '../server/db';
@@ -90,7 +90,7 @@ describe('the muscle load card', () => {
     expect(Object.keys(tags)).toEqual(['Fresh', 'Recovering', 'Fatigued']);
     expect(tags.Recovering).toEqual([['Back', 'recovering']]);
     expect(tags.Fatigued).toEqual([['Quads', 'fatigued']]);
-    expect(tags.Fresh).toEqual(MUSCLES.filter((m) => m.id !== 'back' && m.id !== 'quads').map((m) => [m.label, 'fresh']));
+    expect(tags.Fresh).toEqual(LOAD_MUSCLES.filter((m) => m.id !== 'back' && m.id !== 'quads').map((m) => [m.label, 'fresh']));
     for (const t of html.match(/<button[^>]*class="muscle-tag[^>]*>/g) ?? []) expect(t).toContain('type="button"');
   });
 
@@ -109,12 +109,19 @@ describe('the muscle load card', () => {
     expect(regions.map(([label]) => label?.split(':')[0])).not.toContainEqual(expect.stringMatching(/Lats|Traps|Lower back/));
   });
 
-  test('every muscle is drawn and keyboard-reachable; one drawn on both figures has a region on each', () => {
-    for (const m of MUSCLES) expect(regions.some(([label]) => label?.startsWith(`${m.label}:`))).toBe(true);
+  test('every muscle the map scores is drawn and keyboard-reachable; one drawn on both figures has a region on each', () => {
+    for (const m of LOAD_MUSCLES) expect(regions.some(([label]) => label?.startsWith(`${m.label}:`))).toBe(true);
     expect(regions.filter(([label]) => label?.startsWith('Shoulders:'))).toHaveLength(2);
     expect(regions.filter(([label]) => label?.startsWith('Glutes:'))).toHaveLength(2);
     for (const g of html.match(/<g class="muscle[^>]*>/g) ?? []) expect(g).toMatch(/tabindex="0".*role="button"/);
     expect(html.match(/<svg class="muscle-figure"/g)).toHaveLength(2);
+  });
+
+  test("Tonal's eleven: forearms have no region or tag, and are drawn on both figures in the plain body colour", () => {
+    expect(html).not.toMatch(/aria-label="Forearms/);
+    expect(html).not.toMatch(/class="muscle-tag[^"]*"[^>]*>Forearms/);
+    // The forearm shape, mirrored, on each figure, as body: never shaded, nothing to choose.
+    expect(html.match(/<path class="body" d="M19,67 [^"]*"[^>]*>/g)).toHaveLength(4);
   });
 
   test('titled, with no note under the title', () => {

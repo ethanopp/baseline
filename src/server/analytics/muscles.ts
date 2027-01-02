@@ -1,7 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { type Intensity, addDays, localDate } from '../db';
 import {
-  MUSCLES,
   type MuscleId,
   type MuscleNames,
   type MuscleShares,
@@ -18,6 +17,7 @@ import {
   EFFORT_NORMAL,
   HR_ZONES,
   INTENSITY_FACTOR,
+  LOAD_MUSCLES,
   type Level,
   MODERATE_MINUTES,
   MODERATE_POINTS,
@@ -81,7 +81,7 @@ export type ReadingSummary = {
   levels: 'reading' | 'estimate' | 'mixed';
 };
 
-/** Every muscle in MUSCLES order, and the readiness reading's account (null when its source is not connected). */
+/** Every muscle the map scores (LOAD_MUSCLES), and the readiness reading's account (null when its source is not connected). */
 export type MuscleMap = { muscles: MuscleLoad[]; reading: ReadingSummary | null };
 
 /** A counted (merged) workout, as `countedWorkouts` gives it. */
@@ -324,7 +324,7 @@ export function muscleLoad(input: LoadInput): MuscleMap {
     }
   }
   const view = input.readiness?.view ?? null;
-  const muscles = MUSCLES.map((m): MuscleLoad => {
+  const muscles = LOAD_MUSCLES.map((m): MuscleLoad => {
     const sets = totals.get(m.id) ?? 0;
     const r = view && !view.stale ? view.muscles.find((x) => x.id === m.id) : undefined;
     const level =
