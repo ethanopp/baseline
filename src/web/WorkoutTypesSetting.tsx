@@ -8,7 +8,7 @@ export type WorkoutTypeSettings = Pick<Settings, 'excludedKinds' | 'countedKinds
 type Props = {
   /** Every Workout types entry across the connected sources. */
   kinds: WorkoutKind[];
-  /** What the server has saved; the boxes and the saved length show only this. */
+  /** What the server has saved; the boxes and the length field show only this. */
   settings: WorkoutTypeSettings;
   saving: boolean;
   onSave: (patch: Partial<Settings>) => void;
@@ -48,9 +48,17 @@ export function WorkoutTypesSetting({ kinds, settings, saving, onSave }: Props) 
   );
 }
 
-/** The minimum workout length; shorter records appear nowhere. The server checks the value. */
+/**
+ * The minimum workout length; shorter records appear nowhere. The server checks the value. Once a
+ * save is answered the field shows what the server holds, never a refused value.
+ */
 function MinLength({ saved, saving, onSave }: { saved: number; saving: boolean; onSave: (minutes: number) => void }) {
   const [minutes, setMinutes] = useState(String(saved));
+  const [wasSaving, setWasSaving] = useState(saving);
+  if (saving !== wasSaving) {
+    setWasSaving(saving);
+    if (!saving) setMinutes(String(saved));
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault();
     onSave(Number(minutes));
@@ -69,10 +77,12 @@ function MinLength({ saved, saving, onSave }: { saved: number; saving: boolean; 
         value={minutes}
         onChange={(e) => setMinutes(e.target.value)}
       />
-      <p className="note">0 keeps every workout. Saved: {saved} minutes.</p>
-      <button type="submit" disabled={saving}>
-        Save
-      </button>
+      <p className="note">0 keeps every workout.</p>
+      <div className="form-actions">
+        <button type="submit" disabled={saving}>
+          Save
+        </button>
+      </div>
     </form>
   );
 }

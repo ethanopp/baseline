@@ -28,6 +28,7 @@ import {
 } from './muscle-load';
 import { type MuscleReadinessView, READINESS_SOURCE, muscleReadiness } from './readiness';
 import { type Relation, connectedWorkouts, countedWorkouts } from './workout-records';
+import { opensSheet } from './workouts';
 
 /**
  * How a workout's sets were found: counted from its recorded sets, or estimated from its ranked
@@ -45,6 +46,8 @@ export type MuscleWorkout = {
   /** The sets this workout put on this muscle, to one decimal. */
   sets: number;
   basis: MuscleBasis;
+  /** It has a sheet (`opensSheet`). */
+  opens: boolean;
 };
 
 export type MuscleLoad = {
@@ -113,6 +116,8 @@ export type LoadInput = {
    * connected with nothing stored.
    */
   readiness: { view: MuscleReadinessView | null } | null;
+  /** Whether a workout, by id, has a sheet (`opensSheet`). */
+  opens: (id: string) => boolean;
 };
 
 const DAY_MS = 86_400_000;
@@ -313,6 +318,7 @@ export function muscleLoad(input: LoadInput): MuscleMap {
         startedAt: w.startedAt,
         sets: oneDecimal(sets),
         basis: load.basis,
+        opens: input.opens(w.id),
       });
       byMuscle.set(m, list);
     }
@@ -403,6 +409,7 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     maxHeartRate: settings.maxHeartRate,
     today,
     readiness: connected.includes(READINESS_SOURCE) ? { view: muscleReadiness(db, now) } : null,
+    opens: opensSheet(db, connected),
   });
 }
 

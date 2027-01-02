@@ -77,6 +77,7 @@ const input = (extra: Partial<LoadInput>): LoadInput => ({
   maxHeartRate: null,
   today: TODAY,
   readiness: null,
+  opens: () => true,
   ...extra,
 });
 
@@ -159,7 +160,7 @@ describe('an estimated workout', () => {
     onRunMuscles(map, total);
     const sets = oneDecimal(total / RUN.length);
     expect(muscle(map, 'quads')?.workouts).toEqual([
-      { id: run.id, source: 'peloton', sourceLabel: 'Peloton', name: 'Running', startedAt: run.startedAt, sets, basis: 'effort' },
+      { id: run.id, source: 'peloton', sourceLabel: 'Peloton', name: 'Running', startedAt: run.startedAt, sets, basis: 'effort', opens: true },
     ]);
   });
 
@@ -234,6 +235,20 @@ describe('an estimated workout', () => {
   test('an activity that loads no muscles adds nothing', () => {
     const map = muscleLoad(input({ workouts: [row('oura', 0, { kind: 'yoga' })] }));
     expect(loaded(map)).toEqual({});
+  });
+
+  test('each workout opens as the function passed in says', () => {
+    const a = row('tonal', 0, { kind: 'Strength training' });
+    const b = row('tonal', 1, { kind: 'Strength training' });
+    const sets = new Map([
+      [a.id, [['quads']] as MuscleId[][]],
+      [b.id, [['quads']] as MuscleId[][]],
+    ]);
+    const map = muscleLoad(input({ workouts: [a, b], sets, opens: (id) => id === a.id }));
+    expect(muscle(map, 'quads')?.workouts.map((w) => [w.id, w.opens])).toEqual([
+      [a.id, true],
+      [b.id, false],
+    ]);
   });
 });
 

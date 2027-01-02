@@ -35,8 +35,6 @@ body {
 }
 
 .page {
-  max-width: 960px;
-  margin: 0 auto;
   padding: 24px 16px;
   display: flex;
   flex-direction: column;
@@ -44,11 +42,10 @@ body {
   min-width: 0;
 }
 
-/* Every page's frame is the whole window, as wide and at least as tall (design.md, Layout); Settings
-   keeps the narrow one. Its height is a floor, not a lock: a window too small for the rows' own floors
+/* Every page's frame is the whole window, as wide and at least as tall (design.md, Layout), Settings
+   too. Its height is a floor, not a lock: a window too small for the rows' own floors
    (.fill-scroll, .chart-box.fill) scrolls the page. */
 .page.wide {
-  max-width: none;
   min-height: 100dvh;
 }
 
@@ -287,12 +284,17 @@ body {
   border-top: 1px solid var(--border);
 }
 
+/* A source row's state, Sync and settings button: a long state (what to add to turn it on) wraps
+   beside the buttons rather than pushing them to a line of their own. */
 .controls {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
+}
+
+.controls .note {
+  min-width: 0;
 }
 
 .note {
@@ -660,32 +662,9 @@ button:disabled {
   cursor: pointer;
 }
 
-.cardio-workouts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 
-.cardio-workouts li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
 
-.cardio-workout-icon {
-  display: flex;
-  color: var(--muted);
-}
 
-.cardio-workout-name {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 
 /* The distance card's years, each with its line's colour and its total. */
 .distance-years {
@@ -745,8 +724,8 @@ button:disabled {
 }
 
 /* On the Overview the figures are smaller on a phone, letterboxed by their viewBox. On a computer
-   they take the card's height that is left, at least 160 px, kept in shape by their viewBox and held
-   to the top; their own size never sizes the card (contain), so the card follows its row. The level
+   they (and Settings' Muscle names figures) take the card's height that is left, at least 160 px,
+   kept in shape by their viewBox and held to the top; their own size never sizes the card (contain), so the card follows its row. The level
    tags sit beside them in a wide window under 1450 px tall and below them otherwise: in a taller card
    half its width would stop the figures growing into its height. */
 .overview .muscle-figure {
@@ -759,14 +738,16 @@ button:disabled {
     min-height: 0;
   }
 
-  .overview .muscle-figures {
+  .overview .muscle-figures,
+  .settings-page .muscle-figures {
     flex: 1 1 0;
     align-self: stretch;
     min-height: 160px;
     contain: size;
   }
 
-  .overview .muscle-figure {
+  .overview .muscle-figure,
+  .settings-page .muscle-figure {
     height: 100%;
     max-height: none;
   }
@@ -792,9 +773,10 @@ button:disabled {
 }
 
 @media (min-width: 1240px) {
-  /* Slim tags: however the twelve muscles fall into the levels, all marked estimate but one, the card
-     needed at most 385 px at 1440 wide with a note under its title, which it no longer has, and its row
-     has 396 px at 1440x900. */
+  /* Slim tags, on the Overview's Muscle load and Settings' Muscle names: however the twelve muscles
+     fall into the levels, all marked estimate but one, the Overview's card needed at most 385 px at 1440
+     wide with a note under its title, which it no longer has, and its row has 396 px at 1440x900.
+     Settings' button height leaves these tags out. */
   .page.wide .muscle-tags {
     gap: 4px;
   }
@@ -904,20 +886,7 @@ button:disabled {
   min-width: 0;
 }
 
-.muscle-workouts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 
-.muscle-workouts li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
 
 /* Workout History: rows wrap rather than widen, so nothing scrolls sideways at 390 px. */
 .workouts {
@@ -1056,8 +1025,9 @@ button:disabled {
   gap: 2px;
 }
 
-/* A modal (Modal.tsx: a workout's sheet, a source's dialog): full screen on a phone, a centred card
-   from 600 px. */
+/* A modal (Modal.tsx: a workout's sheet, a source's dialog): full screen on a phone, from 600 px a
+   centred card up to 960 px wide with 16 px of backdrop either side. It is never taller than the window
+   less the backdrop's padding and scrolls inside itself; the backdrop never scrolls. */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -1066,7 +1036,8 @@ button:disabled {
   justify-content: center;
   align-items: flex-start;
   background: rgb(0 0 0 / 60%);
-  overflow-y: auto;
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .sheet {
@@ -1077,12 +1048,20 @@ button:disabled {
   touch-action: pan-y pinch-zoom;
   box-sizing: border-box;
   width: 100%;
-  max-width: 560px;
+  max-width: 960px;
   min-height: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   min-width: 0;
   border-radius: 0;
   /* It takes focus as it opens and is not a control; the controls in it keep their rings. */
   outline: none;
+}
+
+/* A column that scrolls would otherwise squeeze what it holds rather than scroll. */
+.sheet > * {
+  flex-shrink: 0;
 }
 
 @media (min-width: 600px) {
@@ -1192,9 +1171,12 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-/* A source's dialog: its Connect link as wide as its words, and disconnecting set apart below. */
+/* A source's dialog: its Connect link as wide as its words, its text centred in a button's height,
+   and disconnecting set apart below. */
 .sheet-connect {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
 }
 
 .sheet-disconnect {
@@ -1204,10 +1186,6 @@ button:disabled {
   gap: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-}
-
-.sheet-disconnect button {
-  min-height: 44px;
 }
 
 .sheet-close {
@@ -1774,10 +1752,13 @@ button:disabled {
   border-radius: 8px;
 }
 
-.credentials button {
-  justify-self: start;
+/* A form's buttons, side by side (Save beside Clear). */
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin-top: 8px;
-  min-height: 44px;
 }
 
 /* The Strength and Body pages: rows wrap and every part shrinks to its card, so nothing scrolls sideways at 390 px. */
@@ -2098,6 +2079,58 @@ button.muscle-measure:focus-visible {
   font-weight: 600;
 }
 
+/* Settings: one screen in the wide frame, four columns from 1240 px, two from 600 px, stacked on a
+   phone. Sources, Preferences and Workout types each need about 460 px, so no two share a column in a
+   900 px window. The last card of each column takes what the column leaves, so the columns end
+   together. No contain, transform or filter here: a source's dialog is a fixed box inside. */
+.settings-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.settings-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (min-width: 600px) {
+  .settings-page {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-column > :last-child {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+@media (min-width: 1240px) {
+  .settings-page {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Every action button on Settings and in its source dialog is one height, a finger's (design.md,
+   Settings); the muscle pills and tags are toggle chips, not action buttons. */
+.settings-page :is(button, .button):not(.muscle-pill, .muscle-tag) {
+  min-height: 44px;
+}
+
+/* The Preferences card's parts, each under a small label, the second set apart by a line. */
+.preference {
+  margin-top: 16px;
+}
+
+.preference + .preference {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
 /* Settings' Muscle names: the body figure and muscle tags, the chosen muscle's names as pills, then the
    names not counted and ignored. Everything wraps rather than widens. */
 .muscle-names {
@@ -2165,7 +2198,6 @@ button.muscle-measure:focus-visible {
 }
 
 .muscle-move button {
-  min-height: 32px;
   font-size: 0.8rem;
 }
 

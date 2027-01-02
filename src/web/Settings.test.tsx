@@ -5,7 +5,7 @@ import type { MaxHeartRate } from '../server/settings';
 import { SOURCES, type SourceStatus } from '../server/sources';
 import { HeartRateSetting } from './HeartRateSetting';
 import { createQueryClient, queries } from './api';
-import { SettingsView, UnitsSetting } from './Settings';
+import { Preferences, SettingsView } from './Settings';
 import { WorkoutTypesSetting } from './WorkoutTypesSetting';
 
 /** The value of every checked radio. */
@@ -38,8 +38,7 @@ const screen = (
 ) =>
   renderToString(
     <>
-      <UnitsSetting units={units} saving={false} onChoose={() => {}} />
-      <HeartRateSetting value={maxHeartRate} saving={false} onSave={() => {}} />
+      <Preferences settings={{ units, maxHeartRate }} saving={false} onUnits={() => {}} onMaxHeartRate={() => {}} />
       <WorkoutTypesSetting
         kinds={workoutKinds}
         settings={{ excludedKinds: [], countedKinds: [], minWorkoutMinutes: 3 }}
@@ -63,22 +62,32 @@ test('the Workout types list shows every kind, ticked when nothing is excluded',
   expect(checked(html)).toContain('running');
 });
 
-test('the heart rate card offers a max heart rate or a birthday and shows what the server saved', () => {
+test('the heart rate form offers a max heart rate or a birthday and shows what the server saved once, in its fields', () => {
   const unset = screen('lb');
   expect(text(unset)).toContain('Used for the effort score, heart rate zones and the muscle map&#x27;s heart rate estimate.');
-  expect(text(unset)).toContain('Not set');
-  expect(unset).toMatch(/<input[^>]*type="number"[^>]*min="100"[^>]*max="230"/);
+  expect(text(unset)).not.toContain('Not set');
+  expect(unset).toMatch(/<input[^>]*type="number"[^>]*min="100"[^>]*max="230"[^>]*value=""/);
   expect(unset).toMatch(/<button[^>]*disabled=""[^>]*>Clear/);
 
   const bpm = screen('lb', { kind: 'max', bpm: 182 });
-  expect(text(bpm)).toContain('Max heart rate 182 bpm');
+  expect(text(bpm)).not.toContain('182 bpm');
   expect(bpm).toMatch(/<input[^>]*type="number"[^>]*value="182"/);
+  expect(checked(bpm)).toEqual(['lb', 'max']);
 
   const birthday = screen('lb', { kind: 'birthday', date: '1985-03-02' });
-  expect(text(birthday)).toContain('Birthday 1985-03-02');
+  expect(text(birthday).match(/1985-03-02/g)).toBeNull();
   expect(checked(birthday)).toEqual(['lb', 'birthday']);
   expect(birthday).toMatch(/<input[^>]*type="date"[^>]*value="1985-03-02"/);
   expect(birthday).not.toMatch(/<button[^>]*disabled=""[^>]*>Clear/);
+});
+
+test('Preferences is one card holding the units and the heart rate, with Save and Clear in one row', () => {
+  const html = renderToString(
+    <Preferences settings={{ units: 'kg', maxHeartRate: null }} saving={false} onUnits={() => {}} onMaxHeartRate={() => {}} />,
+  );
+  expect(html.match(/<section/g)).toHaveLength(1);
+  expect(text(html)).toMatch(/^ ?Preferences Units .*Heart rate /);
+  expect(html).toMatch(/<div class="form-actions"><button type="submit"[^>]*>Save<\/button><button type="button"[^>]*>Clear<\/button><\/div>/);
 });
 
 test('Settings has the Sources card and no sign-in form on the page, connected or not', () => {
