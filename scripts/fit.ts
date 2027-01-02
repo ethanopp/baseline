@@ -1,7 +1,8 @@
 // `bun run fit`: whether every page fits the screen and every chart fills its box and shows its values,
 // and whether the page stays put behind an open workout sheet, measured
 // offline in headless Chromium. Builds the UI, seeds the fit fixtures (in src/server/analytics/:
-// cardio.fixture.ts, overview.fixture.ts for the other pages with every source's data, and
+// cardio.fixture.ts, overview.fixture.ts for the other pages with every source's data, settings.fixture.ts
+// for Settings with long workout types and muscle names lists, and
 // charts.fixture.ts for the movement chart and a Peloton sheet) into scratch databases, serves each on a free local port with every vendor
 // call refused, and drives the system's Chromium ($CHROMIUM, else chromium, chromium-browser or
 // google-chrome) over the DevTools protocol. Fails when the Cardio page scrolls down at 1440x900,
@@ -14,7 +15,8 @@
 // their card empty; when, at 1440x900, 2000x1650 or 390x844, the muscle load card has hover text or a
 // figure in a muscle's label; when, at 1440x900, the muscle load card has a note under its title or its
 // Fresh, Recovering and Fatigued groups, beside the figures, do not split its body's height; when Body, Strength, Workout
-// History, Strength without its score card, Cardio (also without its effort and body signals cards, and with VO2 max) or Settings, at
+// History, Strength without its score card, Cardio (also without its effort and body signals cards, and with VO2 max) or Settings (also
+// with long workout types and muscle names lists), at
 // either size, scrolls down or sideways, is narrower than the window less its padding, leaves its bottom
 // empty under any card of its last row or under a card's chart, or (at 1440x900) has a long list that is
 // not cut by its card, or on a phone has a list that is, or leaves more than a little under the last row
@@ -86,6 +88,7 @@ import { NOW, seedCardio } from '../src/server/analytics/cardio.fixture';
 import { RIDE, seedCharts } from '../src/server/analytics/charts.fixture';
 import { SESSION_DAY, seedMergeSessions } from '../src/server/analytics/merge.fixture';
 import { seedOverview } from '../src/server/analytics/overview.fixture';
+import { seedLongLists } from '../src/server/analytics/settings.fixture';
 import { createApp } from '../src/server/app';
 import { openDb } from '../src/server/db';
 import { LARGE_SCREEN, ONE_SCREEN } from '../src/web/layout';
@@ -175,7 +178,8 @@ const TABS_ROW = 41;
  * which must reach the bottom, and the long lists in it that scroll in their cards. `bare`: on the
  * database whose Cardio page has no effort and no body signals card. `vo2`: on the Cardio database
  * with a VO2 max figure. `unscored`: on the Overview's
- * database without strength scores, so Strength has no score card. `rows`: a list whose rows share its
+ * database without strength scores, so Strength has no score card. `long`: on the Overview's database
+ * with Settings' workout types and muscle names lists longer than a computer's screen holds. `rows`: a list whose rows share its
  * height, so when it does not scroll it leaves no more than EMPTY_BOTTOM under its last row.
  */
 const FILLED: readonly {
@@ -184,7 +188,7 @@ const FILLED: readonly {
   fills: string;
   last: string;
   lists: readonly string[];
-  fixture?: 'bare' | 'vo2' | 'unscored';
+  fixture?: 'bare' | 'vo2' | 'unscored' | 'long';
   rows?: { list: string; row: string };
 }[] = [
   { view: 'body', label: 'Body', fills: '.body-grid', last: '.body-grid > :last-child', lists: [] },
@@ -210,6 +214,14 @@ const FILLED: readonly {
   { view: 'cardio', label: 'Cardio, no effort or signals', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], fixture: 'bare' },
   { view: 'cardio', label: 'Cardio, VO2 max', fills: '.cardio-page', last: '.cardio-bottom > *', lists: [], fixture: 'vo2' },
   { view: 'settings', label: 'Settings', fills: '.settings-page', last: '.settings-column > :last-child', lists: ['.rankings'] },
+  {
+    view: 'settings',
+    label: 'Settings, long lists',
+    fills: '.settings-page',
+    last: '.settings-column > :last-child',
+    lists: ['.rankings', '.workout-type-choices', '.muscle-lists'],
+    fixture: 'long',
+  },
 ];
 
 /** The frame's padding, both sides. */
@@ -274,8 +286,8 @@ async function main(): Promise<number> {
   }) as unknown as typeof fetch;
   // One scratch database and server per fixture: the Cardio page's, the same without heart rate,
   // workout lengths or daily scores (so no effort, not even an estimate, and no body signals), the
-  // Cardio page's again with VO2 max on every day of scores, the Overview's with every source's data,
-  // and the charts neither draws.
+  // Cardio page's again with VO2 max on every day of scores, the Overview's with every source's data
+  // (and again with Settings' long lists), and the charts neither draws.
   const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void, vendor = refuse) => {
     const db = openDb(join(scratch, name));
     cleanups.push(() => db.close());
@@ -300,6 +312,7 @@ async function main(): Promise<number> {
     seedOverview(db);
     db.run('UPDATE daily_scores SET strength_score = NULL, strength_upper = NULL, strength_lower = NULL, strength_core = NULL');
   });
+  const longUrl = serve('long', seedLongLists);
   const chartsUrl = serve('charts', seedCharts);
   // A day of several workouts, whose sheet pages.
   const pagedUrl = serve('paged', (db) => {
@@ -946,7 +959,7 @@ async function main(): Promise<number> {
     for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
       const size = `${width}x${height}`;
       const name = `${label} ${size}`;
-      await open(view, width, height, mobile, fixture && { bare: bareUrl, vo2: vo2Url, unscored: unscoredUrl }[fixture]);
+      await open(view, width, height, mobile, fixture && { bare: bareUrl, vo2: vo2Url, unscored: unscoredUrl, long: longUrl }[fixture]);
       const m = await shot(`${size}-${fixture ?? 'full'}`);
       report(name, m, mobile ? 'width' : 'height');
       const r = await page.evaluate<{ width: number; bottom: number; under: number; cut: number[]; inner: number; optional: number; scores: number; rowsGap: number | null; readings: number }>(`(() => {

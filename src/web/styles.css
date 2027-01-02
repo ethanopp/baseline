@@ -2047,7 +2047,8 @@ button.muscle-measure:focus-visible {
 /* Settings: one screen in the wide frame, four columns from 1240 px, two from 600 px, stacked on a
    phone. Sources, Preferences and Workout types each need about 460 px, so no two share a column in a
    900 px window. The last card of each column takes what the column leaves, so the columns end
-   together. No contain, transform or filter here: a source's dialog is a fixed box inside. */
+   together. A long list (Measure sources, Workout types, Muscle names' pills) scrolls in its card
+   (.fill-scroll), so no list makes the page taller. No contain, transform or filter here: a source's dialog is a fixed box inside. */
 .settings-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2112,6 +2113,20 @@ button.muscle-measure:focus-visible {
 
 .muscle-names .muscle[aria-pressed='true'] path {
   fill: var(--accent);
+}
+
+/* Its rows sit at the top of a list taller than they are. */
+.workout-type-choices {
+  align-content: flex-start;
+}
+
+/* The chosen muscle's names and the names not counted and ignored: one list, as far apart as the
+   card's other parts. */
+.muscle-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
 .muscle-detail,
