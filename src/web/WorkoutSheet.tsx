@@ -121,7 +121,7 @@ function Merge({
       </ul>
       {merge.members.some((m) => m.imported) && (
         <p className="note">
-          {`${andList(merge.members.filter((m) => m.imported).map((m) => m.sourceLabel))}: an imported copy, used only where no other source has a figure.`}
+          {`${andList(merge.members.filter((m) => m.imported).map((m) => m.sourceLabel))}: an imported copy, used only where no other source has a figure or where its heart rate samples cover more of the workout.`}
         </p>
       )}
       {merge.canSplit && (

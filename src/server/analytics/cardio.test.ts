@@ -235,6 +235,7 @@ describe('cardioEffort', () => {
       hrSeries = null,
       intensity = null,
       minutesLater = 0,
+      imported = null,
     }: {
       workoutType?: WorkoutType;
       kind?: string;
@@ -242,6 +243,7 @@ describe('cardioEffort', () => {
       hrSeries?: [number, number][] | null;
       intensity?: Intensity | null;
       minutesLater?: number;
+      imported?: boolean | null;
     } = {},
   ) {
     const start = new Date(Date.parse(noonOf(day)) + minutesLater * 60_000).toISOString();
@@ -266,6 +268,7 @@ describe('cardioEffort', () => {
       volumeKg: null,
       hrSeries,
       intensity,
+      imported,
     });
   }
   /** Oura's all-day samples for a UTC date, as its heartrate endpoint stores them: made up. */
@@ -386,6 +389,14 @@ describe('cardioEffort', () => {
     const week = weekOf(cardioEffort(db, ['oura', 'peloton'], NOW)?.weeks, LAST);
     expect(r6(week?.effort ?? null)).toBe(r6(atHrr(30, 0.7)));
     expect(week?.workouts).toHaveLength(1);
+  });
+
+  test("an imported copy's full samples score a workout whose original has only a few", () => {
+    const db = tempDb();
+    writeSettings(db, { maxHeartRate: MAX_200 });
+    workout(db, 'oura', LAST, { hrSeries: steady(3, bpmAt(0.7)) });
+    workout(db, 'peloton', LAST, { hrSeries: steady(30, bpmAt(0.5)), imported: true });
+    expect(listed(db, ['oura', 'peloton'])).toEqual([['oura', 'cardio', r6(atHrr(30, 0.5)), false]]);
   });
 
   test('without a max heart rate a cardio workout with heart rate makes the card ask for one; strength is still estimated', () => {
