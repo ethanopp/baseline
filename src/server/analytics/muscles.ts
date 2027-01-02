@@ -28,6 +28,7 @@ import {
 } from './muscle-load';
 import { type MuscleReadinessView, READINESS_SOURCE, muscleReadiness } from './readiness';
 import { type Relation, connectedWorkouts, countedWorkouts } from './workout-records';
+import { opensSheet } from './workouts';
 
 /**
  * How a workout's sets were found: counted from its recorded sets, or estimated from its ranked
@@ -45,6 +46,8 @@ export type MuscleWorkout = {
   /** The sets this workout put on this muscle, to one decimal. */
   sets: number;
   basis: MuscleBasis;
+  /** It has a sheet (`opensSheet`). */
+  opens: boolean;
 };
 
 export type MuscleLoad = {
@@ -67,14 +70,13 @@ export type MuscleLoad = {
  */
 export type LevelFrom = 'reading' | 'estimate';
 
-/** The card's account of the readiness reading; present only while the readiness source is connected. */
+/**
+ * Where the card's levels came from; present only while the readiness source is connected. A stale
+ * or missing reading leaves every level an estimate.
+ */
 export type ReadingSummary = {
   /** The readiness source's label, so the card never names it itself. */
   sourceLabel: string;
-  /** used: within READINESS_MAX_AGE_MS; stale: older; none: nothing stored (never read, refused or failed). */
-  state: 'used' | 'stale' | 'none';
-  /** When the source was asked; null when nothing is stored. */
-  readAt: string | null;
   /** reading: every muscle from the reading; estimate: none; mixed: some. */
   levels: 'reading' | 'estimate' | 'mixed';
 };
@@ -114,6 +116,8 @@ export type LoadInput = {
    * connected with nothing stored.
    */
   readiness: { view: MuscleReadinessView | null } | null;
+  /** Whether a workout, by id, has a sheet (`opensSheet`). */
+  opens: (id: string) => boolean;
 };
 
 const DAY_MS = 86_400_000;
@@ -123,8 +127,15 @@ const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 const firstDay = (today: string) => addDays(today, -(WINDOW_DAYS - 1));
 
 /**
+ * Max heart rate from age, the published formula (Tanaka, Monahan and Seals 2001): base − perYear ×
+ * age. The effort score uses it as is (cardio-effort.ts effortMaxHrOn), the heart rate zones rounded
+ * down to whole bpm, as Oura's app does (cardio-zones.ts zoneMaxHrOn). The one pair of coefficients.
+ */
+export const AGE_MAX_HR_TANAKA = { base: 208, perYear: 0.7 } as const;
+
+/**
  * The max heart rate on a day: as set, or `fromAge` of the whole years of age then (by default
- * AGE_MAX_HR minus age, the zones' and the muscle map's rule). The one place age on a day is worked out.
+ * AGE_MAX_HR minus age, the muscle map's rule). The one place age on a day is worked out.
  */
 export function maxHrOn(
   setting: MaxHeartRate | null,
@@ -307,6 +318,7 @@ export function muscleLoad(input: LoadInput): MuscleMap {
         startedAt: w.startedAt,
         sets: oneDecimal(sets),
         basis: load.basis,
+        opens: input.opens(w.id),
       });
       byMuscle.set(m, list);
     }
@@ -326,8 +338,6 @@ export function muscleLoad(input: LoadInput): MuscleMap {
     muscles,
     reading: input.readiness && {
       sourceLabel: sourceLabel(READINESS_SOURCE),
-      state: view ? (view.stale ? 'stale' : 'used') : 'none',
-      readAt: view?.readAt ?? null,
       levels: fromReading === muscles.length ? 'reading' : fromReading === 0 ? 'estimate' : 'mixed',
     },
   };
@@ -399,6 +409,7 @@ export function muscleMap(db: Database, connected: readonly SourceId[], now: Dat
     maxHeartRate: settings.maxHeartRate,
     today,
     readiness: connected.includes(READINESS_SOURCE) ? { view: muscleReadiness(db, now) } : null,
+    opens: opensSheet(db, connected),
   });
 }
 

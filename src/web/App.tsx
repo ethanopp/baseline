@@ -68,7 +68,7 @@ function Screen() {
   const filtered = useDateFilter(view);
 
   return (
-    <main className={view === 'settings' ? 'page' : 'page wide'}>
+    <main className="page wide">
       <Shell
         tabs={tabs}
         view={view}

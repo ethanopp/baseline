@@ -32,8 +32,9 @@ export const daysOf = (lines: readonly Pick<ChartLine, 'points'>[]) =>
 /**
  * A trend chart's tip points: one per day of `days` (by default, every day a shown line has a reading),
  * oldest first, at that day's highest point. Each says the day, then each line's value that day
- * (`valueText`), named by its line when there are several, and the usual range under it where it has one,
- * its low end by `format`. A day with no reading says so, at `emptyY`.
+ * (`valueText`), named by its line, with its line's colour, when there are several, and the usual range
+ * under it where it has one, its low end by `format`. Each value that day is ringed. A day with no
+ * reading says so, at `emptyY`.
  */
 export function trendTips(
   lines: readonly ChartLine[],
@@ -44,22 +45,25 @@ export function trendTips(
   emptyY = 0,
   format = valueText,
 ): TipPoint[] {
-  const readings = new Map<string, (ChartLine['points'][number] & { label: string })[]>();
+  const readings = new Map<string, (ChartLine['points'][number] & Pick<ChartLine, 'label' | 'tone'>)[]>();
   for (const l of lines)
     for (const p of l.points) {
       const on = readings.get(p.day);
-      if (on) on.push({ ...p, label: l.label });
-      else readings.set(p.day, [{ ...p, label: l.label }]);
+      const reading = { ...p, label: l.label, tone: l.tone };
+      if (on) on.push(reading);
+      else readings.set(p.day, [reading]);
     }
   return days.map((day) => {
     const on = readings.get(day);
     if (!on) return { x: x(day), y: emptyY, title: formatDay(day), lines: ['No reading'], empty: true };
+    const rings = on.map((p) => y(p.value));
     return {
       x: x(day),
-      y: Math.min(...on.map((p) => y(p.value))),
+      y: Math.min(...rings),
+      rings,
       title: formatDay(day),
       lines: on.flatMap((p) => [
-        lines.length > 1 ? `${p.label} ${valueText(p.value)}` : valueText(p.value),
+        lines.length > 1 ? { text: `${p.label} ${valueText(p.value)}`, tone: p.tone } : valueText(p.value),
         ...(p.range ? [`Usual ${format(p.range.low)}–${valueText(p.range.high)}`] : []),
       ]),
     };

@@ -259,18 +259,21 @@ describe('the KPI bar', () => {
   });
 
   test.each([
-    ['30d', 'Last 30 days', 'over 30 days', 'vs prior 30d'],
-    ['90d', 'Last 90 days', 'over 90 days', 'vs prior 90d'],
-    ['1y', 'Last 1 year', 'over 1 year', 'vs prior 1y'],
-    ['all', 'All time', 'since first reading', null],
-  ] as const)('%s: each figure says its period; a total over all time has no comparison at all', (range, period, over, before) => {
+    ['30d', 'over 30 days', 'vs prior 30d'],
+    ['90d', 'over 90 days', 'vs prior 90d'],
+    ['1y', 'over 1 year', 'vs prior 1y'],
+    ['all', 'since first reading', null],
+  ] as const)('%s: each figure says its period, with no period label over the totals; a total over all time has no comparison at all', (range, over, before) => {
     const db = tempDb();
     for (const [n, sleep] of [[400, 50], [100, 60], [0, 90]] as const) upsertDailyScores(db, { source: 'oura', day: localDate(noon(n)), sleep });
     workout(db, 'oura', CURRENT);
     const html = render(['oura'], kpiTiles(db, ['oura'], NOW), 'kg', { activity: activity(db, ['oura'], NOW) }, range);
     expect(tilesIn(html)['Sleep score']).toMatch(new RegExp(`>90<.*% ${over}<`));
     const act = activityCard(html);
-    expect(act).toContain(`<h3 class="label">${period}</h3>`);
+    const side = act.split('<div class="heatmap-side">')[1] ?? '';
+    // The tiles straight away: no label over them.
+    expect(side).toStartWith('<ul class="kpi-tiles">');
+    expect(side).not.toMatch(/>(Last [^<]*|All time)</);
     const count = tilesIn(act)['Workouts'] ?? '';
     // Nothing in the period before: a dash; over all time no line.
     expect(count.includes('class="change')).toBe(before !== null);
@@ -307,7 +310,6 @@ describe('the KPI bar', () => {
     expect(bar).not.toContain('>Latest<');
     expect(bar).not.toContain('Last 30 days');
     const act = activityCard(html);
-    expect(act).toContain('>Last 30 days<');
     expect(Object.keys(tilesIn(act))).toEqual(['Workouts', 'Training time', 'Volume']);
     expect(tilesIn(act)['Workouts']).toContain('>2<');
     expect(act).not.toMatch(/this week|this month|this year/);

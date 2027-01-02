@@ -178,8 +178,8 @@ export function createApp(ctx: SourceContext, opts: { staticDir?: string } = {})
     return done.ok ? c.json(done) : c.json({ error: done.error }, done.status);
   });
 
-  // Movements: Tonal's movements with their best values, and one movement's progression over a range.
-  app.get('/api/movements', (c) => c.json(movementList(db, connectedIds())));
+  // Movements: Tonal's movements with their current values and changes, and one movement's progression over a range.
+  app.get('/api/movements', (c) => c.json(movementList(db, connectedIds(), ctx.now())));
   // Effort by movement over its window (effort-zones.ts); JSON null when there is nothing to show.
   app.get('/api/effort-by-movement', (c) => c.json(effortByMovement(db, connectedIds(), ctx.now())));
   app.get('/api/movements/:id', (c) => {

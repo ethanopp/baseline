@@ -63,7 +63,7 @@ function totals(db: Database, connected: SourceId[]) {
     history: workoutHistory(db, connected, NOW, { type: null, source: null, range: 'all', limit: 100 }).workouts.length,
     weeklyWorkouts: week?.workouts ?? null,
     weeklyS: week?.trainingS ?? null,
-    strengthSessions: strengthPage(db, connected, NOW).training?.all.sessions ?? 0,
+    strengthSessions: strengthPage(db, connected, NOW).training?.all.find((t) => t.id === 'sessions')?.value ?? 0,
   };
 }
 

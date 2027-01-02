@@ -13,7 +13,7 @@ type Shown = { anyOf?: readonly SourceId[]; workouts?: WorkoutType | 'any' };
 /**
  * A page of the app. Every page's frame is the whole window (`main.page.wide`): on a computer its rows
  * fill the height and a long list scrolls inside its card (design.md, Layout). Settings is not a page
- * in this list and keeps the narrow frame.
+ * in this list and has the same frame.
  */
 export type Page = { id: PageId; label: string; icon: IconName } & Shown;
 

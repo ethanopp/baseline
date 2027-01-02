@@ -73,7 +73,8 @@ export function Modal({ label, onClose, children, ...handlers }: Props) {
     return () => {
       unlock();
       // When another modal takes this one's place (paging), it opens after this and finds the same opener.
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+      // An SVG opener too: a muscle on the body figure, a week of the effort chart.
+      if ((opener instanceof HTMLElement || opener instanceof SVGElement) && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
   // On the document: a focused button that becomes disabled drops focus to the body, outside the section.

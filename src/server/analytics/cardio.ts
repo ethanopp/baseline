@@ -5,7 +5,7 @@ import { SOURCES, type SourceId } from '../sources';
 import { CARDIO_FAMILIES, type CardioFamily, cardioFamily, displayName, kindLabel } from '../workout-types';
 import type { MaxHeartRate } from '../settings';
 import { EFFORT_TYPES, type Effort, type EffortContext, type EffortType, effortContext, withSamples, workoutEffort } from './cardio-effort';
-import { CARDIO_ZONES, workoutZones, type ZoneTime } from './cardio-zones';
+import { workoutZones, type ZoneTime, zoneBounds, zoneMaxHrOn } from './cardio-zones';
 import {
   type ChangeTone,
   type DailyMeasureId,
@@ -31,6 +31,7 @@ import {
 } from './overview';
 import { type CardRange, cardRanges, perRange, type RangeId } from './ranges';
 import { countedWorkouts, workoutKinds } from './workout-records';
+import { opensSheet } from './workouts';
 
 /**
  * The person's usual range: the middle half (25th to 75th percentile) of what came just before. For a
@@ -59,6 +60,8 @@ export type EffortWorkout = {
   effort: number | null;
   /** The score was estimated from the workout's length, not its heart rate ("Est."). */
   estimated: boolean;
+  /** It has a sheet (`opensSheet`). */
+  opens: boolean;
 };
 
 export type EffortWeek = {
@@ -171,7 +174,7 @@ export type ScoredRow = { row: CardioRow; effort: Effort | null };
  * to the week holding `today`, which has no status: a partial sum against full weeks would read as
  * "below" for most of every week.
  */
-export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortWeek[] {
+export function weeklyEffort(rows: readonly ScoredRow[], today: string, opens: (id: string) => boolean): EffortWeek[] {
   const scored = [...rows].sort((a, b) => Date.parse(a.row.startedAt) - Date.parse(b.row.startedAt));
   const firstScored = scored.find((s) => s.effort !== null);
   if (!firstScored) return [];
@@ -192,6 +195,7 @@ export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortW
       avgHr: r.avgHr,
       effort: effort?.value ?? null,
       estimated: effort?.estimated ?? false,
+      opens: opens(r.id),
     });
   }
   const weeks: EffortWeek[] = [];
@@ -213,11 +217,17 @@ export function weeklyEffort(rows: readonly ScoredRow[], today: string): EffortW
  * absent, when no workout is scored and none waits on a max heart rate; without one, the card asks
  * for it.
  */
-export function effortOf(rows: readonly CardioRow[], ctx: EffortContext, today: string): CardioEffort | null {
+export function effortOf(
+  rows: readonly CardioRow[],
+  ctx: EffortContext,
+  today: string,
+  opens: (id: string) => boolean,
+): CardioEffort | null {
   const needsMaxHeartRate = ctx.maxHeartRate === null && rows.some((r) => r.workoutType === 'cardio' && (r.hrSeries?.length ?? 0) > 0);
   const weeks = weeklyEffort(
     rows.map((row) => ({ row, effort: workoutEffort(row, ctx) })),
     today,
+    opens,
   );
   if (weeks.length === 0 && !needsMaxHeartRate) return null;
   return { ranges: cardRanges(today), weeks, needsMaxHeartRate };
@@ -227,7 +237,7 @@ export function effortOf(rows: readonly CardioRow[], ctx: EffortContext, today: 
 export function cardioEffort(db: Database, connected: readonly SourceId[], now: Date): CardioEffort | null {
   const today = localDate(now);
   const ctx = effortContext(db, connected);
-  return effortOf(cardioRows(db, connected, ctx, EFFORT_TYPES), ctx, today);
+  return effortOf(cardioRows(db, connected, ctx, EFFORT_TYPES), ctx, today, opensSheet(db, connected));
 }
 
 /** Days per point of a fitness line, counted from the range's first day (all time: the first workout's). A draft, to tune on real data. */
@@ -492,7 +502,9 @@ export function distanceByYear(rows: readonly CardioRow[], today: string): Dista
 
 /**
  * Time in each heart-rate zone over each range: the counted cardio rows' `workoutZones` added up,
- * each worked out once, as its samples are what costs.
+ * each worked out once, as its samples are what costs. Each workout's time is placed by the zones of
+ * its own day; the bounds shown are today's, so a range that spans a birthday adds up seconds placed
+ * against different bounds.
  */
 export function heartRateZones(
   rows: readonly CardioRow[],
@@ -500,12 +512,13 @@ export function heartRateZones(
   ranges: readonly CardRange[],
   today: string,
 ): Record<RangeId, ZoneTime> {
+  const maxToday = zoneMaxHrOn(maxHeartRate, today);
   const timed = rows.map((r) => ({ day: dayOf(r), time: workoutZones(r, maxHeartRate) })).filter((r) => r.day <= today);
   return perRange(ranges, ({ since }) => {
     const each = timed.filter((r) => since === null || r.day >= since).map((r) => r.time);
     const sum = (read: (z: ZoneTime) => number) => each.reduce((a, z) => a + read(z), 0);
     return {
-      zones: maxHeartRate && CARDIO_ZONES.map(({ from }, i) => ({ from, seconds: sum((z) => z.zones?.[i]?.seconds ?? 0) })),
+      zones: maxToday === null ? null : zoneBounds(maxToday).map((from, i) => ({ from, seconds: sum((z) => z.zones?.[i]?.seconds ?? 0) })),
       noHeartRateS: sum((z) => z.noHeartRateS),
       totalS: sum((z) => z.totalS),
     };
@@ -536,7 +549,7 @@ export function cardioPage(db: Database, connected: readonly SourceId[], now: Da
     ...cardioFigures(rows, labels, today),
     distance: distanceByYear(rows, today),
     heartRateZones: heartRateZones(rows, ctx.maxHeartRate, ranges, today),
-    effort: effortOf(ofType(scored, applied), ctx, today),
+    effort: effortOf(ofType(scored, applied), ctx, today, opensSheet(db, connected)),
     figures: perRange(ranges, (r) => ({ workouts: cardioWorkoutTiles(rows, r, today), body: body[r.id] })),
     filter: { types, type: applied },
   };

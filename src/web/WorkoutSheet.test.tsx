@@ -4,7 +4,7 @@ import { renderToString } from 'react-dom/server';
 import type { TonalSection } from '../server/analytics/tonal-workout';
 import type { MergeDetail, PelotonSection, WorkoutDetail } from '../server/analytics/workouts';
 import type { Units } from '../server/settings';
-import { type Pager, pagerFor, swipeStep, WorkoutSheet } from './WorkoutSheet';
+import { type Pager, pagerFor, sheetPages, swipeStep, WorkoutSheet } from './WorkoutSheet';
 
 const figures = (f: Partial<MergeDetail['members'][number]['figures']>) => ({
   avg_hr: null,
@@ -284,11 +284,12 @@ describe("a workout's sheet", () => {
   });
 
   test("a cardio workout's heart rate zones, highest first with the time without heart rate, once above a Peloton part's own charts", () => {
-    const zones = [0, 0.65, 0.75, 0.85, 0.95].map((from, i) => ({ from, seconds: [300, 600, 1200, 300, 0][i] ?? 0 }));
+    // Made-up bounds in bpm for the ride's day (a max heart rate of 183).
+    const zones = [0, 91, 109, 128, 146, 164].map((from, i) => ({ from, seconds: [300, 600, 1200, 300, 0, 0][i] ?? 0 }));
     const html = render({ ...RIDE, zones: { zones, noHeartRateS: 300, totalS: 2700 } });
     expect(html.match(/<section class="sheet-zones"/g)).toHaveLength(1);
     expect(text(html)).toContain(
-      'Heart rate zones 95%+ 0 min 0% 85–95% 5 min 13% 75–85% 20 min 50% 65–75% 10 min 25% Under 65% 5 min 13% 5 min of 45 min without heart rate Performance',
+      'Heart rate zones Zone 5 164+ 0 min 0% Zone 4 146–163 0 min 0% Zone 3 128–145 5 min 13% Zone 2 109–127 20 min 50% Zone 1 91–108 10 min 25% Zone 0 under 91 5 min 13% 5 min of 45 min without heart rate Performance',
     );
     expect(performance(html)).toContain('aria-label="Heart rate over the workout');
     // Without a max heart rate: the card's note.
@@ -342,6 +343,25 @@ describe("a workout's sheet", () => {
       { id: 'b', name: '30 min Tempo Run' },
       { id: 'c', name: 'Full Body' },
     ];
+
+    describe('which workouts a card pages through (`sheetPages`)', () => {
+      const entry = (id: string, hour: string, name: string, opens = true) => ({ id, name, startedAt: `2026-01-04T${hour}:00:00Z`, opens });
+
+      test('none: no workouts, or none that has a sheet', () => {
+        expect(sheetPages([])).toEqual([]);
+        expect(sheetPages([entry('w', '08', 'Walk', false)])).toEqual([]);
+      });
+
+      test('those with a sheet, earliest first from a newest-first list; a tie keeps its order', () => {
+        const newestFirst = [entry('t', '18', 'Tempo Run'), entry('f', '12', 'Full Body'), entry('w', '09', 'Walk', false), entry('m', '07', 'Morning Ride')];
+        expect(sheetPages(newestFirst)).toEqual([
+          { id: 'm', name: 'Morning Ride' },
+          { id: 'f', name: 'Full Body' },
+          { id: 't', name: 'Tempo Run' },
+        ]);
+        expect(sheetPages([entry('x', '08', 'First'), entry('y', '08', 'Second')]).map((p) => p.id)).toEqual(['x', 'y']);
+      });
+    });
 
     test('the shown workout\'s place: none for no pages, one page or a workout not among them', () => {
       expect(pagerFor([], 'a')).toBeNull();

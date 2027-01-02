@@ -78,15 +78,14 @@ test('the top bar, the tabs and a placeholder per card show before any data has 
   }
 });
 
-test("every page's frame is the whole window; only Settings keeps the narrow one", () => {
+test("every page's frame is the whole window, Settings' too", () => {
   const g = globalThis as { window?: unknown };
   const frame = (hash: string) => {
     g.window = { location: Object.assign(new URL(`http://baseline.local/${hash}`), { hash }) };
     return /<main class="([^"]*)"/.exec(renderToString(<App client={createQueryClient()} />))?.[1];
   };
   try {
-    for (const { id } of PAGES) expect([id, frame(`#${id}`)]).toEqual([id, 'page wide']);
-    expect(frame('#settings')).toBe('page');
+    for (const id of [...PAGES.map((p) => p.id), 'settings']) expect([id, frame(`#${id}`)]).toEqual([id, 'page wide']);
   } finally {
     delete g.window;
   }
@@ -168,7 +167,7 @@ describe('the date filter', () => {
     for (const { id: range } of RANGES) {
       const client = createQueryClient();
       client.setQueryData(queries.movements.queryKey, [
-        { id: 'b', name: 'Bench Press', muscleGroups: [], equipment: null, basis: 'heaviest' as const, bestKg: 50, bestDay: '2026-12-01', lastDay: '2026-12-01' },
+        { id: 'b', name: 'Bench Press', muscleGroups: [], equipment: null, basis: 'heaviest' as const, currentKg: 50, change: NO_CHANGE, lastDay: '2026-12-01' },
       ]);
       render(client, <PageView id="strength" range={range} cardioType={null} report={() => {}} />);
       const keys = client.getQueryCache().getAll().map((q) => q.queryKey).filter((k) => k[0] === 'movement');
@@ -176,6 +175,9 @@ describe('the date filter', () => {
     }
   });
 });
+
+/** A movement's change over every range when it has one workout only. */
+const NO_CHANGE = perRange(cardRanges('2026-12-31'), () => ({ change: null, against: 'first' as const }));
 
 const statuses: SourceStatus[] = SOURCES.map(({ id, label }) => ({
   id,
@@ -251,8 +253,8 @@ test('on the Overview the range changes the key figures, the totals and the effo
   const [month, all] = [page('30d'), page('all')];
   expect(month.figures).toContain('▲ 1% over 30 days');
   expect(all.figures).toContain('▲ 4% since first reading');
-  expect(month.totals).toMatch(/>Last 30 days<.*>1<.*▼ 4% vs prior 30d/);
-  expect(all.totals).toMatch(/>All time<.*>4</);
+  expect(month.totals).toMatch(/>Workouts<.*>1<.*▼ 4% vs prior 30d/);
+  expect(all.totals).toMatch(/>Workouts<.*>4</);
   expect([month.weeks, all.weeks]).toEqual([1, 2]);
   expect(month.heatmap).toContain('class="heatmap-grid"');
   expect(all.heatmap).toBe(month.heatmap);
@@ -325,7 +327,7 @@ describe('the Strength page', () => {
       const client = createQueryClient();
       client.setQueryData(queries.settings.queryKey, settings);
       client.setQueryData(queries.strength.queryKey, strengthPage(db, connected, FIXTURE_NOW));
-      const list = movementList(db, connected);
+      const list = movementList(db, connected, FIXTURE_NOW);
       client.setQueryData(queries.movements.queryKey, list);
       client.setQueryData(queries.effortByMovement.queryKey, effortByMovement(db, connected, FIXTURE_NOW));
       for (const m of list) {
@@ -364,7 +366,7 @@ test('on the Strength page a failed read leaves the rest: the movements, the sco
   noStrength.setQueryData(queries.movements.queryKey, []);
   noStrength.setQueryData(queries.effortByMovement.queryKey, {
     since: '2026-12-01',
-    movements: [{ id: 'p', name: 'Plank', sessions: 1, sets: 1, easy: 1, optimal: 0, max: 0, roomToPush: false }],
+    movements: [{ id: 'p', name: 'Plank', sessions: 1, sets: 1, easy: 1, optimal: 0, max: 0, tag: 'room-to-push' }],
   });
   const bottom = render(noStrength, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
   expect(alerts(bottom)).toEqual(['Strength']);
@@ -375,7 +377,7 @@ test('on the Strength page a failed read leaves the rest: the movements, the sco
   noProgress.setQueryData(queries.strength.queryKey, { ranges: RANGE_LIST, training: null, muscles: NO_MUSCLES, scores: null });
   noProgress.setQueryData(queries.effortByMovement.queryKey, null);
   noProgress.setQueryData(queries.movements.queryKey, [
-    { id: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null, basis: 'heaviest', bestKg: 40, bestDay: '2026-12-20', lastDay: '2026-12-20' },
+    { id: 'b', name: 'Bench Press', muscleGroups: ['Chest'], equipment: null, basis: 'heaviest', currentKg: 40, change: NO_CHANGE, lastDay: '2026-12-20' },
   ]);
   const list = render(noProgress, <PageView id="strength" range="90d" cardioType={null} report={() => {}} />);
   expect(alerts(list)).toEqual(['Bench Press']);

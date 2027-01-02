@@ -117,62 +117,90 @@ export function SettingsView({ report }: { report: Report }) {
     }
   };
 
-  // Every source syncs from its row in the Sources card, and connects and disconnects in its dialog.
+  // The open dialog's source, after the columns so it is never the last card of one.
+  const source = sources.data?.find((s) => s.id === open);
+
+  // One screen in four columns, the last card of each taking what its column leaves: Sources and
+  // Measure sources, Preferences, Workout types, Muscle names. Every source syncs from its row in the
+  // Sources card, and connects and disconnects in its dialog.
   return (
-    <>
-      <Loaded label="Sources" results={[sources]}>
-        {(statuses) => {
-          const source = statuses.find((s) => s.id === open);
-          return (
-            <>
-              <SourcesCard sources={statuses} onSync={(id) => void sync(id)} onSettings={showDialog} />
-              {source && (
-                <SourceDialog
-                  source={source}
-                  underWay={underWay}
-                  error={dialogError}
-                  onConnect={(creds) => connect(source.id, creds)}
-                  onDisconnect={() => void disconnect(source.id)}
-                  onClose={() => showDialog(null)}
-                />
-              )}
-            </>
-          );
-        }}
-      </Loaded>
-      <Loaded label="Units" results={[settings]}>
-        {(s) => <UnitsSetting units={s.units} saving={saving} onChoose={(u) => void chooseUnits(u)} />}
-      </Loaded>
-      <Loaded label="Heart rate" results={[settings]}>
-        {(s) => <HeartRateSetting value={s.maxHeartRate} saving={saving} onSave={(v) => void saveMaxHeartRate(v)} />}
-      </Loaded>
-      <Loaded label="Workout types" results={[settings, workoutKinds]}>
-        {(s, kinds) => (
-          <WorkoutTypesSetting kinds={kinds} settings={s} saving={saving} onSave={(p) => void saveWorkoutTypes(p)} />
-        )}
-      </Loaded>
-      <Loaded label="Muscle names" results={[settings, muscleNames]}>
-        {(s, names) => (
-          <MuscleNamesSetting
-            names={names}
-            muscleNames={s.muscleNames}
-            saving={saving}
-            onSave={(n) => void saveMuscleNames(n)}
-          />
-        )}
-      </Loaded>
-      <Loaded label="Measure sources" results={[measureSources]}>
-        {(section) => <MeasureSources section={section} saving={saving} onReorder={(id, o) => void reorder(id, o)} />}
-      </Loaded>
-    </>
+    <div className="settings-page fill-height">
+      <div className="settings-column">
+        <Loaded label="Sources" results={[sources]}>
+          {(statuses) => <SourcesCard sources={statuses} onSync={(id) => void sync(id)} onSettings={showDialog} />}
+        </Loaded>
+        <Loaded label="Measure sources" results={[measureSources]}>
+          {(section) => <MeasureSources section={section} saving={saving} onReorder={(id, o) => void reorder(id, o)} />}
+        </Loaded>
+      </div>
+      <div className="settings-column">
+        <Loaded label="Preferences" results={[settings]}>
+          {(s) => (
+            <Preferences
+              settings={s}
+              saving={saving}
+              onUnits={(u) => void chooseUnits(u)}
+              onMaxHeartRate={(v) => void saveMaxHeartRate(v)}
+            />
+          )}
+        </Loaded>
+      </div>
+      <div className="settings-column">
+        <Loaded label="Workout types" results={[settings, workoutKinds]}>
+          {(s, kinds) => (
+            <WorkoutTypesSetting kinds={kinds} settings={s} saving={saving} onSave={(p) => void saveWorkoutTypes(p)} />
+          )}
+        </Loaded>
+      </div>
+      <div className="settings-column">
+        <Loaded label="Muscle names" results={[settings, muscleNames]}>
+          {(s, names) => (
+            <MuscleNamesSetting
+              names={names}
+              muscleNames={s.muscleNames}
+              saving={saving}
+              onSave={(n) => void saveMuscleNames(n)}
+            />
+          )}
+        </Loaded>
+      </div>
+      {source && (
+        <SourceDialog
+          source={source}
+          underWay={underWay}
+          error={dialogError}
+          onConnect={(creds) => connect(source.id, creds)}
+          onDisconnect={() => void disconnect(source.id)}
+          onClose={() => showDialog(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+type PreferencesProps = {
+  settings: Pick<Settings, 'units' | 'maxHeartRate'>;
+  saving: boolean;
+  onUnits: (units: Units) => void;
+  onMaxHeartRate: (value: MaxHeartRate | null) => void;
+};
+
+/** How figures are shown and worked out: the units and the heart rate, in one card. */
+export function Preferences({ settings, saving, onUnits, onMaxHeartRate }: PreferencesProps) {
+  return (
+    <section className="card preferences">
+      <h2 className="label">Preferences</h2>
+      <UnitsSetting units={settings.units} saving={saving} onChoose={onUnits} />
+      <HeartRateSetting value={settings.maxHeartRate} saving={saving} onSave={onMaxHeartRate} />
+    </section>
   );
 }
 
 /** The weight unit; the radios show only the unit the server has saved. */
 export function UnitsSetting({ units, saving, onChoose }: { units: Units; saving: boolean; onChoose: (units: Units) => void }) {
   return (
-    <section className="card">
-      <h2 className="label">Units</h2>
+    <div className="preference">
+      <h3 className="label">Units</h3>
       <fieldset className="choices" disabled={saving}>
         <legend>Weight</legend>
         {UNITS.map((u) => (
@@ -182,6 +210,6 @@ export function UnitsSetting({ units, saving, onChoose }: { units: Units; saving
           </label>
         ))}
       </fieldset>
-    </section>
+    </div>
   );
 }

@@ -5,7 +5,7 @@ import type { SourceId } from '../sources';
 import { ouraSamplesBetween } from '../sources/oura';
 import { sampleSeconds } from './cardio-zones';
 import { reportingSources, resolvedDailyValues } from './measures';
-import { maxHrOn, median } from './muscles';
+import { AGE_MAX_HR_TANAKA, maxHrOn, median } from './muscles';
 
 /**
  * Baseline's effort score, in one place (engineering.md: constants in one place). It is Baseline's
@@ -17,8 +17,9 @@ import { maxHrOn, median } from './muscles';
  * sample lasting until the next, at most HR_SAMPLE_MAX_S and never past the end (`sampleSeconds`).
  * - `restingDays`, `restingFallback`: resting heart rate on a workout's day is the median of the last
  *   this-many daily values up to that day, or the fallback when there is none.
- * - `maxHrAge`: max heart rate from age when only a birthday is set: base − perYear × age on the day.
- *   The heart rate zones and the muscle map keep their own 220 − age (muscle-load.ts AGE_MAX_HR).
+ * - Max heart rate from age, when only a birthday is set, is AGE_MAX_HR_TANAKA (208 − 0.7 × age on
+ *   the day, muscles.ts), unrounded. The heart rate zones round the same down to whole bpm; the
+ *   muscle map keeps its own 220 − age (muscle-load.ts AGE_MAX_HR).
  * - `strengthCoverage`, `strengthEstimate`: a strength workout whose samples cover less than this
  *   share of it is estimated from its length instead: perMinute × minutes + plus, marked estimated.
  */
@@ -29,7 +30,6 @@ export const EFFORT = {
   power: 0.8994,
   restingDays: 14,
   restingFallback: 60,
-  maxHrAge: { base: 208, perYear: 0.7 },
   strengthCoverage: 0.5,
   strengthEstimate: { perMinute: 0.56, plus: 2.7 },
 } as const;
@@ -73,9 +73,9 @@ export function restingHrOn(values: readonly DayValue[], day: string): number {
   return last.length === 0 ? EFFORT.restingFallback : median(last);
 }
 
-/** Max heart rate for effort on `day`: as set, or EFFORT.maxHrAge from age that day; null with neither. */
+/** Max heart rate for effort on `day`: as set, or AGE_MAX_HR_TANAKA from age that day; null with neither. */
 export function effortMaxHrOn(setting: MaxHeartRate | null, day: string): number | null {
-  return maxHrOn(setting, day, (age) => EFFORT.maxHrAge.base - EFFORT.maxHrAge.perYear * age);
+  return maxHrOn(setting, day, (age) => AGE_MAX_HR_TANAKA.base - AGE_MAX_HR_TANAKA.perYear * age);
 }
 
 /** The score from heart-rate samples (the formula above); null without samples or when max is not above resting. */

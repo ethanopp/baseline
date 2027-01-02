@@ -49,6 +49,7 @@ const loadWith = (readiness: LoadInput['readiness']) =>
     maxHeartRate: null,
     today: TODAY,
     readiness,
+    opens: () => true,
   });
 const data = loadWith(null);
 
@@ -90,11 +91,11 @@ describe('the muscle load card', () => {
     expect(tags.Recovering).toEqual([['Back', 'recovering']]);
     expect(tags.Fatigued).toEqual([['Quads', 'fatigued']]);
     expect(tags.Fresh).toEqual(MUSCLES.filter((m) => m.id !== 'back' && m.id !== 'quads').map((m) => [m.label, 'fresh']));
-    for (const t of html.match(/<button[^>]*class="muscle-tag[^>]*>/g) ?? []) expect(t).toMatch(/type="button".*aria-pressed/);
+    for (const t of html.match(/<button[^>]*class="muscle-tag[^>]*>/g) ?? []) expect(t).toContain('type="button"');
   });
 
   test('a level with no muscles says None', () => {
-    const quiet = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY, readiness: null });
+    const quiet = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY, readiness: null, opens: () => true });
     const levels = text(renderToString(<MuscleMapCard data={quiet} />));
     expect(levels).toContain('Recovering None Fatigued None');
   });
@@ -112,36 +113,20 @@ describe('the muscle load card', () => {
     for (const m of MUSCLES) expect(regions.some(([label]) => label?.startsWith(`${m.label}:`))).toBe(true);
     expect(regions.filter(([label]) => label?.startsWith('Shoulders:'))).toHaveLength(2);
     expect(regions.filter(([label]) => label?.startsWith('Glutes:'))).toHaveLength(2);
-    for (const g of html.match(/<g class="muscle[^>]*>/g) ?? []) expect(g).toMatch(/tabindex="0".*role="button".*aria-pressed/);
+    for (const g of html.match(/<g class="muscle[^>]*>/g) ?? []) expect(g).toMatch(/tabindex="0".*role="button"/);
     expect(html.match(/<svg class="muscle-figure"/g)).toHaveLength(2);
   });
 
-  test('labelled an estimate', () => {
-    expect(text(html)).toContain('Muscle load');
-    expect(text(html)).toContain('An estimate from the last four days of workouts.');
+  test('titled, with no note under the title', () => {
+    expect(html).toMatch(/<h2 class="label">Muscle load<\/h2><div class="muscle-body">/);
+    expect(text(html)).not.toContain('an estimate from');
+    expect(text(html)).not.toContain('An estimate from');
   });
 
-  test('no muscle is chosen at first: nothing is pressed and no workout list is open', () => {
-    expect(html).not.toContain('aria-pressed="true"');
+  test('a muscle is a plain button, not a toggle, and no workout list is drawn under the card', () => {
+    expect(html).not.toContain('aria-pressed');
     expect(html).not.toContain('muscle-detail');
     expect(html).not.toContain('muscle-workouts');
-  });
-
-  test('a chosen muscle lists the workouts that loaded it, with sets and basis', () => {
-    const chosen = renderToString(<MuscleMapCard data={data} initialMuscle="quads" />);
-    // Pressed on the figure and on its tag.
-    expect(chosen.match(/aria-pressed="true"/g)).toHaveLength(2);
-    expect(chosen).toMatch(/aria-pressed="true" aria-label="Quads: /);
-    expect(chosen).toMatch(/aria-pressed="true"[^>]*>Quads<\/button>/);
-    const detail = text(chosen.split('class="muscle-detail"')[1] ?? '');
-    expect(detail).toContain(`Quads ${11 + run} sets`);
-    expect(detail).toContain(`Easy run Jun 13 · Oura · from duration ${run} Full body Jun 12 · Tonal · recorded sets 11`);
-    expect(detail).not.toContain('Upper body');
-  });
-
-  test('a map with nothing loaded says so for the chosen muscle', () => {
-    const fresh = muscleLoad({ workouts: [], sets: new Map(), effortHistory: {}, maxHeartRate: null, today: TODAY, readiness: null });
-    expect(text(renderToString(<MuscleMapCard data={fresh} initialMuscle="chest" />))).toContain('No workouts in the last four days');
   });
 
   // No browser runs in the tests, so this is a static check of what would make the card wider than a phone.
@@ -180,28 +165,31 @@ describe("with Tonal connected, Tonal's reading", () => {
     none: loadWith({ view: null }),
     stale: loadWith({ view: view(ALL, true) }),
   };
-  const render = (map: MuscleMap, initialMuscle?: MuscleId) => renderToString(<MuscleMapCard data={map} initialMuscle={initialMuscle} />);
-  const note = (map: MuscleMap) => text(render(map).match(/<h2[^]*?<p class="note">([^<]*)<\/p>/)?.[1] ?? '').replace(/&#x27;/g, "'");
-  const readTime = `${new Date(READ_AT).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${new Date(READ_AT).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  const render = (map: MuscleMap) => renderToString(<MuscleMapCard data={map} />);
+  /** No note under the title, and no text that says where the levels came from. */
+  const noNote = (h: string) => {
+    expect(h).toMatch(/<h2 class="label">Muscle load<\/h2><div class="muscle-body">/);
+    expect(text(h)).not.toContain('From Tonal');
+    expect(text(h)).not.toMatch(/an estimate from/i);
+  };
   /** Each tag's text and title, by muscle label. */
   const tags = (h: string) =>
     Object.fromEntries([...h.matchAll(/<button[^>]*class="muscle-tag[^"]*"([^>]*)>([^<]+)<\/button>/g)].map((t) => [t[2]?.split(' · ')[0], [t[2], t[1]?.match(/title="([^"]+)"/)?.[1] ?? null]]));
 
-  test('read for every muscle: the note says From Tonal with when it was read, and each region its score', () => {
-    expect(note(cases.every as MuscleMap)).toBe(`From Tonal, read ${readTime}.`);
+  test('read for every muscle: no note, and each region its score', () => {
     const h = render(cases.every as MuscleMap);
+    noNote(h);
     expect(h).toContain('aria-label="Quads: Tonal readiness 90, fresh"');
     expect(h).toContain('<title>Quads: Tonal readiness 90, fresh</title>');
     expect(h).toContain(`aria-label="Chest: Tonal readiness ${LOW}, fatigued"`);
     expect(h).not.toContain('estimate');
-    const detail = text(render(cases.every as MuscleMap, 'quads').split('class="muscle-detail"')[1] ?? '');
-    expect(detail).toContain(`Quads Tonal readiness 90 · ${11 + run} sets`);
   });
 
-  test('read for some muscles: those without a score are marked estimate, on the tag, the region and when chosen', () => {
+  test('read for some muscles: those without a score are marked estimate, on the tag and the region', () => {
     const map = cases.some as MuscleMap;
-    expect(note(map)).toBe(`From Tonal, read ${readTime}. Muscles marked estimate have no Tonal reading and are an estimate from the last four days of workouts.`);
     const h = render(map);
+    expect(h).toMatch(/<h2 class="label">Muscle load<\/h2><div class="muscle-body">/);
+    expect(text(h)).not.toContain('From Tonal');
     const t = tags(h);
     expect(t.Chest).toEqual(['Chest · estimate', 'No Tonal reading: an estimate from the last four days of workouts']);
     expect(t.Back?.[0]).toBe('Back · estimate');
@@ -209,18 +197,16 @@ describe("with Tonal connected, Tonal's reading", () => {
     expect(t.Calves).toEqual(['Calves', null]);
     expect(h).toContain('aria-label="Back: 7 sets, recovering, estimate"');
     expect(h).toContain('aria-label="Quads: Tonal readiness 90, fresh"');
-    expect(text(render(map, 'back').split('class="muscle-detail"')[1] ?? '')).toContain('Back 7 sets · estimate');
   });
 
-  test('no reading, or a stale one: every level is the estimate and the note says why', () => {
-    expect(note(cases.none as MuscleMap)).toBe('Tonal gave no muscle readiness reading, so this is an estimate from the last four days of workouts.');
-    expect(note(cases.stale as MuscleMap)).toBe(`Tonal's reading, read ${readTime}, is too old to use, so this is an estimate from the last four days of workouts.`);
+  test('no reading, or a stale one: every level is the estimate, with no note', () => {
     for (const map of [cases.none, cases.stale] as MuscleMap[]) {
       const h = render(map);
+      noNote(h);
       expect(h).toContain('aria-label="Quads: ');
       expect(h).toContain(`aria-label="Quads: ${11 + run} sets, fatigued, estimate"`);
       expect(h).not.toContain('readiness 90');
-      // Every muscle is an estimate, so the note says it once and no tag is marked.
+      // Every muscle is an estimate, so no tag is marked: the regions' labels say it.
       expect(h).not.toContain(' · estimate</button>');
     }
   });

@@ -35,8 +35,6 @@ body {
 }
 
 .page {
-  max-width: 960px;
-  margin: 0 auto;
   padding: 24px 16px;
   display: flex;
   flex-direction: column;
@@ -44,11 +42,10 @@ body {
   min-width: 0;
 }
 
-/* Every page's frame is the whole window, as wide and at least as tall (design.md, Layout); Settings
-   keeps the narrow one. Its height is a floor, not a lock: a window too small for the rows' own floors
+/* Every page's frame is the whole window, as wide and at least as tall (design.md, Layout), Settings
+   too. Its height is a floor, not a lock: a window too small for the rows' own floors
    (.fill-scroll, .chart-box.fill) scrolls the page. */
 .page.wide {
-  max-width: none;
   min-height: 100dvh;
 }
 
@@ -102,11 +99,34 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  /* The title's and subtitle's line heights, which the logo's height adds up (26 and 14 px). */
+  --title-lh: 1.625rem;
+  --subtitle-lh: 0.875rem;
 }
 
 .topbar h1 {
   margin: 0;
   font-size: 1.4rem;
+  line-height: var(--title-lh);
+}
+
+.topbar .label {
+  line-height: var(--subtitle-lh);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* As tall as the two lines together, at every width. */
+.brand-logo {
+  flex: none;
+  display: block;
+  height: calc(var(--title-lh) + var(--subtitle-lh));
+  width: auto;
+  aspect-ratio: 1;
 }
 
 .settings-link {
@@ -121,6 +141,19 @@ body {
 .settings-link:hover,
 .settings-link[aria-current='page'] {
   color: #fff;
+}
+
+/* On a phone the logo leaves no room for the word beside the title, so Settings is its icon there, the
+   word still read by a screen reader (as .visually-hidden). */
+@media (max-width: 599px) {
+  .settings-link span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* The tabs, with the page's filters at the row's right end: the date filter last, on Cardio after the
@@ -251,12 +284,17 @@ body {
   border-top: 1px solid var(--border);
 }
 
+/* A source row's state, Sync and settings button: a long state (what to add to turn it on) wraps
+   beside the buttons rather than pushing them to a line of their own. */
 .controls {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
+}
+
+.controls .note {
+  min-width: 0;
 }
 
 .note {
@@ -624,32 +662,9 @@ button:disabled {
   cursor: pointer;
 }
 
-.cardio-workouts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 
-.cardio-workouts li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
 
-.cardio-workout-icon {
-  display: flex;
-  color: var(--muted);
-}
 
-.cardio-workout-name {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 
 /* The distance card's years, each with its line's colour and its total. */
 .distance-years {
@@ -709,8 +724,8 @@ button:disabled {
 }
 
 /* On the Overview the figures are smaller on a phone, letterboxed by their viewBox. On a computer
-   they take the card's height that is left, at least 160 px, kept in shape by their viewBox and held
-   to the top; their own size never sizes the card (contain), so the card follows its row. The level
+   they (and Settings' Muscle names figures) take the card's height that is left, at least 160 px,
+   kept in shape by their viewBox and held to the top; their own size never sizes the card (contain), so the card follows its row. The level
    tags sit beside them in a wide window under 1450 px tall and below them otherwise: in a taller card
    half its width would stop the figures growing into its height. */
 .overview .muscle-figure {
@@ -723,31 +738,45 @@ button:disabled {
     min-height: 0;
   }
 
-  .overview .muscle-figures {
+  .overview .muscle-figures,
+  .settings-page .muscle-figures {
     flex: 1 1 0;
     align-self: stretch;
     min-height: 160px;
     contain: size;
   }
 
-  .overview .muscle-figure {
+  .overview .muscle-figure,
+  .settings-page .muscle-figure {
     height: 100%;
     max-height: none;
   }
 }
 
+/* Beside the figures, Fresh, Recovering and Fatigued split the card's height in equal parts; a group
+   whose tags need more keeps their size. */
 @media (min-width: 1240px) and (max-height: 1449px) {
   .page.wide .muscle-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
+    align-items: stretch;
     gap: 16px;
+  }
+
+  .page.wide .muscle-levels {
+    align-self: stretch;
+  }
+
+  .page.wide .muscle-level {
+    flex: 1 1 0;
   }
 }
 
 @media (min-width: 1240px) {
-  /* Slim tags: however the twelve muscles fall into the levels, all marked estimate but one, the card
-     needs at most 385 px at 1440 wide, and its row has 396 px at 1440x900. */
+  /* Slim tags, on the Overview's Muscle load and Settings' Muscle names: however the twelve muscles
+     fall into the levels, all marked estimate but one, the Overview's card needed at most 385 px at 1440
+     wide with a note under its title, which it no longer has, and its row has 396 px at 1440x900.
+     Settings' button height leaves these tags out. */
   .page.wide .muscle-tags {
     gap: 4px;
   }
@@ -857,20 +886,7 @@ button:disabled {
   min-width: 0;
 }
 
-.muscle-workouts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 
-.muscle-workouts li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
 
 /* Workout History: rows wrap rather than widen, so nothing scrolls sideways at 390 px. */
 .workouts {
@@ -1155,9 +1171,12 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-/* A source's dialog: its Connect link as wide as its words, and disconnecting set apart below. */
+/* A source's dialog: its Connect link as wide as its words, its text centred in a button's height,
+   and disconnecting set apart below. */
 .sheet-connect {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
 }
 
 .sheet-disconnect {
@@ -1167,10 +1186,6 @@ button:disabled {
   gap: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-}
-
-.sheet-disconnect button {
-  min-height: 44px;
 }
 
 .sheet-close {
@@ -1423,6 +1438,15 @@ button:disabled {
   border-radius: 8px;
 }
 
+/* Drawn like the search box: the same box, with a chevron in place of the browser's own arrow. */
+.movement-filters select {
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8f98' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+
 .movement-filters select option {
   background: var(--card);
 }
@@ -1482,9 +1506,18 @@ button:disabled {
   font-weight: 600;
 }
 
-.movement-basis {
-  font-size: 0.85rem;
-  color: var(--muted);
+.movement-best .change {
+  margin: 0;
+}
+
+/* The chosen movement's figures, with its effort bar to their right; the bar wraps under them when
+   the card is too narrow for both. */
+.movement-figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+  min-width: 0;
 }
 
 .movement-stats {
@@ -1547,8 +1580,8 @@ button:disabled {
   min-width: 0;
 }
 
-/* The title over the grid, with the workout totals beside both on a computer, their label level
-   with the title; between the two when the card is narrower, in two columns on a phone. The DOM order
+/* The title over the grid, with the workout totals beside both on a computer, their top level with
+   the title; between the two when the card is narrower, in two columns on a phone. The DOM order
    stays grid first. */
 .heatmap-body {
   position: relative;
@@ -1573,7 +1606,7 @@ button:disabled {
 
 .heatmap-side .kpi-tiles {
   list-style: none;
-  margin: 8px 0 0;
+  margin: 0;
   padding: 0;
   display: grid;
   /* Capped, so a long per-source line wraps rather than taking the grid's width. */
@@ -1719,10 +1752,13 @@ button:disabled {
   border-radius: 8px;
 }
 
-.credentials button {
-  justify-self: start;
+/* A form's buttons, side by side (Save beside Clear). */
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin-top: 8px;
-  min-height: 44px;
 }
 
 /* The Strength and Body pages: rows wrap and every part shrinks to its card, so nothing scrolls sideways at 390 px. */
@@ -1739,7 +1775,8 @@ button:disabled {
   margin: 0;
 }
 
-/* Tiles to a row as they fit, at least two on a phone. */
+/* Tiles to a row as they fit, at least two on a phone: the score card's own, and the muscles' totals (KpiTiles). */
+.strength-card .kpi-tiles,
 .strength-tiles {
   list-style: none;
   margin: 0;
@@ -1750,6 +1787,7 @@ button:disabled {
   min-width: 0;
 }
 
+.strength-card .kpi-tiles .kpi,
 .strength-tiles .kpi {
   flex: 1 1 8em;
   min-width: 0;
@@ -1787,6 +1825,7 @@ button:disabled {
 }
 
 .series-dot {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -1798,7 +1837,7 @@ button:disabled {
   opacity: 0.35;
 }
 
-/* A chart series' colour; its line, dot, fill and pill dot draw in currentColor. */
+/* A chart series' colour; its line, dot, fill, pill dot and tip key dot draw in currentColor. */
 .tone-1 {
   color: var(--series-1);
 }
@@ -1886,12 +1925,50 @@ button:disabled {
   }
 }
 
+/* The muscles' list and the tip of its bars, which sits outside the scroller so a top row's is not
+   clipped. On a computer it takes the card's height left (.fill-scroll inside it). */
+.muscle-list-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 /* The muscles: name, time and volume in the same columns on every row, a head naming the two
-   figures. On a phone the figures sit under the name. */
+   figures. On a computer the rows share the list's height, never below their own, and the list
+   scrolls when the card is too short for them; on a phone the figures sit under the name and the
+   list is as long as its rows. */
 .muscle-list ol {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+@media (min-width: 600px) {
+  .page.wide .muscle-list-box {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .page.wide .muscle-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* The head sets min-height: 0, so it must not shrink when the rows overflow. */
+  .page.wide .muscle-list-head {
+    flex: none;
+  }
+
+  .page.wide .muscle-list ol {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .page.wide .muscle-list ol > .muscle-row {
+    flex: 1 0 auto;
+  }
 }
 
 .muscle-row {
@@ -1937,6 +2014,26 @@ button:disabled {
   min-width: 0;
 }
 
+/* A measure with a bar is a button for its tip: the row's height, not the 8 px bar, is its target. */
+button.muscle-measure {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  width: 100%;
+  min-height: 32px;
+  cursor: default;
+}
+
+button.muscle-measure:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .muscle-measure .strength-value {
   flex: none;
   min-width: 5em;
@@ -1980,6 +2077,58 @@ button:disabled {
 .strength-value {
   min-width: 0;
   font-weight: 600;
+}
+
+/* Settings: one screen in the wide frame, four columns from 1240 px, two from 600 px, stacked on a
+   phone. Sources, Preferences and Workout types each need about 460 px, so no two share a column in a
+   900 px window. The last card of each column takes what the column leaves, so the columns end
+   together. No contain, transform or filter here: a source's dialog is a fixed box inside. */
+.settings-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.settings-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (min-width: 600px) {
+  .settings-page {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-column > :last-child {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+@media (min-width: 1240px) {
+  .settings-page {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Every action button on Settings and in its source dialog is one height, a finger's (design.md,
+   Settings); the muscle pills and tags are toggle chips, not action buttons. */
+.settings-page :is(button, .button):not(.muscle-pill, .muscle-tag) {
+  min-height: 44px;
+}
+
+/* The Preferences card's parts, each under a small label, the second set apart by a line. */
+.preference {
+  margin-top: 16px;
+}
+
+.preference + .preference {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 
 /* Settings' Muscle names: the body figure and muscle tags, the chosen muscle's names as pills, then the
@@ -2049,29 +2198,22 @@ button:disabled {
 }
 
 .muscle-move button {
-  min-height: 32px;
   font-size: 0.8rem;
 }
 
-/* A movement's effort under its name in the movement list: the bar across the row, then its
-   shares, counts and tag, which wrap on a phone. */
+/* The chosen movement's effort beside its figures: the bar, then its counts. It wraps under the figures
+   when less than 16em is left beside them, which holds every zone's label. */
 .movement-effort {
   display: flex;
-  flex: 1 1 100%;
+  flex: 1 1 16em;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
-.movement-effort-text {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  min-width: 0;
-}
-
+/* A movement's effort tag in its list row. */
 .effort-tag {
+  align-self: flex-start;
   padding: 1px 8px;
   font-size: 0.72rem;
   font-weight: 400;
@@ -2080,14 +2222,28 @@ button:disabled {
   border-radius: 999px;
 }
 
-/* design.md: grey for easy, blue for optimal, amber for max (amber is used nowhere else). */
+/* design.md: grey for easy, blue for optimal, amber for max (amber is used nowhere else). Each
+   segment holds its zone's name and percent in the page's dark, which reads on all three; it is at
+   least as wide as those words, so a small share is drawn a little wider than it is. */
 .effort-bar {
   display: flex;
-  height: 10px;
+  height: 22px;
   min-width: 0;
   overflow: hidden;
   border-radius: 5px;
   background: var(--border);
+}
+
+.effort-bar > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: max-content;
+  padding: 0 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--bg);
 }
 
 .effort-easy {
@@ -2102,11 +2258,13 @@ button:disabled {
   background: var(--amber);
 }
 
-/* Heart rate zones: a row per zone, its name, bar, minutes and share on one line; the bar in the
-   accent's blues, dim to bright as the zone rises (never amber). */
+/* Heart rate zones: a row per zone, its name and bpm range, bar, minutes and share on one line; the
+   rows share the list's columns (subgrid), so the bars start together however long a range reads. The
+   bar in the accent's blues, dim to bright as the zone rises (never amber). */
 .cardio-zones {
   display: grid;
-  gap: 8px;
+  grid-template-columns: max-content minmax(2rem, 1fr) auto auto;
+  gap: 8px 10px;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -2115,9 +2273,9 @@ button:disabled {
 
 .cardio-zone {
   display: grid;
-  grid-template-columns: 6rem minmax(2rem, 1fr) auto auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 4px 10px;
   min-width: 0;
 }
 
@@ -2138,6 +2296,7 @@ button:disabled {
 .cardio-zone-time,
 .cardio-zone-share {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .cardio-zone-track {
@@ -2156,18 +2315,21 @@ button:disabled {
 }
 
 .cardio-zone-bar.zone-0 {
-  background: color-mix(in srgb, var(--accent) 35%, var(--card));
+  background: color-mix(in srgb, var(--accent) 30%, var(--card));
 }
 .cardio-zone-bar.zone-1 {
-  background: color-mix(in srgb, var(--accent) 55%, var(--card));
+  background: color-mix(in srgb, var(--accent) 45%, var(--card));
 }
 .cardio-zone-bar.zone-2 {
-  background: color-mix(in srgb, var(--accent) 75%, var(--card));
+  background: color-mix(in srgb, var(--accent) 60%, var(--card));
 }
 .cardio-zone-bar.zone-3 {
-  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 80%, var(--card));
 }
 .cardio-zone-bar.zone-4 {
+  background: var(--accent);
+}
+.cardio-zone-bar.zone-5 {
   background: color-mix(in srgb, var(--accent) 100%, white 25%);
 }
 
@@ -2426,6 +2588,13 @@ button:disabled {
 
 .chart-tip[hidden] {
   display: none;
+}
+
+/* A tip row keyed to its line: the line's dot, then the text. */
+.chart-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .chart-tip-title {

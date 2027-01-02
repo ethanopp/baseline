@@ -8,15 +8,15 @@ type Zone = NonNullable<ZoneTime['zones']>[number];
 
 const pct = (share: number) => Math.round(share * 100);
 
-/** A zone's name from its bound and the next one's: "Under 65%", "65–75%", "95%+". */
-function zoneLabel(zone: Zone, next: Zone | undefined): string {
-  if (!next) return `${pct(zone.from)}%+`;
-  return zone.from === 0 ? `Under ${pct(next.from)}%` : `${pct(zone.from)}–${pct(next.from)}%`;
+/** A zone's range in bpm from its bound and the next one's: "under 91", "146–163", "164+". */
+function zoneRange(zone: Zone, next: Zone | undefined): string {
+  if (!next) return `${zone.from}+`;
+  return zone.from === 0 ? `under ${next.from}` : `${zone.from}–${next.from - 1}`;
 }
 
 /**
- * Time in each heart-rate zone, highest first, with its share of the zoned time and a bar against
- * the largest zone; then the workout time without heart rate. Without a max heart rate it points to
+ * Time in each heart-rate zone, highest first, named with its range in bpm, with its share of the
+ * zoned time and a bar against the largest zone; then the workout time without heart rate. Without a max heart rate it points to
  * Settings instead. The one drawing of zones: the Cardio page's card and a workout's sheet use it.
  */
 export function ZoneTimes({ data }: { data: ZoneTime }) {
@@ -30,13 +30,15 @@ export function ZoneTimes({ data }: { data: ZoneTime }) {
   }
   const zoned = zones.reduce((a, z) => a + z.seconds, 0);
   const largest = Math.max(0, ...zones.map((z) => z.seconds));
-  const rows = zones.map((z, i) => ({ z, i, label: zoneLabel(z, zones[i + 1]) })).reverse();
+  const rows = zones.map((z, i) => ({ z, i, range: zoneRange(z, zones[i + 1]) })).reverse();
   return (
     <>
       <ul className="cardio-zones">
-        {rows.map(({ z, i, label }) => (
+        {rows.map(({ z, i, range }) => (
           <li key={z.from} className="cardio-zone">
-            <span className="cardio-zone-name">{label}</span>
+            <span className="cardio-zone-name">
+              {`Zone ${i}`} <span className="note">{range}</span>
+            </span>
             <span className="cardio-zone-time">{formatMinutes(z.seconds)}</span>
             <span className="cardio-zone-share note">{`${zoned > 0 ? pct(z.seconds / zoned) : 0}%`}</span>
             <span className="cardio-zone-track">

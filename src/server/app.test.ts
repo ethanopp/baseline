@@ -177,6 +177,17 @@ describe('app', () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toBe('<html>ui</html>');
   });
+
+  test('the logo is served as an SVG, not as the UI', async () => {
+    const dir = tempDir();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    await Bun.write(join(dir, 'index.html'), '<html>ui</html>');
+    await Bun.write(join(dir, 'logo.svg'), svg);
+    const res = await createApp(ctxFor(openDb(tempDir())), { staticDir: dir }).request('/logo.svg');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toStartWith('image/svg+xml');
+    expect(await res.text()).toBe(svg);
+  });
 });
 
 describe('connecting Tonal with a password', () => {
@@ -452,7 +463,9 @@ describe('movements', () => {
   test('GET /api/movements lists them; GET /api/movements/:id charts one over the range asked for', async () => {
     const app = movementsApp();
     const list = (await (await app.request('/api/movements')).json()) as MovementRow[];
-    expect(list.map((m) => [m.id, m.name, m.basis, m.bestKg])).toEqual([['bench', 'Bench Press', 'tonal-1rm', 25]]);
+    expect(list.map((m) => [m.id, m.name, m.basis, m.currentKg, m.change['30d']])).toEqual([
+      ['bench', 'Bench Press', 'tonal-1rm', 25, { change: 25, against: 'start' }],
+    ]);
     const byDefault = (await (await app.request('/api/movements/bench')).json()) as MovementProgress;
     expect([byDefault.range, byDefault.sessions, byDefault.changeKg]).toEqual(['90d', 2, 5]);
     const month = (await (await app.request('/api/movements/bench?range=30d')).json()) as MovementProgress;

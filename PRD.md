@@ -383,8 +383,8 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 
 **Multi-line charts: a dot on every line and a colour key in the tooltip**
 
-- [ ] Hovering or tapping a chart with several lines shows a circle on every line with a value that day, not only one.
-- [ ] Each row of its tooltip carries the colour of its line.
+- [x] Hovering or tapping a chart with several lines shows a circle on every line with a value that day, not only one.
+- [x] Each row of its tooltip carries the colour of its line.
 
 **Strength Muscles card: fill its height, show changes, mark previous time and explain the marks**
 
@@ -396,7 +396,7 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 **Strength: an All / Upper / Lower / Core filter for the whole page**
 
 - [ ] Beside the date filter, All / Upper / Lower / Core buttons, as on Cardio, narrow every figure on the Strength page: sessions, training time, volume, muscle rows and percentages, the movements list and the selected movement.
-- [ ] Upper is chest, back, shoulders, biceps, triceps and forearms; lower is glutes, quads, hamstrings and calves; core is abs and obliques. A movement belongs to the region of its first listed muscle.
+- [ ] Upper is chest, back, shoulders, biceps and triceps; lower is glutes, quads, hamstrings and calves; core is abs and obliques. A movement belongs to the region of its first listed muscle.
 - [ ] The strength score card keeps all four lines and figures whatever is chosen; its line pills are removed.
 
 **Modals: wider, scroll inside, close on a click outside**
@@ -404,6 +404,61 @@ Owner's request, 2026-12-31. Where this differs from an earlier line, this secti
 - [x] On a computer a modal (the workout sheet, a source's dialog) is up to 960 px wide, with at least 16 px of backdrop on either side; on a phone it stays full screen.
 - [x] An open modal never adds a scrollbar to the page or the backdrop behind it, on any tab that opens one. A modal taller than the window is as tall as the window less the backdrop's margins and scrolls inside itself; it still opens at its top with its title in view.
 - [x] A click or tap on the backdrop outside the modal closes it, as Close and Escape do, and focus goes back to what opened it. A press that starts inside the modal and ends outside it (selecting text, a swipe on the pager) does not close it.
+
+**Logo: a pulse on a baseline**
+
+- [ ] Baseline has a logo: a flat blue line with one heartbeat spike on a rounded charcoal square, drawn by hand as this SVG (64 by 64, the card, border and accent colours): `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#16181c" stroke="#25282e"/><path d="M10 38H24L28 30L33 46L38 18L42 38H54" fill="none" stroke="#5b84b1" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`.
+- [ ] It is the browser tab's icon, and sits to the left of "Baseline" and its subtitle in the top bar, as tall as the two lines together, at every width.
+
+### Card clean-up, workouts in the window, Movements rework and Settings (before Phase 8)
+
+Owner's request, 2026-12-31. Where this differs from an earlier line, this section wins.
+
+**Overview: Activity and Muscle load**
+
+- [x] The Activity card has no period label ("Last 90 days") beside its totals.
+- [x] The Muscle load card has no "From Tonal, read ..." note, nor the line about estimated muscles.
+- [x] Its fresh, recovering and fatigued groups share the card's full height.
+
+**Muscle load and cardio effort: workouts open in the workout window**
+
+- [ ] Clicking (or Enter on) a muscle in the body figure or its pill opens the workout window on the workouts that count toward that muscle's load, with the pager the heatmap's day uses, earliest first; no list opens under the card.
+- [ ] Clicking (or Enter on) a week in the cardio effort chart opens the workout window on that week's workouts, with the same pager; no list opens under the card. A week or muscle with no workout that has a window opens nothing.
+
+**Movements**
+
+- [ ] A movement's value is its current one: the highest estimate (or heaviest set, for a movement with no estimate) in its latest workout, not its highest ever. The date beside "Est. 1RM" goes.
+- [ ] Each value shows its percent change over the date filter, as a score does: against the last workout before the range, or the first in it when there is none; none with no workout in the range.
+- [ ] Each movement with effort carries one tag from its sets in the effort window: "Room to push" when 60% or more were easy, "At the limit" when 40% or more were max, otherwise "On target".
+- [ ] A filter at the top of the card (All, Room to push, On target, At the limit) replaces the Sort dropdown; the list is ordered by most recently trained.
+- [ ] The effort bar leaves the list and moves into the selected movement's card, to the right of its figures, with each zone's name and percent written inside its segment; a zone with no sets has no segment and no label.
+- [ ] The card's dropdowns are styled like its search box.
+
+**Movement chart**
+
+- [ ] The selected movement's card is titled "<movement> One Rep Max" (or "<movement> Heaviest" for a movement with no estimate), replacing "Tonal's estimated one-rep max".
+
+**Cardio fitness trend**
+
+- [x] The Running, Walking and Cycling pills go; every line shows, and the tip names each with its colour (as with the other multi-line charts).
+
+**Body**
+
+- [x] No card on Body shows the "n readings · low–high · change" line.
+
+**Settings**
+
+- [ ] Settings fits one screen with no scroll down at 1440x900 and 2000x1650, and is as wide as the window less its padding, as every other page is.
+- [ ] Its cards are consolidated where they can share one, and every button is the same height; a form's buttons sit side by side (Save beside Clear), and each value shows once (the birthday is not repeated).
+
+### Forearms are not a tracked muscle (before Phase 8)
+
+Owner's request, 2027-01-01. Tonal's muscle readiness tracks eleven muscles and no forearms, so Baseline tracks the same eleven. Where this differs from an earlier line, this section wins.
+
+- [ ] The muscles are Tonal's eleven: Chest, Shoulders, Back, Biceps, Triceps, Abs, Obliques, Quads, Glutes, Hamstrings, Calves. Forearms is no longer one of them, anywhere: the muscle map and its Fresh, Recovering and Fatigued tags, Strength's muscle rows and filter, Movements' muscle filter, the muscle names setting and its figure.
+- [ ] A source's forearm name (Peloton's "forearms", a movement's muscle group) counts toward no muscle, as an ignored name does: in a class's shares its time goes to the class's other muscles. Title words lose it too: arms are biceps and triceps, upper body and pull no longer include it, and jumping rope is calves, quads and shoulders.
+- [ ] The body figure still draws the forearms, in the plain body colour, never shaded by a level, and choosing them does nothing.
+- [ ] Stored data is not changed; only how it is read.
 
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
