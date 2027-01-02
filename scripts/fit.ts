@@ -262,9 +262,9 @@ async function main(): Promise<number> {
   const refuse = (async () => {
     throw new Error('the fit check makes no network calls');
   }) as unknown as typeof fetch;
-  // One scratch database and server per fixture: the Cardio page's, the same without heart rate or
-  // daily scores (so no effort and no body signals), the Overview's with every source's data, and the
-  // charts neither draws.
+  // One scratch database and server per fixture: the Cardio page's, the same without heart rate,
+  // workout lengths or daily scores (so no effort, not even an estimate, and no body signals), the
+  // Overview's with every source's data, and the charts neither draws.
   const serve = (name: string, seed: (db: ReturnType<typeof openDb>) => void, vendor = refuse) => {
     const db = openDb(join(scratch, name));
     cleanups.push(() => db.close());
@@ -278,7 +278,7 @@ async function main(): Promise<number> {
   const bareUrl = serve('bare', (db) => {
     seedCardio(db);
     db.run('DELETE FROM daily_scores');
-    db.run('UPDATE workout_summaries SET avg_hr = NULL, hr_series = NULL');
+    db.run('UPDATE workout_summaries SET avg_hr = NULL, hr_series = NULL, duration_s = NULL');
   });
   const fullUrl = serve('full', seedOverview);
   const unscoredUrl = serve('unscored', (db) => {
