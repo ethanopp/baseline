@@ -23,10 +23,10 @@ const READ_AT = '2026-06-15T09:00:00.000Z';
 
 describe('readinessLevelOf', () => {
   // Fixed scores on purpose: a test computed from the cutoffs cannot notice a wrong cutoff.
-  test('30 or less is fatigued, above 30 to 60 recovering, above 60 fresh', () => {
+  test('30 or less is fatigued, above 30 to 70 recovering, above 70 fresh', () => {
     expect([0, 30].map(readinessLevelOf)).toEqual(['fatigued', 'fatigued']);
-    expect([30.5, 60].map(readinessLevelOf)).toEqual(['recovering', 'recovering']);
-    expect([60.5, 100].map(readinessLevelOf)).toEqual(['fresh', 'fresh']);
+    expect([30.5, 65, 70].map(readinessLevelOf)).toEqual(['recovering', 'recovering', 'recovering']);
+    expect([70.5, 100].map(readinessLevelOf)).toEqual(['fresh', 'fresh']);
   });
 });
 

@@ -92,12 +92,12 @@ Each of Tonal's eleven muscles, every muscle but forearms, is **fresh**, **recov
 | Tonal's score | Level |
 | --- | --- |
 | 30 or less | Fatigued |
-| More than 30, up to 60 | Recovering |
-| More than 60 | Fresh |
+| More than 30, up to 70 | Recovering |
+| More than 70 | Fresh |
 
 If two of Tonal's names mean the same muscle, the lower score is used. Tonal only partly accounts for workouts done elsewhere, so a ride on another machine may not change a level.
 
-*Origin: the scores are Vendor, unofficial. Tonal publishes no cut-offs for them. The 30 and 60 are Community, from [the roni app](https://github.com/phileaton/roni/blob/15e5a21c633fba81ca452cc880bdb2a125ebd875/src/features/dashboard/MuscleReadinessMap.tsx), and still a Draft. The 24 hours are a Draft.*
+*Origin: the scores are Vendor, unofficial. Tonal publishes no cut-offs for them. The 30 and 70 are a Draft and still being worked out: the owner's choice, retuned whenever the owner's Tonal app disagrees. The 24 hours are a Draft.*
 
 **Otherwise Baseline estimates it from sets.** This is used without Tonal, when its reading is too old, or for a muscle it gave no score. Baseline adds up the sets each muscle did today and in the three days before:
 
