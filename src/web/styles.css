@@ -2048,13 +2048,14 @@ button.muscle-measure:focus-visible {
 }
 
 /* Settings: one screen in the wide frame, four columns from 1240 px, two from 600 px, stacked on a
-   phone. Both columns of cards shrink with the window: a long list (Measure sources, Workout types,
-   Muscle names' pills) scrolls in its card (.fill-scroll), and a card its column leaves too little
-   for shrinks to its floor (its title and one list at the list floor) and then scrolls inside itself,
-   Sources included. So no card makes the page taller, and the page scrolls only in a window too short
-   for the cards' floors. A card above the last keeps its own height while there is room; the last
-   takes what the column leaves, so the columns end together. No contain, transform or filter here: a
-   source's dialog is a fixed box inside. */
+   phone. The last card of each column takes what the column leaves, so the columns end together, and
+   a long list (Measure sources, Workout types, Muscle names' pills) scrolls in its card (.fill-scroll).
+   In four columns every card shrinks with the window too: one its column leaves too little for
+   shrinks to its floor (its title and one list at the list floor) and then scrolls inside itself,
+   Sources included, so the page scrolls only in a window too short for the cards' floors. A card
+   above the last keeps its own height while there is room. In two columns the page scrolls instead
+   and the cards keep their full height: squeezed there, they would scroll inside themselves in a page
+   that scrolls anyway. No contain, transform or filter here: a source's dialog is a fixed box inside. */
 .settings-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2074,6 +2075,18 @@ button.muscle-measure:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .settings-column > :last-child {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+@media (min-width: 1240px) {
+  .settings-page {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   /* Basis 0, not auto: with auto, the column's own height is its cards' full content, the grid's row
      keeps it, and nothing shrinks. With 0 the column's floor is the sum of its cards' floors. */
   .settings-column > * {
@@ -2090,12 +2103,6 @@ button.muscle-measure:focus-visible {
   .settings-column > :not(:last-child) {
     flex-grow: 1000;
     max-height: max-content;
-  }
-}
-
-@media (min-width: 1240px) {
-  .settings-page {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
