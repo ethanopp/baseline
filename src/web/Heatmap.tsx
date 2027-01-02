@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useCallback, useRef, useState } from 'react';
 import type { ActivityDay, ActivityYear } from '../server/analytics/activity';
 import { ChartTip, type TipPoint, tipLabel, useAnchoredTip } from './ChartTip';
+import { type SheetPage, sheetPages } from './WorkoutSheet';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -33,11 +34,6 @@ export function monthLabels(weeks: readonly ActivityDay[][]): string[] {
     if (i === 0) return months[1] !== undefined && months[1] !== m ? '' : m;
     return m !== months[i - 1] ? m : '';
   });
-}
-
-/** A day's pages in the workout sheet: its workouts that have a sheet, earliest first. */
-export function dayPages(day: ActivityDay | undefined): { id: string; name: string }[] {
-  return (day?.workouts ?? []).filter((w) => w.opens).map((w) => ({ id: w.id, name: w.label }));
 }
 
 /**
@@ -75,20 +71,20 @@ function weeksOf(days: ActivityDay[]): ActivityDay[][] {
 /**
  * The trailing 52 weeks of training, one square per day shaded by its minutes, with `figures` (the
  * Overview gives the workout totals) beside the grid, or above it when the card is narrow.
- * Choosing a day with a workout that has a sheet opens it (`onOpenDay`), paging through that day's
- * workouts (`dayPages`); a day without one opens nothing. On a card narrower than the 52 weeks it
+ * Choosing a day with a workout that has a sheet opens it (`onOpen`), paging through that day's
+ * workouts (`sheetPages`); a day without one opens nothing. On a card narrower than the 52 weeks it
  * scrolls, kept at the newest week (`pinNewest`), and the weekday labels stay at the card's left
  * edge while it scrolls. Absent with no workout source.
  */
 export function Heatmap({
   activity,
   figures,
-  onOpenDay,
+  onOpen,
 }: {
   activity: ActivityYear | null;
   figures?: ReactNode;
-  /** A day with pages was chosen. */
-  onOpenDay?: (day: string) => void;
+  /** A day was chosen: its pages, none when no workout that day has a sheet. */
+  onOpen?: (pages: SheetPage[]) => void;
 }) {
   // The one day in the Tab order (a roving tabindex): the last one chosen or moved to, else today.
   const [focused, setFocused] = useState<string | null>(null);
@@ -157,7 +153,7 @@ export function Heatmap({
                       tabIndex={i * 7 + j === tabbable ? 0 : -1}
                       onClick={() => {
                         setFocused(d.day);
-                        if (dayPages(d).length > 0) onOpenDay?.(d.day);
+                        onOpen?.(sheetPages(d.workouts.map((w) => ({ ...w, name: w.label }))));
                       }}
                       {...anchorProps(dayTip(d))}
                     />

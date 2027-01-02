@@ -1,43 +1,25 @@
-import { useState } from 'react';
 import type { Level } from '../server/analytics/muscle-load';
-import type { MuscleBasis, MuscleLoad, MuscleMap } from '../server/analytics/muscles';
+import type { MuscleLoad, MuscleMap } from '../server/analytics/muscles';
 import type { MuscleId } from '../server/muscles';
 import { BodyFigure } from './BodyFigure';
-import { ShowAllButton, useShortList } from './ShortList';
-import { formatDay } from './units';
+import { type SheetPage, sheetPages } from './WorkoutSheet';
 
 /** The levels, in the order their tag groups are shown. */
 const LEVEL_TEXT: Record<Level, string> = { fresh: 'Fresh', recovering: 'Recovering', fatigued: 'Fatigued' };
 
-const BASIS_TEXT: Record<MuscleBasis, string> = {
-  recorded: 'recorded sets',
-  effort: 'from effort',
-  heartRate: 'from heart rate',
-  duration: 'from duration',
-};
-
 const setsText = (sets: number) => `${sets} ${sets === 1 ? 'set' : 'sets'}`;
-/** The browser-local day a workout started, as "Jun 8". */
-const workoutDay = (iso: string) => {
-  const d = new Date(iso);
-  return formatDay(`${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`);
-};
-
 const ESTIMATE = 'an estimate from the last four days of workouts';
 
 /**
  * The muscle load map: a front and a back figure with each muscle shaded by the level the server
  * gives it, beside the muscles listed as tags under Fresh, Recovering and Fatigued. Choosing a
- * muscle by click or keyboard on either opens the workouts that loaded it; choosing it again closes
- * them. None is chosen at first (`initialMuscle` opens one). Every figure comes from the server as given,
- * levels and where they came from too: with the readiness source connected, a muscle shows its score,
- * or says it is an estimate.
+ * muscle by click or keyboard on either opens the workout sheet on the workouts that count toward its
+ * load (`onOpen`, with `sheetPages`); one with none that has a sheet opens nothing. Every figure comes
+ * from the server as given, levels and where they came from too: with the readiness source connected,
+ * a muscle shows its score, or says it is an estimate.
  */
-export function MuscleMapCard({ data, initialMuscle }: { data: MuscleMap; initialMuscle?: MuscleId }) {
-  const [picked, setPicked] = useState<MuscleId | null>(initialMuscle ?? null);
-  const pick = (id: MuscleId) => setPicked((p) => (p === id ? null : id));
-  const chosen = data.muscles.find((m) => m.id === picked);
-  const workouts = useShortList(chosen?.workouts ?? [], picked ?? '');
+export function MuscleMapCard({ data, onOpen }: { data: MuscleMap; onOpen?: (pages: SheetPage[]) => void }) {
+  const pick = (id: MuscleId) => onOpen?.(sheetPages(data.muscles.find((m) => m.id === id)?.workouts ?? []));
   const { reading } = data;
   /** The muscle's figure beside its level: the reading's score, or its sets (marked an estimate while a reading is expected). */
   const figure = (m: MuscleLoad) =>
@@ -54,8 +36,8 @@ export function MuscleMapCard({ data, initialMuscle }: { data: MuscleMap; initia
       <h2 className="label">Muscle load</h2>
       <div className="muscle-body">
         <div className="muscle-figures">
-          <BodyFigure view="front" muscles={entries} picked={picked} onPick={pick} />
-          <BodyFigure view="back" muscles={entries} picked={picked} onPick={pick} />
+          <BodyFigure view="front" muscles={entries} onPick={pick} />
+          <BodyFigure view="back" muscles={entries} onPick={pick} />
         </div>
         <div className="muscle-levels">
           {(Object.keys(LEVEL_TEXT) as Level[]).map((level) => {
@@ -75,7 +57,6 @@ export function MuscleMapCard({ data, initialMuscle }: { data: MuscleMap; initia
                           key={m.id}
                           type="button"
                           className={`muscle-tag ${level}`}
-                          aria-pressed={m.id === picked}
                           title={marked ? `No ${reading.sourceLabel} reading: ${ESTIMATE}` : undefined}
                           onClick={() => pick(m.id)}
                         >
@@ -90,34 +71,6 @@ export function MuscleMapCard({ data, initialMuscle }: { data: MuscleMap; initia
           })}
         </div>
       </div>
-      {chosen && (
-        <div className="muscle-detail">
-          <p className="muscle-head">
-            <span>{chosen.label}</span>
-            <span className="note">
-              {chosen.levelFrom === 'reading'
-                ? `${figure(chosen)} · ${setsText(chosen.sets)}`
-                : `${setsText(chosen.sets)}${estimated(chosen) ? ' · estimate' : ''}`}
-            </span>
-          </p>
-          {chosen.workouts.length === 0 ? (
-            <p className="note">No workouts in the last four days</p>
-          ) : (
-            <ul className="muscle-workouts">
-              {workouts.rows.map((w) => (
-                <li key={w.id}>
-                  <div className="cardio-workout-name">
-                    <span>{w.name}</span>
-                    <span className="note">{`${workoutDay(w.startedAt)} · ${w.sourceLabel} · ${BASIS_TEXT[w.basis]}`}</span>
-                  </div>
-                  <span className="chip">{w.sets}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <ShowAllButton hidden={workouts.hidden} count={chosen.workouts.length} onClick={workouts.showAll} />
-        </div>
-      )}
     </section>
   );
 }

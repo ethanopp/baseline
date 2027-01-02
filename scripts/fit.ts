@@ -57,7 +57,10 @@
 // the page scrolls sideways; or when, at 390x844, any page's own tab is not wholly in view in the tab bar
 // once the page has opened (which must not scroll the page or move the focus), Workout History's after a
 // reload or a change of address, the Overview's after going Back, or Body's when tabs before it come
-// late; or when new data moves a tab bar scrolled by hand.
+// late; or when new data moves a tab bar scrolled by hand; or when, at 1440x900, 2000x1650 or 390 px,
+// choosing a muscle (a tag by click, a figure's region by Enter) or a cardio effort week (by click, on
+// the Overview and on Cardio) opens no workout sheet, opens one not on its first workout, draws a list
+// under the card, or closing it does not give focus back to what opened it.
 // `--shots=DIR` also saves a screenshot of each view there.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1215,6 +1218,61 @@ async function main(): Promise<number> {
   const pagedBack = await page.evaluate<boolean>(`!document.querySelector('.sheet') && document.activeElement === ${pagedDay}`);
   lines.push(`${'Paged sheet'.padEnd(30)} closed on its second workout, focus ${pagedBack ? 'back on' : 'not on'} the day`);
   if (!pagedBack) failures.push('Paged sheet: closing it after paging does not give focus back to the day that opened it');
+
+  /**
+   * Opens the workout sheet from the first of `selector`'s elements (the latest first with
+   * `latestFirst`) that has a workout with a sheet, by a real click or by focus and Enter. Fails unless
+   * one opens, on the first of its workouts, with no list drawn under its card, and Escape gives focus
+   * back to it.
+   */
+  const opensFrom = async (name: string, selector: string, by: 'click' | 'Enter', latestFirst = false) => {
+    const all = `[...document.querySelectorAll(${JSON.stringify(selector)})]`;
+    const count = await page.evaluate<number>(`${all}.length`);
+    for (let n = 0; n < Math.min(count, 12); n++) {
+      const el = `${all}[${latestFirst ? count - 1 - n : n}]`;
+      const at = await page.evaluate<{ x: number; y: number }>(`(() => {
+        const el = ${el};
+        el.scrollIntoView({ block: 'center' });
+        const b = el.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      })()`);
+      if (by === 'click') {
+        for (const type of ['mousePressed', 'mouseReleased'])
+          await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      } else {
+        await page.evaluate(`${el}.focus()`);
+        await press('Enter', 13);
+      }
+      let opened = false;
+      for (let i = 0; i < 15 && !opened; i++) {
+        opened = await page.evaluate<boolean>(`!!document.querySelector('.sheet')`);
+        if (!opened) await Bun.sleep(100);
+      }
+      // Nothing in it has a sheet, so it opens nothing: try the next.
+      if (!opened) continue;
+      const pager = await page.evaluate<string>(`document.querySelector('.sheet-pager .chip')?.textContent ?? ''`);
+      const listed = await page.evaluate<boolean>(`!!document.querySelector('.cardio-workouts, .muscle-workouts, .muscles .muscle-detail')`);
+      await windowShot(name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+      await press('Escape', 27);
+      await until(page, `the ${name} sheet to close`, `!document.querySelector('.sheet')`);
+      const back = await page.evaluate<boolean>(`document.activeElement === ${el}`);
+      lines.push(`${name.padEnd(30)} opens ${pager || 'one workout'}, focus ${back ? 'back on' : 'not on'} it once closed`);
+      if (pager && !pager.startsWith('1 of ')) failures.push(`${name}: opens on "${pager}", not the first workout`);
+      if (listed) failures.push(`${name}: a list of workouts is drawn under the card`);
+      if (!back) failures.push(`${name}: closing the sheet does not give focus back to what opened it`);
+      return;
+    }
+    failures.push(`${name}: none of ${count} ${selector} opens a workout sheet`);
+  };
+  for (const [width, height, mobile] of [[ONE_SCREEN.width, ONE_SCREEN.height, false], [LARGE_SCREEN.width, LARGE_SCREEN.height, false], [390, 844, true]] as const) {
+    const size = `${width}x${height}`;
+    await open('overview', width, height, mobile, pagedUrl);
+    await opensFrom(`Muscle tag ${size}`, '.muscles .muscle-tag', 'click');
+    await opensFrom(`Muscle region ${size}`, '.muscles g.muscle', 'Enter');
+    await opensFrom(`Overview week ${size}`, '.cardio .week-target', 'click', true);
+    await open('cardio', width, height, mobile);
+    await opensFrom(`Cardio week ${size}`, '.cardio .week-target', 'click', true);
+  }
 
   const tonalSettings = '[aria-label="Tonal settings"]';
   const openTonal = async (name: string) => {
