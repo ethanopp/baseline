@@ -33,11 +33,12 @@ export function levelOf(sets: number): Level {
 /**
  * Levels of a source's own muscle readiness (0 to 100, 100 recovered): more than `fresh` is
  * fresh, more than `recovering` is recovering, anything else fatigued. Tonal publishes no cutoffs.
- * These are the community app phileaton/roni's (`MuscleReadinessMap.tsx`), and agree with what the
- * Tonal app showed on the owner's account: 13 fatigued, 39 and 52 recovering, 95 and 100 fresh.
- * A draft, to retune as more readings are compared.
+ * These are a draft, still being worked out: the owner's choice, retuned whenever the owner's
+ * Tonal app disagrees. Readings the Tonal app showed on the owner's account: 13 fatigued, 39 and
+ * 52 recovering, 95 and 100 fresh. A muscle above 60 showed fresh here while the Tonal app showed
+ * it recovering, so fresh starts above 70.
  */
-export const READINESS_LEVELS = { recovering: 30, fresh: 60 } as const;
+export const READINESS_LEVELS = { recovering: 30, fresh: 70 } as const;
 
 export function readinessLevelOf(score: number): Level {
   if (score > READINESS_LEVELS.fresh) return 'fresh';
