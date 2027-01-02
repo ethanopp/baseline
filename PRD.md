@@ -526,6 +526,15 @@ Owner's review, 2027-01-02: Settings still scrolled on a laptop. Where this diff
 
 - [ ] On a computer Settings does not scroll down at any window from 1280x720 up: both columns shrink with the window and a card that is too tall scrolls inside itself, Sources and Measure sources included. `bun run fit` checks 1280x720, 1440x780 and 1512x860, with every source and measure row showing and long lists.
 
+### Lighter buttons and saving (before Phase 8)
+
+Owner's review, 2027-01-02. Where this differs from an earlier line, this section wins.
+
+- [ ] Each source's Sync is an icon button, the size and style of its settings icon, with an accessible name and a tip; while syncing it shows that it is working and cannot be pressed again.
+- [ ] Preferences and Workout types save each change on their own, as Measure sources does: no Save or Clear buttons. A typed value saves when the field is left or on Enter; emptying a field clears it; a value that is not valid is not saved and says why.
+- [ ] The buttons in a source's dialog are compact, the size of the app's other small buttons, not full-width blue bars.
+- [ ] Every dialog in the app (a source's, the workout window) closes with an X at its top right, which stays in view while the dialog scrolls; there is no Close button at the bottom. Escape and a click outside still close it.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
