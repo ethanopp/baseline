@@ -60,6 +60,8 @@ test('the minimum length field shows the saved minutes, bounded 0 to 60, with a 
   expect(html).toContain('<label for="min-workout-minutes">');
   expect(html).toMatch(/<input id="min-workout-minutes" type="number"[^>]*min="0" max="60"[^>]*value="3"/);
   expect(html).not.toContain('Saved');
+  // It saves itself when left or on Enter (SettingField): no form and no Save.
+  expect(html).not.toMatch(/<form|<button|form-actions/);
 });
 
 test('with no workouts it says so, and offers no boxes', () => {

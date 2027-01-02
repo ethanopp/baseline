@@ -67,7 +67,7 @@ test('the heart rate form offers a max heart rate or a birthday and shows what t
   expect(text(unset)).toContain('Used for the effort score, heart rate zones and the muscle map&#x27;s heart rate estimate.');
   expect(text(unset)).not.toContain('Not set');
   expect(unset).toMatch(/<input[^>]*type="number"[^>]*min="100"[^>]*max="230"[^>]*value=""/);
-  expect(unset).toMatch(/<button[^>]*disabled=""[^>]*>Clear/);
+  expect(unset).not.toContain('<button');
 
   const bpm = screen('lb', { kind: 'max', bpm: 182 });
   expect(text(bpm)).not.toContain('182 bpm');
@@ -78,16 +78,16 @@ test('the heart rate form offers a max heart rate or a birthday and shows what t
   expect(text(birthday).match(/1985-03-02/g)).toBeNull();
   expect(checked(birthday)).toEqual(['lb', 'birthday']);
   expect(birthday).toMatch(/<input[^>]*type="date"[^>]*value="1985-03-02"/);
-  expect(birthday).not.toMatch(/<button[^>]*disabled=""[^>]*>Clear/);
+  expect(birthday).not.toContain('<button');
 });
 
-test('Preferences is one card holding the units and the heart rate, with Save and Clear in one row', () => {
+test('Preferences is one card holding the units and the heart rate, each saving itself: no form, Save or Clear', () => {
   const html = renderToString(
     <Preferences settings={{ units: 'kg', maxHeartRate: null }} saving={false} onUnits={() => {}} onMaxHeartRate={() => {}} />,
   );
   expect(html.match(/<section/g)).toHaveLength(1);
   expect(text(html)).toMatch(/^ ?Preferences Units .*Heart rate /);
-  expect(html).toMatch(/<div class="form-actions"><button type="submit"[^>]*>Save<\/button><button type="button"[^>]*>Clear<\/button><\/div>/);
+  expect(html).not.toMatch(/<form|<button|form-actions/);
 });
 
 test('Settings has the Sources card and no sign-in form on the page, connected or not', () => {
@@ -99,7 +99,8 @@ test('Settings has the Sources card and no sign-in form on the page, connected o
         <SettingsView report={() => {}} />
       </QueryClientProvider>,
     );
-    expect(text(html)).toMatch(connected ? /Sources .*Tonal never synced Sync/ : /Connect a source .*Tonal Not connected/);
+    expect(text(html)).toMatch(connected ? /Sources .*Tonal never synced/ : /Connect a source .*Tonal Not connected/);
+    expect(html.includes('aria-label="Sync Tonal"')).toBe(connected);
     expect(html).toContain('aria-label="Tonal settings"');
     expect(html).not.toMatch(/type="password"|role="dialog"/);
     expect(html).not.toContain(NOTICE);

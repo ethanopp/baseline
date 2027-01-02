@@ -74,14 +74,17 @@ export function kindChoicePatch(
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** A real calendar date from 1900-01-01 to today (the machine's own date). */
+/** The earliest birthday the person can enter. */
+export const BIRTHDAY_FROM = '1900-01-01';
+
+/** A real calendar date from `BIRTHDAY_FROM` to today (the machine's own date). */
 function isBirthday(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y = 0, m = 0, d = 0] = value.split('-').map(Number);
   const date = new Date(y, m - 1, d);
   if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return false;
   const now = new Date();
-  return value >= '1900-01-01' && value <= `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return value >= BIRTHDAY_FROM && value <= `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 function isMaxHeartRate(value: unknown): value is MaxHeartRate | null {
@@ -126,14 +129,19 @@ const CHECKS: { [K in keyof Settings]: (value: unknown) => value is Settings[K] 
     ),
 };
 
+/** Whether `value` is one the setting `key` can hold: the same check a request to save it passes. */
+export function isSettingValue<K extends keyof Settings>(key: K, value: unknown): value is Settings[K] {
+  const check: (value: unknown) => value is Settings[K] = CHECKS[key];
+  return check(value);
+}
+
 function isKey(key: string): key is keyof Settings {
   return Object.hasOwn(CHECKS, key);
 }
 
 /** Set one setting when the value passes its check; false when it does not. */
 function setChecked<K extends keyof Settings>(target: Partial<Settings>, key: K, value: unknown): boolean {
-  const check: (value: unknown) => value is Settings[K] = CHECKS[key];
-  if (!check(value)) return false;
+  if (!isSettingValue(key, value)) return false;
   target[key] = value;
   return true;
 }

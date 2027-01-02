@@ -309,9 +309,6 @@ export function WorkoutSheet({
           {error}
         </p>
       )}
-      <button type="button" className="sheet-close" onClick={onClose}>
-        Close
-      </button>
     </Modal>
   );
 }

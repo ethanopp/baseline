@@ -39,12 +39,21 @@ export function Icon({ name }: { name: IconName }) {
           <circle cx="4.5" cy="12" r="1" />
           <circle cx="4.5" cy="18" r="1" />
         </>
-      ) : (
+      ) : name === 'settings' ? (
         <>
           <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
           <circle cx="15" cy="7" r="2" />
           <circle cx="9" cy="17" r="2" />
         </>
+      ) : name === 'sync' ? (
+        <>
+          <path d="M19.5 10A7.5 7.5 0 0 0 6 6.8L4.5 8.5" />
+          <path d="M4.5 4.5v4h4" strokeLinejoin="round" />
+          <path d="M4.5 14A7.5 7.5 0 0 0 18 17.2l1.5-1.7" />
+          <path d="M19.5 19.5v-4h-4" strokeLinejoin="round" />
+        </>
+      ) : (
+        <path d="M6 6l12 12M18 6L6 18" />
       )}
     </svg>
   );

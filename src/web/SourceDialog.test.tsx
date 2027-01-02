@@ -34,10 +34,13 @@ const dialog = (source: SourceStatus, props: Partial<ComponentProps<typeof Sourc
     />,
   );
 
-/** What the dialog offers: its links and buttons by their words, and whether it asks for a password. */
+/**
+ * What the dialog offers: its links and buttons by their words (an icon button by its name), and
+ * whether it asks for a password.
+ */
 const offers = (html: string) => ({
   links: [...html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)</g)].map((m) => `${m[2]} ${m[1]}`),
-  buttons: [...html.matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]),
+  buttons: [...html.matchAll(/<button([^>]*)>([^<]*)</g)].map((m) => m[2] || /aria-label="([^"]*)"/.exec(m[1] ?? '')?.[1]),
   password: html.includes('type="password"'),
 });
 
@@ -50,22 +53,22 @@ describe('what the dialog offers', () => {
       'oauth, connected',
       { ...OAUTH, connected: true },
       'never synced',
-      { links: ['Reconnect /api/sources/withings/connect'], buttons: ['Disconnect', 'Close'], password: false },
+      { links: ['Reconnect /api/sources/withings/connect'], buttons: ['Close', 'Disconnect'], password: false },
     ],
     ['oauth, variables missing', { ...OAUTH, ...missing }, 'Add A_CLIENT_ID and A_CLIENT_SECRET to turn on Withings', { links: [], buttons: ['Close'], password: false }],
     [
       'oauth, variables missing, connected',
       { ...OAUTH, ...missing, connected: true },
       'Add A_CLIENT_ID and A_CLIENT_SECRET to turn on Withings',
-      { links: [], buttons: ['Disconnect', 'Close'], password: false },
+      { links: [], buttons: ['Close', 'Disconnect'], password: false },
     ],
-    ['password', PASSWORD, 'Not connected', { links: [], buttons: ['Connect', 'Close'], password: true }],
-    ['password, connected', { ...PASSWORD, connected: true }, 'never synced', { links: [], buttons: ['Reconnect', 'Disconnect', 'Close'], password: true }],
+    ['password', PASSWORD, 'Not connected', { links: [], buttons: ['Close', 'Connect'], password: true }],
+    ['password, connected', { ...PASSWORD, connected: true }, 'never synced', { links: [], buttons: ['Close', 'Reconnect', 'Disconnect'], password: true }],
     [
       'password, needs reconnecting',
       { ...PASSWORD, connected: true, lastError: 'Tonal no longer accepts the saved sign-in' },
       'Tonal no longer accepts the saved sign-in',
-      { links: [], buttons: ['Reconnect', 'Disconnect', 'Close'], password: true },
+      { links: [], buttons: ['Close', 'Reconnect', 'Disconnect'], password: true },
     ],
     ['password, variables missing', { ...PASSWORD, ...missing }, 'Add A_CLIENT_ID and A_CLIENT_SECRET to turn on Tonal', { links: [], buttons: ['Close'], password: false }],
     ['not available', { ...OAUTH, ...later }, 'Available in a later version', { links: [], buttons: ['Close'], password: false }],
@@ -88,16 +91,16 @@ test('the sign-in form has its notice and fields a password manager can fill', (
 test('the last action\'s error shows in the dialog, which can still be closed', () => {
   const html = dialog(PASSWORD, { error: 'Could not connect: Tonal could not be reached' });
   expect(html).toMatch(/role="alert">Could not connect: Tonal could not be reached</);
-  expect(html).toContain('>Close</button>');
+  expect(offers(html).buttons[0]).toBe('Close');
 });
 
 test('while an action is under way every action waits, and only the one under way says so', () => {
   const connected = { ...PASSWORD, connected: true };
   const connecting = dialog(connected, { underWay: { id: 'tonal', action: 'connect' } });
-  expect(offers(connecting).buttons).toEqual(['Connecting…', 'Disconnect', 'Close']);
+  expect(offers(connecting).buttons).toEqual(['Close', 'Connecting…', 'Disconnect']);
   const disconnecting = dialog(connected, { underWay: { id: 'tonal', action: 'disconnect' } });
-  expect(offers(disconnecting).buttons).toEqual(['Reconnect', 'Disconnecting…', 'Close']);
+  expect(offers(disconnecting).buttons).toEqual(['Close', 'Reconnect', 'Disconnecting…']);
   const another = dialog(connected, { underWay: { id: 'peloton', action: 'connect' } });
-  expect(offers(another).buttons).toEqual(['Reconnect', 'Disconnect', 'Close']);
+  expect(offers(another).buttons).toEqual(['Close', 'Reconnect', 'Disconnect']);
   for (const html of [connecting, disconnecting, another]) expect(html.match(/<button[^>]* disabled=""/g)).toHaveLength(2);
 });

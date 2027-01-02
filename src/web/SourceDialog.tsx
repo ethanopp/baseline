@@ -58,9 +58,6 @@ export function SourceDialog({ source: s, underWay, error, onConnect, onDisconne
           {error}
         </p>
       )}
-      <button type="button" className="sheet-close" onClick={onClose}>
-        Close
-      </button>
     </Modal>
   );
 }

@@ -537,13 +537,13 @@ The activity's name decides a workout's type, and the muscles it loads when noth
 
 ### Minimum workout length
 
-Workouts shorter than this, from start to end, are [ignored](#records-that-are-ignored). The default is 3 minutes. You can set 0 to 60, and 0 keeps every workout.
+Workouts shorter than this, from start to end, are [ignored](#records-that-are-ignored). The default is 3 minutes. You can set 0 to 60, and 0 keeps every workout. Emptying the field puts back 3 minutes.
 
 *Origin: Baseline's choice.*
 
 ### Max heart rate or birthday
 
-You can enter your max heart rate (100 to 230) or your birthday. A number is used as it is everywhere. A birthday gives your age in whole years on the day of each workout, and then different formulas apply: [208 − 0.7 × age for effort, the same rounded down to whole bpm for zones, and 220 − age for muscle load](#rules-that-look-alike).
+You can enter your max heart rate (100 to 230) or your birthday (from 1900-01-01 to today). Emptying the field removes it. A number is used as it is everywhere. A birthday gives your age in whole years on the day of each workout, and then different formulas apply: [208 − 0.7 × age for effort, the same rounded down to whole bpm for zones, and 220 − age for muscle load](#rules-that-look-alike).
 
 With neither, there are no heart rate zones, cardio effort is estimated from type, Oura's mark and length, and strength effort is estimated from length.
 
