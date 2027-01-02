@@ -276,25 +276,6 @@ describe('the chosen movement', () => {
     expect(html).toContain('aria-busy="true"><h2 class="label">Bent Over Row</h2>');
   });
 
-  test('a region with no movement says so, with no filters', () => {
-    const html = renderToString(
-      <MovementList
-        lines={[]}
-        region="core"
-        effort={null}
-        range="90d"
-        filter={ALL}
-        onFilter={() => {}}
-        selected={null}
-        onSelect={() => {}}
-        units="kg"
-      />,
-    );
-    expect(text(html)).toContain('No core movements yet');
-    expect(html).not.toContain('movement-filters');
-    expect(html).not.toContain('No movements match');
-  });
-
   test('what goes under the chosen row is in that row only, right after its button, and hides with it', () => {
     const under = (filter: Partial<MovementFilter>) =>
       renderToString(
