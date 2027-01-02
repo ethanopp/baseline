@@ -460,6 +460,15 @@ Owner's decision, 2027-01-02, replacing the one of 2027-01-01 that removed forea
 - [x] On that card the body figure still draws the forearms, in the plain body colour, never shaded by a level, and choosing them does nothing.
 - [x] Stored data is not changed and no name is read differently.
 
+### Cardio effort with thin heart rate (before Phase 8)
+
+Owner's decision, 2027-01-02. This is Baseline's attempt to reverse engineer Oura's Cardio Effort, fitted on estimates Oura gave for test entries (2027-01-02); it is not Oura's formula and its figures can differ from Oura's. The intent is to read Oura's own values once Oura's API offers them (issue #88), and to keep this only for what Oura does not cover. Where this differs from an earlier line, this section wins.
+
+- [ ] A merged workout is scored from whichever of its records has the most heart rate (the share of the workout its samples cover), not only the primary record's.
+- [ ] A cardio workout whose samples cover 25% or more of it is scored from heart rate with today's formula. Under 25%, or with no heart rate, it is estimated and labelled "Est.", and counts in weekly effort like any other score.
+- [ ] The estimate is a 30-minute value by type and Oura's intensity, times (minutes / 30) ^ 0.77. Walking and cycling: easy 11, moderate 20, hard 52. Running: easy 45, moderate 46, hard 52. Other cardio uses the walking row. A workout with no Oura intensity counts as moderate. Constants live in one place.
+- [ ] Strength and unscored types are unchanged.
+
 ### Phase 8: Insights and next best action (Tonal, rule-based)
 
 - **Proves:** fixed rules over stored data can turn Tonal history into useful suggestions without needing an AI connection.
