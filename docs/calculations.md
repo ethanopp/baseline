@@ -415,6 +415,7 @@ A **custom** mark means Tonal's workout type is not one of its catalogue types. 
 - **Average heart rate** is the source's own. When Oura sends none with a workout, it is the average of Oura's samples during it.
 - **Calories** and **distance** are the source's own. Tonal supplies neither, nor heart rate.
 - **Output** is Peloton's total work, in kilojoules.
+- **In the list**, each row shows the workout's distance (in km, or miles when weights are in lb, to two decimals) and average heart rate (whole bpm): the same figures as the workout window, from the source merging chose. A row shows neither when no source has one, or when the chosen source's figure is 0, which sources send for what they did not measure.
 
 *Origin: Vendor (Tonal's and Peloton's unofficial).*
 

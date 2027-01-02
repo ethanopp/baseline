@@ -45,6 +45,10 @@ export type HistoryWorkout = {
   volumeKg: number | null;
   /** Total output in kJ. */
   output: number | null;
+  /** Distance in metres, as merging resolved it; null when no member reports one above 0. The screen converts it to the person's unit. */
+  distanceM: number | null;
+  /** Average heart rate in bpm, as merging resolved it; null when no member reports one above 0. */
+  avgHr: number | null;
   startedAt: string;
   /** The server-local date the workout started. */
   day: string;
@@ -99,6 +103,12 @@ export function sourceChips(w: Supplied): SourceLabel[] {
   });
 }
 
+/**
+ * A figure a row has, or null. A source's 0 means it did not measure it (Peloton reports 0 for what
+ * a class does not measure, and a heart rate of 0 is no reading), so the row shows nothing.
+ */
+const present = (v: number | null) => (v !== null && v > 0 ? v : null);
+
 type Row = {
   id: string;
   source: SourceId;
@@ -113,6 +123,8 @@ type Row = {
   exerciseCount: number | null;
   volumeKg: number | null;
   output: number | null;
+  distanceM: number | null;
+  avgHr: number | null;
   excluded: number;
 } & { [C in `${ResolvedColumn}_source`]: SourceId | null };
 
@@ -143,7 +155,8 @@ export function workoutHistory(
   const rows = db
     .query<Row, (string | number)[]>(
       `SELECT id, source, members, started_at AS startedAt, kind, workout_type AS workoutType, name,
-         duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg, output, excluded,
+         duration_s AS durationS, custom, program, exercise_count AS exerciseCount, volume_kg AS volumeKg, output,
+         distance_m AS distanceM, avg_hr AS avgHr, excluded,
          ${SOURCE_COLUMNS.join(', ')}
        FROM ${w.sql} w
        ${where}
@@ -169,6 +182,8 @@ export function workoutHistory(
       exerciseCount: r.exerciseCount,
       volumeKg: r.volumeKg,
       output: r.output,
+      distanceM: present(r.distanceM),
+      avgHr: present(r.avgHr),
       startedAt: r.startedAt,
       day,
       daysAgo: daysBetween(day, today),
