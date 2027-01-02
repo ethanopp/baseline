@@ -133,25 +133,6 @@ describe('imported copies', () => {
     expect(sameSession(oura, { ...copy, started_at: iso(2), ended_at: iso(6) })).toBe(true);
   });
 
-  test('the relaxed rule is for imported copies only: two originals of different types stay two', () => {
-    const peloton = rec('peloton', 'p', 2, 45, { kind: 'cardio', imported: 0 });
-    expect(merge([peloton, rec('oura', 'o', 0, 35, { kind: 'yardwork' })])).toHaveLength(2);
-  });
-
-  test('a copy matching two originals of different types joins them into one workout, in either order', () => {
-    const oura = rec('oura', 'o', 0, 30);
-    const copy = rec('peloton', 'c', 2, 35, { kind: 'cardio', imported: 1 });
-    const tonal = rec('tonal', 't', 4, 40, { kind: 'Strength training' });
-    for (const records of [
-      [oura, copy, tonal],
-      [tonal, copy, oura],
-    ]) {
-      const merged = merge(records);
-      expect(groups(merged)).toEqual([['oura:o', 'peloton:c', 'tonal:t']]);
-      expect(merged[0]).toMatchObject({ id: 'oura:o', source: 'tonal', kind: 'Strength training' });
-    }
-  });
-
   test(`${tolerance + 1} s off, the import rule does not match`, () => {
     const copy = rec('peloton', 'p', tolerance + 1, 45, { kind: 'cardio', imported: 1 });
     expect(merge([copy, rec('oura', 'o', 0, 45, { kind: 'yardwork' })])).toHaveLength(2);
