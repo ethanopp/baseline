@@ -156,7 +156,7 @@ function BodyView({ range }: { range: RangeId }) {
  * region decide it) there is no second row. A region with none keeps the row, and the Movements card
  * says so.
  * Every read but the chosen movement's and those every-region ones is narrowed to `region` by the
- * server, the scores excepted.
+ * server.
  */
 function StrengthPageView({ range, region }: { range: RangeId; region: Region | null }) {
   // The movement the person chose; null until they do.
